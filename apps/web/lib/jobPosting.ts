@@ -12,10 +12,18 @@ export type DetectedJob = Candidate & { via: 'jsonld' | 'rss' | 'anchors' };
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', laquo: '«', raquo: '»', ndash: '–', mdash: '—', hellip: '…' };
 
+// `String.fromCodePoint` lanza `RangeError` fuera de 0..0x10FFFF (y en el rango subrogado): una entidad
+// corrupta en una página (`&#999999999;`) tumbaba la lectura entera. Se deja el texto tal cual: no se
+// inventa el carácter, pero el resto del anuncio se conserva.
+const codePoint = (value: number): string | null =>
+  Number.isInteger(value) && value > 0 && value <= 0x10ffff && (value < 0xd800 || value > 0xdfff)
+    ? String.fromCodePoint(value)
+    : null;
+
 export function decodeEntities(text: string): string {
   return text
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (match, hex) => codePoint(parseInt(hex, 16)) ?? match)
+    .replace(/&#(\d+);/g, (match, dec) => codePoint(Number(dec)) ?? match)
     .replace(/&([a-zA-Z]+);/g, (match, name: string) => ENTITIES[name] ?? match);
 }
 

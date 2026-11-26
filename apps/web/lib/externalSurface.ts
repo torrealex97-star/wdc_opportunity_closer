@@ -178,18 +178,31 @@ export function inMarket(o: ExternalOffer, wanted: string): boolean {
   return false;
 }
 
+const PAGE = 1000;
+
+/**
+ * Aprobadas y publicadas vivas, por puntuación, página a página: con una sola lectura de 1.000, las de menor
+ * puntuación desaparecían sin avisar. `null` = falta una página, así que no se enseña una lista parcial.
+ */
+async function approvedOffers(): Promise<ExternalOffer[] | null> {
+  const rows: ExternalOffer[] = [];
+  for (;;) {
+    const page = await listOffers({ statuses: ['approved', 'published'], byScore: true, onlyLive: true, limit: PAGE, offset: rows.length });
+    if (!page) return null;
+    rows.push(...page);
+    if (page.length < PAGE) return rows;
+  }
+}
+
 export async function externalForStudent(q: Query) {
   if (q.starred_only || !MARKET_OK.has(q.market)) return [];
-  // Solo aprobadas, ya ordenadas por puntuación en el servidor (con miles de borradores no se pierde ninguna aprobada).
-  // El tope es el máximo que admite una lectura (1.000 filas): con más aprobadas vivas que eso, las de menor
-  // puntuación no llegan a la alumna y hay que paginar la lectura (siguiente incremento); hoy hay 285.
-  const [all, paused] = await Promise.all([listOffers({ statuses: ['approved', 'published'], byScore: true, limit: 1000, onlyLive: true }), pausedSourcesStrict()]);
-  if (!paused) return []; // no se sabe qué fuentes están pausadas: ante la duda no se muestra nada
-  const rows = dedupeReposted((all ?? []).filter(o => !paused.has(o.source)));
+  // La lista de fuentes pausadas se pide a la vez que la primera página; sin ella no se enseña nada.
+  const [all, paused] = await Promise.all([approvedOffers(), pausedSourcesStrict()]);
+  if (!all || !paused) return [];
+  const rows = dedupeReposted(all.filter(o => !paused.has(o.source)));
   const cutoff = Date.now() - q.days * 86400000;
   const out = [];
   for (const o of rows) {
-    if (o.editorial_status !== 'approved' && o.editorial_status !== 'published') continue;
     const role = roleFromTitle(o.title);
     if (!role || (q.role && role !== q.role)) continue;
     if (!inMarket(o, q.market)) continue;

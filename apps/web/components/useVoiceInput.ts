@@ -37,6 +37,10 @@ type VoiceOptions = {
 
 export function useVoiceInput(onFinal: (text: string) => void, options: VoiceOptions = {}) {
   const [supported, setSupported] = useState(false);
+  // El constructor existe aunque la política del documento prohíba el micrófono: en ese caso el fallo
+  // llega como `not-allowed` al arrancar. Tras ese error no se vuelve a ofrecer el botón en la sesión
+  // (Chrome recuerda la denegación), así que la alumna no ve un micrófono que nunca va a funcionar.
+  const [blocked, setBlocked] = useState(false);
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState('');
   const [error, setError] = useState('');
@@ -86,6 +90,7 @@ export function useVoiceInput(onFinal: (text: string) => void, options: VoiceOpt
     };
     session.onerror = event => {
       const key = event.error ?? '';
+      if (key === 'not-allowed' || key === 'service-not-allowed') setBlocked(true);
       setError(MESSAGES[key] ?? 'No se ha podido dictar. Escribe la respuesta.');
       recognition.current = null;
       setListening(false);
@@ -107,5 +112,5 @@ export function useVoiceInput(onFinal: (text: string) => void, options: VoiceOpt
     }
   }, [supported]);
 
-  return { supported, listening, interim, error, start, stop, clearError: () => setError('') };
+  return { supported, blocked, listening, interim, error, start, stop, clearError: () => setError('') };
 }

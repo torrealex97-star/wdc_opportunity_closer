@@ -97,5 +97,10 @@ export const originBlocked = (request: NextRequest) => {
 };
 
 // Destino del enlace del correo. Fijo por env (no depende de la cabecera Host, que se puede falsear).
-export const publicBaseUrl = (request: NextRequest) =>
-  (process.env.ADMIN_PUBLIC_URL ?? (process.env.NODE_ENV === 'production' ? 'https://app.womendigitalclosers.com' : `https://${request.headers.get('host') ?? 'localhost'}`)).replace(/\/$/, '');
+// En desarrollo el servidor es HTTP: con `https://` el enlace de recuperación y el webhook apuntaban a un
+// origen que no existe en local.
+export const publicBaseUrl = (request: NextRequest) => {
+  if (process.env.ADMIN_PUBLIC_URL) return process.env.ADMIN_PUBLIC_URL.replace(/\/$/, '');
+  if (process.env.NODE_ENV === 'production') return 'https://app.womendigitalclosers.com';
+  return `http://${request.headers.get('host') ?? 'localhost'}`;
+};

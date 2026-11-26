@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import threading
 import time
 from .connectors import ProviderError
 from .sources import registry as source_registry, ApifyDataset, get_connection
@@ -26,26 +27,44 @@ def cancelled(run_id, organization):
         return db.execute("SELECT status FROM search_runs WHERE id=? AND org_id=?", (run_id, organization)).fetchone()["status"] == "cancelled"
 
 
+# SQLite es síncrono y dentro de `asyncio.gather` bloqueaba el event loop: va a un hilo. Pero de una en una,
+# porque `update_source` lee y reescribe `search_runs.sources` entera y, a la vez, dos fuentes se pisaban (el
+# fallo de una desaparecía). El lock es de hilo, no de asyncio: el proceso ejecuta varios `asyncio.run` y uno
+# de asyncio quedaría atado al primer event loop.
+_db_lock = threading.Lock()
+
+
+async def _db(fn, *args, **kwargs):
+    def locked():
+        with _db_lock:
+            return fn(*args, **kwargs)
+
+    return await asyncio.to_thread(locked)
+
+
 async def run_source(connector, query, run_id, organization):
     start = time.monotonic()
     fetched = accepted = 0
-    update_source(run_id, organization, connector.code, status="running", fetched=0, accepted=0, warning=None)
+    await _db(update_source, run_id, organization, connector.code,
+              status="running", fetched=0, accepted=0, warning=None)
     try:
         async with asyncio.timeout(100):
             async for batch in connector.batches(query):
-                if cancelled(run_id, organization):
-                    update_source(run_id, organization, connector.code, status="cancelled")
+                if await _db(cancelled, run_id, organization):
+                    await _db(update_source, run_id, organization, connector.code, status="cancelled")
                     return
                 for candidate in batch:
                     fetched += 1
-                    accepted += int(ingest(candidate, connector, query, run_id, organization))
-                update_source(run_id, organization, connector.code, fetched=fetched, accepted=accepted)
-        update_source(run_id, organization, connector.code, status="completed", latency_ms=int((time.monotonic() - start) * 1000))
+                    accepted += int(await _db(ingest, candidate, connector, query, run_id, organization))
+                await _db(update_source, run_id, organization, connector.code,
+                          fetched=fetched, accepted=accepted)
+        await _db(update_source, run_id, organization, connector.code, status="completed",
+                  latency_ms=int((time.monotonic() - start) * 1000))
     except Exception as error:
         logger.warning("connector_failed source=%s type=%s", connector.code, type(error).__name__)
         warning = str(error) if isinstance(error, ProviderError) else "La fuente no ha podido completar la consulta. Los resultados recibidos se conservan."
-        update_source(run_id, organization, connector.code, status="failed", warning=warning,
-                      latency_ms=int((time.monotonic() - start) * 1000))
+        await _db(update_source, run_id, organization, connector.code, status="failed", warning=warning,
+                  latency_ms=int((time.monotonic() - start) * 1000))
 
 
 async def execute(run_id, organization, query, registry=None):

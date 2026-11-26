@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { originBlocked } from '../../../../lib/adminAuth';
 import { callModel, hasModelKey, providerFailure, resolveModel } from '../../../../lib/aiProvider';
 import { clientIp, createTurnBudget } from '../../../../lib/practiceBudget';
+import { hostAllowed } from '../../../../lib/urlGuard';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -14,6 +15,13 @@ const MODEL = resolveModel(process.env.PRACTICE_MODEL);
 const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
 const MAX_TEXT_CHARS = 16000;
 const IP_DAILY = 30;
+// Tope del despliegue: sin él, cambiar de IP (o inventar la cabecera de la cadena de proxies) multiplicaba
+// IP_DAILY y con ello el gasto de transcripción y de modelo. Va antes que la IP para que un tope agotado
+// no siga consumiendo cuotas de IP.
+const GLOBAL_DAILY = 300;
+const MAX_HTML_BYTES = 2 * 1024 * 1024;
+const MAX_BODY_BYTES = MAX_AUDIO_BYTES + 1024 * 1024;
+const MAX_REDIRECTS = 3;
 const budget = createTurnBudget();
 
 const LABEL_SCHEMA = {
@@ -52,6 +60,49 @@ const youtubeId = (url: URL) =>
   url.hostname.endsWith('youtu.be') ? url.pathname.slice(1).split('/')[0]
   : url.searchParams.get('v') ?? url.pathname.match(/\/(shorts|embed)\/([^/?]+)/)?.[2] ?? '';
 
+// Lee como mucho `maxBytes`: una página enorme no se carga entera en memoria por una petición ajena.
+async function readText(response: Response, maxBytes = MAX_HTML_BYTES): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return (await response.text()).slice(0, maxBytes);
+  const decoder = new TextDecoder();
+  let out = '';
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value?.byteLength ?? 0;
+    out += decoder.decode(value, { stream: true });
+    if (size >= maxBytes) { try { await reader.cancel(); } catch { /* ya cortado */ } break; }
+  }
+  return out.slice(0, maxBytes);
+}
+
+// Sigue las redirecciones a mano: `redirect: 'follow'` dejaba que un enlace de Fathom/Drive acabara en una
+// IP interna sin volver a comprobarlo. Cada salto pasa por `hostAllowed` (sin allowlist: los destinos
+// legítimos de Google cambian de subdominio) y solo se aceptan https y como mucho tres saltos.
+async function fetchPage(start: URL): Promise<{ ok: true; html: string } | { ok: false; detail: string }> {
+  let url = start;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const guard = hostAllowed(url.href, { allowlist: null });
+    if (!guard.ok) return { ok: false, detail: 'Ese enlace apunta a un destino que no se puede abrir desde aquí.' };
+    const response = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0', 'accept-language': 'es' }, redirect: 'manual' }).catch(() => null);
+    if (!response) return { ok: false, detail: 'No se pudo abrir el enlace.' };
+    if (response.status >= 300 && response.status < 400) {
+      try { await response.body?.cancel(); } catch { /* el 3xx no trae contenido útil */ }
+      const location = response.headers.get('location');
+      if (!location) return { ok: false, detail: `El enlace redirige sin destino (HTTP ${response.status}).` };
+      let next: URL;
+      try { next = new URL(location, url); } catch { return { ok: false, detail: 'El enlace redirige a una URL no válida.' }; }
+      if (next.protocol !== 'https:') return { ok: false, detail: 'El enlace redirige fuera de https.' };
+      url = next;
+      continue;
+    }
+    if (!response.ok) return { ok: false, detail: `No se pudo abrir el enlace (HTTP ${response.status}).` };
+    return { ok: true, html: await readText(response) };
+  }
+  return { ok: false, detail: 'El enlace da demasiadas vueltas de redirección.' };
+}
+
 // YouTube publica las pistas de subtítulos en el HTML del vídeo. Sin pista no hay transcripción:
 // no se inventa a partir del título.
 async function fromYouTube(id: string): Promise<{ ok: true; text: string } | { ok: false; detail: string }> {
@@ -74,9 +125,9 @@ async function fromYouTube(id: string): Promise<{ ok: true; text: string } | { o
 // no aparece, el texto visible como último recurso (el modelo después separa quién habla).
 async function fromPage(url: URL): Promise<{ ok: true; text: string } | { ok: false; detail: string }> {
   const host = url.hostname.replace(/^www\./, '');
-  const response = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0', 'accept-language': 'es' }, redirect: 'follow' }).catch(() => null);
-  if (!response?.ok) return { ok: false, detail: `No se pudo abrir el enlace (HTTP ${response?.status ?? 'sin respuesta'}).` };
-  const html = await response.text();
+  const page = await fetchPage(url);
+  if (!page.ok) return { ok: false, detail: page.detail };
+  const html = page.html;
   // Comparación exacta del host: un subdominio o un dominio que contenga el texto no es Drive.
   if (host === 'drive.google.com' && /accounts\.google\.com|sign in to continue/i.test(html)) {
     return { ok: false, detail: 'Ese enlace de Drive no es público. Compártelo como «cualquiera con el enlace» o pega la transcripción.' };
@@ -163,8 +214,14 @@ async function transcribe(file: File): Promise<{ ok: true; text: string } | { ok
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   const noStore = { 'Cache-Control': 'no-store' };
-  if (budget.spend(`ip:${clientIp(request.headers)}`, IP_DAILY) === null) {
-    return Response.json({ detail: 'Has preparado demasiadas llamadas hoy. Vuelve mañana.' }, { status: 429, headers: noStore });
+  const declared = Number(request.headers.get('content-length') ?? '');
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    return Response.json({ detail: 'La petición es demasiado grande.' }, { status: 413, headers: noStore });
+  }
+  // Global primero y en la misma comprobación que la IP: si el despliegue ya está agotado, no se gasta ni
+  // una llamada más, venga de donde venga la petición.
+  if (budget.spend('global', GLOBAL_DAILY) === null || budget.spend(`ip:${clientIp(request.headers)}`, IP_DAILY) === null) {
+    return Response.json({ detail: 'La preparación de llamadas ha alcanzado su límite de hoy. Vuelve mañana.' }, { status: 429, headers: noStore });
   }
   const type = request.headers.get('content-type') ?? '';
   try {

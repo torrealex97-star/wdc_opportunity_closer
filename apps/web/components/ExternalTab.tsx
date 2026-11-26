@@ -17,7 +17,7 @@ import { REVIEW_HINT, whyText } from '../lib/reviewReasons';
 type Offer = { id: string; source: string; title: string; company: string | null; location: string | null; url: string; salary: string | null; posted_at: string | null; first_seen_at: string; editorial_status: string; verified_result: string | null; role: string | null; spain: boolean | null; score: number; also_seen: string[]; ai_review?: AiReview | null; auto_review?: { why?: string; decision?: string; rule?: string; at?: string } | null; risk?: { level: 'WARNING' | 'BLOCKED'; flags: string[] } | null; tags?: OfferTags };
 type AiReview = { verdict: string; confidence: number; reasons: string[]; red_flags: string[]; would_decide: string; gate: string; mode: string; applied: boolean; audit_sample?: boolean; link?: { result: string; reason: string }; jev?: { verdict: string | null; score: number | null; note: string | null } };
 const WOULD: Record<string, string> = { approve: 'Aprobaría', withdraw: 'Retiraría', human: 'Cola humana' };
-type Data = { offers: Offer[]; total: number; page: number; page_size: number; counts: Record<string, number> | null; sources: Array<{ source: string; live: number; approved: number; last_seen: string | null }> | null; runs: Array<{ source: string; via: string; received: number; accepted: number; note: string | null; created_at: string }>; paused: string[]; auto?: { used_today: number | null; cap: number } };
+type Data = { offers: Offer[]; total: number | null; page: number; page_size: number; counts: Record<string, number> | null; sources: Array<{ source: string; live: number; approved: number; last_seen: string | null }> | null; runs: Array<{ source: string; via: string; received: number; accepted: number; note: string | null; created_at: string }>; paused: string[]; auto?: { used_today: number | null; cap: number } };
 const STATUS: Record<string, string> = { draft: 'Borrador', needs_review: 'A revisar', approved: 'Aprobada', published: 'Publicada', withdrawn: 'Retirada' };
 const PLURAL: Record<string, string> = { draft: 'borradores', needs_review: 'a revisar', approved: 'aprobadas', published: 'publicadas', withdrawn: 'retiradas' };
 const VERDICT: Record<string, string> = { open: 'Activa', closed: 'Cerrada', unknown: 'No verificable' };
@@ -85,7 +85,10 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
   const rows = data?.offers ?? [];
   const chosen = rows.filter(r => picked.has(r.id));
   const allPicked = rows.length > 0 && rows.every(r => picked.has(r.id));
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
+  // Con el total desconocido no se inventa un número de páginas ni se corta la navegación: se puede avanzar
+  // mientras la página venga llena.
+  const pages = data && data.total !== null ? Math.max(1, Math.ceil(data.total / data.page_size)) : null;
+  const more = pages !== null ? page < pages : data !== null && rows.length === data.page_size;
 
   async function act(kind: 'verify' | 'approved' | 'draft' | 'withdrawn') {
     if (!chosen.length) return;
@@ -111,9 +114,12 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
     // (esas necesitan criterio humano y no se aprueban en bloque desde aquí).
     const f = { ...Object.fromEntries(filters()), status: 'draft' };
     const label = `${topN} mejores borradores${role ? ` de ${role === 'none' ? 'sin perfil' : ROLE_LABELS[role as RoleFamily]}` : ''}${onlySpain ? ' en España' : ''}${minScore ? ` con puntuación ≥ ${minScore}` : ''}`;
-    if (!window.confirm(`¿Aprobar las ${label}? (${data?.total ?? 0} cumplen los filtros). Las alumnas verán las que además pasen las reglas de la vista. Puedes deshacerlo.`)) return;
+    if (!window.confirm(`¿Aprobar las ${label}? (${data ? (data.total ?? 'no se pudo contar') : 0} cumplen los filtros). Las alumnas verán las que además pasen las reglas de la vista. Puedes deshacerlo.`)) return;
     setWorking('best'); setError(''); setNotice('');
-    try { const r = await call<{ matched: number; approved: number }>({ method: 'POST', body: JSON.stringify({ action: 'approve_top', n: topN, filters: f }) }); setNotice(`Aprobadas ${r.approved} de ${r.matched} que cumplían los filtros.`); load(); }
+    try {
+      const r = await call<{ matched: number | null; approved: number }>({ method: 'POST', body: JSON.stringify({ action: 'approve_top', n: topN, filters: f }) });
+      setNotice(`Aprobadas ${r.approved} de ${r.matched === null ? 'las que' : `${r.matched} que`} cumplían los filtros.`); load();
+    }
     catch (err) { lost(err as Error); } finally { setWorking(''); }
   }
   async function toggle(src: string, enabled: boolean) {
@@ -153,7 +159,7 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
     setWorking('csv'); setError('');
     try {
       const all: Offer[] = [];
-      for (let pg = 1; pg <= 20; pg++) { const p = filters(); p.set('page', String(pg)); p.set('page_size', '100'); const d = await call<Data>(undefined, `?${p}`); all.push(...d.offers); if (all.length >= d.total) break; }
+      for (let pg = 1; pg <= 20; pg++) { const p = filters(); p.set('page', String(pg)); p.set('page_size', '100'); const d = await call<Data>(undefined, `?${p}`); all.push(...d.offers); if (d.total === null || all.length >= d.total) break; }
       download(`ofertas-externas-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(all, csvColumns)); setNotice(`Exportadas ${all.length} ofertas (máximo 2.000 por archivo).`);
     } catch (err) { lost(err as Error); } finally { setWorking(''); }
   }
@@ -210,7 +216,7 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
       <button onClick={() => change(setStatus)('draft')}>Ver borradores</button>
     </div>}
     <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
-      <div className="stat-strip" style={{ margin: 0 }}><span><strong>{data?.total ?? '…'}</strong>cumplen los filtros</span><span><strong>{chosen.length}</strong>seleccionadas en esta página</span>
+      <div className="stat-strip" style={{ margin: 0 }}><span><strong>{data ? (data.total ?? '—') : '…'}</strong>cumplen los filtros</span><span><strong>{chosen.length}</strong>seleccionadas en esta página</span>
         {/* La cola entera, sin los filtros de perfil/España: si no, «cumplen los filtros» esconde el trabajo real. */}
         {status === 'needs_review' && data && <span><strong>{data.counts === null ? '—' : data.counts.needs_review ?? 0}</strong>en tu cola de excepciones (sin filtros)</span>}</div>
       <label className="check-label" style={{ flexDirection: 'row', alignItems: 'center' }}><input type="checkbox" checked={onlySpain} onChange={e => change(setOnlySpain)(e.target.checked)} /> Solo con señal clara de España</label>
@@ -244,8 +250,8 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
           <td style={{ textAlign: 'right' }}><a href={r.url} target="_blank" rel="noopener noreferrer" aria-label={`Abrir el anuncio original de ${r.title}`}><ExternalLink size={14} /></a></td></tr>)}</tbody></table></div>
       <div className="admin-toolbar" style={{ justifyContent: 'center', marginTop: 16 }}>
         <button disabled={page <= 1 || busy} onClick={() => setPage(p => p - 1)} aria-label="Página anterior"><ChevronLeft size={15} /></button>
-        <span className="card-meta" style={{ margin: 0 }}>Página {page} de {pages}</span>
-        <button disabled={page >= pages || busy} onClick={() => setPage(p => p + 1)} aria-label="Página siguiente"><ChevronRight size={15} /></button>
+        <span className="card-meta" style={{ margin: 0 }}>Página {page}{pages === null ? '' : ` de ${pages}`}</span>
+        <button disabled={!more || busy} onClick={() => setPage(p => p + 1)} aria-label="Página siguiente"><ChevronRight size={15} /></button>
       </div></>}
   </section>;
 }

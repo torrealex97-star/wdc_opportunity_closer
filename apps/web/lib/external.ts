@@ -153,11 +153,8 @@ export async function pausedSourcesStrict(): Promise<Set<string> | null> {
   return Array.isArray(rows) ? new Set(rows.map((r: { source: string }) => r.source)) : null;
 }
 
-export async function pausedSources(): Promise<Set<string>> {
-  const response = await serviceRest(`source_settings?org_id=eq.${ORG}&enabled=eq.false&select=source`);
-  const rows = response.ok ? await response.json().catch(() => []) : [];
-  return new Set(Array.isArray(rows) ? rows.map((r: { source: string }) => r.source) : []);
-}
+/** Igual que la estricta, pero para quien solo pinta: si no se pudo leer, «ninguna pausada». */
+export const pausedSources = async (): Promise<Set<string>> => (await pausedSourcesStrict()) ?? new Set();
 
 export async function setSourceEnabled(source: string, enabled: boolean, by: string): Promise<boolean> {
   if (!SOURCE_RE.test(source)) return false;
@@ -254,9 +251,11 @@ export async function ingest(source: string, via: string, candidates: unknown[],
 }
 
 const COLS = 'role,spain,score,also_seen,raw,id,source,external_id,title,company,location,url,salary,description,posted_at,first_seen_at,last_seen_at,expires_at,editorial_status,verified_at,verified_result,ai_review,market,market_basis,currency,apply_url,company_url,contact,auto_review';
-export async function listOffers(opts: { status?: string; statuses?: string[]; source?: string; limit?: number; onlyLive?: boolean; byScore?: boolean }): Promise<ExternalOffer[] | null> {
-  const q = [`org_id=eq.${ORG}`, `select=${COLS}`, opts.byScore ? 'order=score.desc,posted_at.desc.nullslast' : 'order=posted_at.desc.nullslast,first_seen_at.desc', `limit=${Math.min(opts.limit ?? 200, 1000)}`];
-  if (opts.status) q.push(`editorial_status=eq.${encodeURIComponent(opts.status)}`);
+export async function listOffers(opts: { statuses?: string[]; source?: string; limit?: number; offset?: number; onlyLive?: boolean; byScore?: boolean }): Promise<ExternalOffer[] | null> {
+  // `id` como último criterio: sin él, dos filas empatadas en puntuación y fecha pueden repetirse o
+  // saltarse entre páginas.
+  const q = [`org_id=eq.${ORG}`, `select=${COLS}`, opts.byScore ? 'order=score.desc,posted_at.desc.nullslast,id.asc' : 'order=posted_at.desc.nullslast,first_seen_at.desc,id.asc', `limit=${Math.min(opts.limit ?? 200, 1000)}`];
+  if (opts.offset && opts.offset > 0) q.push(`offset=${Math.floor(opts.offset)}`);
   if (opts.statuses?.length) q.push(`editorial_status=in.(${opts.statuses.filter(x => STATUSES.includes(x)).join(',')})`);
   if (opts.source) q.push(`source=eq.${encodeURIComponent(opts.source)}`);
   if (opts.onlyLive) q.push(`expires_at=gt.${encodeURIComponent(new Date().toISOString())}`);
@@ -484,15 +483,17 @@ function pageFilters(p: PageQuery): string[] {
   return f;
 }
 
-export async function listOffersPage(p: PageQuery): Promise<{ rows: ExternalOffer[]; total: number } | null> {
+export async function listOffersPage(p: PageQuery): Promise<{ rows: ExternalOffer[]; total: number | null } | null> {
   const limit = Math.min(Math.max(p.limit ?? 50, 1), 200), offset = Math.max(p.offset ?? 0, 0);
   const order = p.sort === 'recent' ? 'posted_at.desc.nullslast,first_seen_at.desc' : 'score.desc,posted_at.desc.nullslast';
   const response = await serviceRest(`external_offers?${[...pageFilters(p), `select=${COLS}`, `order=${order}`, `limit=${limit}`, `offset=${offset}`].join('&')}`, { headers: { Prefer: 'count=exact' } });
   if (!response.ok) return null;
   const rows = await response.json().catch(() => null);
   if (!Array.isArray(rows)) return null;
-  const total = Number((response.headers.get('content-range') ?? '').split('/')[1]);
-  return { rows, total: Number.isFinite(total) ? total : rows.length };
+  const header = Number((response.headers.get('content-range') ?? '').split('/')[1]);
+  // Sin `Content-Range` el tamaño de la página NO es el total (era el fallo) y repetir la consulta tampoco lo
+  // inventa: se declara desconocido (`null`) y el panel pinta «—» en vez de un número falso.
+  return { rows, total: Number.isFinite(header) ? header : null };
 }
 
 export async function countsByStatus(): Promise<Record<string, number> | null> {
@@ -570,7 +571,7 @@ export async function approvalsToday(by: string | readonly string[] = APPROVAL_R
 }
 
 // «Aprobar las N mejores»: toma los borradores que cumplen los filtros, por puntuación, y los aprueba. Reversible.
-export async function approveTop(p: PageQuery & { n: number }, by: string): Promise<{ matched: number; approved: number } | null> {
+export async function approveTop(p: PageQuery & { n: number }, by: string): Promise<{ matched: number | null; approved: number } | null> {
   const n = Math.min(Math.max(Math.floor(p.n), 1), 500);
   const page = await listOffersPage({ ...p, status: 'draft', sort: 'score', limit: n, offset: 0 });
   if (!page) return null;

@@ -75,9 +75,18 @@ export function checkActivity(body: unknown): Checked {
 }
 
 // Tope blando por alumna (memoria de la instancia): frena un bucle del navegador sin tocar la base.
+const WRITE_WINDOW_MS = 10 * 60_000;
+const MAX_TRACKED = 5_000;
 const recent = new Map<string, number[]>();
+// Poda: sin ella el mapa guardaba una entrada por alumna que pasara por la instancia y no bajaba nunca.
+// Se limpia al superar el tope (las entradas cuya ventana ya expiró); nunca se descarta a quien está escribiendo.
+function prune(now: number) {
+  if (recent.size <= MAX_TRACKED) return;
+  for (const [id, times] of recent) if (!times.some(t => now - t < WRITE_WINDOW_MS)) recent.delete(id);
+}
 export function allowWrite(studentId: string, now = Date.now()): boolean {
-  const hits = (recent.get(studentId) ?? []).filter(t => now - t < 10 * 60_000);
+  prune(now);
+  const hits = (recent.get(studentId) ?? []).filter(t => now - t < WRITE_WINDOW_MS);
   if (hits.length >= 60) { recent.set(studentId, hits); return false; }
   hits.push(now); recent.set(studentId, hits);
   return true;

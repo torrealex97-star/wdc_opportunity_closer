@@ -126,7 +126,8 @@ def source_tiers(registry: dict, organization: str) -> dict[str, list[str]]:
     """Agrupa codigos de fuente por cost_tier. FREE por defecto; la configuracion manda."""
     configured = {}
     with connect() as db:
-        rows = db.execute("SELECT payload FROM integration_settings WHERE provider='source-tier'").fetchall()
+        rows = db.execute("SELECT payload FROM integration_settings WHERE org_id=? AND provider='source-tier'",
+                          (organization,)).fetchall()
     for row in rows:
         value = json.loads(row["payload"])
         configured[value.get("code")] = value.get("tier", "free")

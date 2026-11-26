@@ -60,6 +60,11 @@ export const isProvider = (v: unknown): v is Provider =>
 
 export type ConnectionRow = { provider: Provider; last4: string; updated_by: string; updated_at: string; last_test_at: string | null; last_test_ok: boolean | null; last_test_detail: string | null };
 
+// Las credenciales son del DESPLIEGUE, no por organización: `integration_connections` tiene PK(provider) y
+// el panel sirve a una sola organización, así que estas consultas no filtran por `org_id` (la tabla no la
+// tiene). Hospedar varias organizaciones en el mismo despliegue exige migración (org_id + unique(org_id,
+// provider)) y filtrar aquí las cuatro consultas; hoy no hay forma de leer la clave de otra organización.
+// SerpApi, ZenRows y ScrapingBee llevan la clave en la URL porque su contrato de prueba solo la acepta ahí.
 export async function listConnections(): Promise<ConnectionRow[] | null> {
   const response = await serviceRest('integration_connections?select=provider,last4,updated_by,updated_at,last_test_at,last_test_ok,last_test_detail');
   const rows = response.ok ? await response.json().catch(() => null) : null;

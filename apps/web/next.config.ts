@@ -5,7 +5,10 @@ const headers = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+  // `microphone=(self)`: con `()` la política bloquea también el origen propio y la Web Speech API
+  // (dictado de la sala de práctica) falla con `not-allowed` antes de pedir permiso. Cámara, ubicación
+  // y pagos siguen desactivados para todos.
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=(), payment=()' },
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
 ];
 
