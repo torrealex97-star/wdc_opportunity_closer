@@ -1,6 +1,7 @@
 import { ORG, approvalsToday, approveByRule, markForReview, withdrawByRule, type ExternalOffer } from './external';
 import { isSpanishOrEnglish, marketFor, type Market } from './market';
 import { assessOffer } from './offerRisk';
+import { clarityGaps } from './commercialClarity';
 import { serviceRest } from './supabaseAuth';
 import { timeLeft } from './cronBudget';
 import { config as aiConfig, runAiReview, type ReviewSummary } from './aiReview';
@@ -78,6 +79,10 @@ export function judgeOffer(row: Row): RuleVerdict {
   const risk = assessOffer(row);
   const flags = risk.detected_flags.map(flag => flag.code);
   if (risk.risk_level === 'BLOCKED') return verdict('human', 'oferta_peligrosa');
+  // Prioridad de closer (2026-11-28): el comercial genérico solo entra con sueldo Y ubicación a la vista. Va después de las
+  // puertas de riesgo (un AE con bandera roja sigue yendo a la cola humana) y antes de la puntuación, para que el motivo
+  // que se declare sea el que el propietario puede arreglar con la fuente (pedir ficha completa), no un «score bajo».
+  if (row.role === 'account_executive' && clarityGaps(row).length) return verdict('withdraw', 'comercial_sin_claridad');
   if ((row.score ?? 0) < MIN_SCORE) return verdict('withdraw', 'score_bajo');
   // Español o inglés (2026-11-18). El inglés se publica igual que el castellano; la alumna lo
   // separa con su filtro de idioma. Cualquier otro idioma no se puede ofrecer y se retira.

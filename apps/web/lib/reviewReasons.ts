@@ -5,7 +5,7 @@ export const WHY_LABEL: Record<string, string> = {
   sin_perfil: 'Sin perfil comercial', sin_mercado: 'Sin mercado', mercado_dudoso: 'Mercado dudoso', banderas_rojas: 'Banderas rojas', oferta_peligrosa: 'Oferta peligrosa',
   oferta_con_avisos: 'Oferta con avisos', cumplido_con_aviso: 'Con aviso', cumple_reglas: 'Cumple las reglas', cumple_reglas_con_aviso: 'Cumple con aviso',
   score_bajo: 'Puntuación baja', idioma_dudoso: 'Idioma dudoso', sin_descripcion: 'Sin descripción', confianza_baja: 'La IA no está segura',
-  tope_diario: 'Tope diario', enlace_cerrado: 'Enlace cerrado', no_es_oferta: 'No es oferta',
+  tope_diario: 'Tope diario', comercial_sin_claridad: 'Comercial sin sueldo o ubicación', enlace_cerrado: 'Enlace cerrado', no_es_oferta: 'No es oferta',
 };
 
 /** Lo que debe comprobar la persona cuando la oferta llega a la cola humana. */
