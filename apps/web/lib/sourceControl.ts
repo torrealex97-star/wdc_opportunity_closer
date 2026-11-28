@@ -44,6 +44,7 @@ export const REASONS: Record<string, { label: string; next: string }> = {
   mercado_dudoso: { label: 'mercado dudoso', next: 'Pedirle la ubicación completa o leer la ficha de detalle: sin ubicación clara no se puede aprobar.' },
   idioma_dudoso: { label: 'idioma dudoso', next: 'Filtrar por idioma en origen (español) o leer la descripción completa.' },
   score_bajo: { label: 'puntuación baja', next: 'Enriquecer la oferta (descripción, sueldo, comisión): puntúa bajo por falta de datos.' },
+  comercial_sin_claridad: { label: 'comercial genérico sin sueldo o ubicación', next: 'Leer la ficha de detalle (sueldo y ubicación) o afinar la búsqueda hacia closer/setter: el comercial genérico solo entra con ambos datos.' },
   sin_descripcion: { label: 'sin descripción', next: 'Leer la ficha de detalle de las candidatas: llegan sin cuerpo.' },
   enlace_cerrado: { label: 'enlace caído o cerrada', next: 'Acortar la ventana de fechas: está trayendo anuncios ya cerrados.' },
   no_es_oferta: { label: 'no es una oferta', next: 'Afinar el extractor: está guardando páginas que no son anuncios.' },

@@ -112,6 +112,34 @@ assert.equal(florida.market, 'US_LATINO', 'Miramar, FL no es España');
 assert.equal(florida.basis, 'ubicacion_estados_unidos');
 assert.equal(florida.decision, 'approve', 'una oferta real en dólares sí entra sola');
 console.log('PASS  la regla distingue lo claro, lo dudoso y lo que ni es una oferta');
+// Prioridad de closer (2026-11-28): el «ejecutivo comercial» genérico solo entra si el anuncio dice cuánto
+// pagan Y dónde se trabaja. Sin eso no es un puesto que una alumna pueda valorar. El closer, el setter y el
+// cold caller NO pasan por esta puerta: su perfil es el de la academia y entran con los datos que haya.
+const ae = (n, extra = {}) => offer(n, { title: 'Ejecutivo comercial', role: 'account_executive', ...extra });
+assert.equal(judgeOffer(ae(40)).decision, 'approve', 'AE con sueldo y ubicación entra');
+for (const [row, label] of [
+  [ae(41, { salary: null }), 'sin sueldo'],
+  [ae(42, { location: null }), 'sin ubicación'],
+  [ae(43, { location: '  ' }), 'ubicación en blanco'],
+  [ae(44, { location: 'Ubicación por confirmar' }), 'ubicación «por confirmar»'],
+  [ae(45, { salary: null, location: null }), 'sin sueldo ni ubicación'],
+]) {
+  const v = judgeOffer(row);
+  assert.equal(v.decision, 'withdraw', `AE ${label} no se aprueba`);
+  assert.equal(v.why, 'comercial_sin_claridad', `AE ${label}: motivo declarado`);
+}
+assert.equal(judgeOffer(ae(46, { location: 'Remoto' })).decision, 'approve', 'remoto es una ubicación clara');
+// El sueldo también cuenta si el anuncio lo dice en el texto (la columna `salary` llega vacía en muchas fuentes).
+assert.equal(judgeOffer(ae(47, { salary: null, description: 'Buscamos comercial para el equipo de ventas. Salario: 1.600 € al mes más comisiones. Incorporación inmediata.' })).decision, 'approve', 'sueldo en la descripción');
+assert.equal(judgeOffer(ae(48, { salary: null, description: 'Buscamos comercial para el equipo de ventas, con comisiones y buen ambiente.' })).why, 'comercial_sin_claridad', 'comisiones sin importe no es un sueldo publicado');
+for (const role of ['closer', 'setter', 'cold_caller']) {
+  const open = judgeOffer(offer(49, { role, salary: null, location: null }));
+  assert.equal(open.decision, 'approve', `${role} sin sueldo ni ubicación sigue entrando`);
+}
+// Las demás puertas mandan antes: un AE con bandera roja va a la cola humana, no se retira por falta de datos.
+assert.equal(judgeOffer(ae(50, { salary: null, red_flags: ['pide_inversion'] })).why, 'banderas_rojas');
+console.log('PASS  el comercial genérico exige sueldo y ubicación; closer, setter y cold caller no');
+
 
 // 2) Ejecución completa: lo claro se aprueba, lo dudoso se MUEVE a la cola humana y lo que no es una oferta se retira.
 seed();
