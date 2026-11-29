@@ -6,7 +6,7 @@ export const WHY_LABEL: Record<string, string> = {
   oferta_con_avisos: 'Oferta con avisos', cumplido_con_aviso: 'Con aviso', cumple_reglas: 'Cumple las reglas', cumple_reglas_con_aviso: 'Cumple con aviso',
   score_bajo: 'Puntuación baja', idioma_dudoso: 'Idioma dudoso', sin_descripcion: 'Sin descripción', confianza_baja: 'La IA no está segura',
   tope_diario: 'Tope diario', comercial_sin_claridad: 'Comercial sin sueldo o ubicación', enlace_cerrado: 'Enlace cerrado', no_es_oferta: 'No es oferta',
-  caducada: 'Publicada hace 10 días o más',
+  caducada: 'Publicada hace 10 días o más', ingles_sin_espanol: 'Solo inglés y no pide español',
 };
 
 /** Lo que debe comprobar la persona cuando la oferta llega a la cola humana. */

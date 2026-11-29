@@ -151,6 +151,20 @@ assert.equal(judgeOffer(offer(61, { posted_at: daysAgo(3) })).decision, 'approve
 assert.equal(judgeOffer(offer(62, { posted_at: null })).decision, 'approve', 'sin fecha no se supone vieja');
 assert.equal(judgeOffer(offer(63, { posted_at: 'no-es-fecha' })).decision, 'approve', 'una fecha ilegible no se supone vieja');
 assert.equal(judgeOffer(offer(64, { posted_at: daysAgo(12), verified_result: 'closed' })).why, 'enlace_cerrado', 'el enlace cerrado sigue mandando');
+// Inglés (orden del propietario, 2026-11-29): no se corta mientras la oferta sea bilingüe, pida español («Spanish closer») o sea de un
+// país de habla hispana por ubicación. Un anuncio solo en inglés de EE. UU., Reino Unido o sin ubicación, sin pedir español, se retira.
+const usEnglish = { title: 'Remote Sales Closer', location: 'Austin, TX', spain: false, market: 'US_LATINO', market_basis: 'ubicacion_estados_unidos', salary: '$80k',
+  description: 'We are hiring a remote closer for our growing team. You will work with clients and the sales team on high ticket offers.' };
+const cut = judgeOffer(offer(70, usEnglish));
+assert.equal(cut.decision, 'withdraw', 'inglés de EE. UU. sin pedir español: fuera');
+assert.equal(cut.why, 'ingles_sin_espanol');
+assert.equal(judgeOffer(offer(71, { ...usEnglish, description: `${usEnglish.description} Fluent Spanish required.` })).decision, 'approve', 'pide español');
+assert.equal(judgeOffer(offer(72, { ...usEnglish, title: 'Bilingual Sales Closer (English/Spanish)' })).decision, 'approve', 'bilingüe');
+assert.equal(judgeOffer(offer(73, { ...usEnglish, description: `${usEnglish.description} You will sell to Hispanic families.` })).decision, 'approve', 'público hispano');
+assert.equal(judgeOffer(offer(74, { ...usEnglish, location: 'Bogotá, Colombia', market: 'LATAM', market_basis: 'ubicacion_latam' })).decision, 'approve', 'país de habla hispana');
+assert.equal(judgeOffer(offer(75, { ...usEnglish, location: 'Berlin', spain: null, market: 'ES', market_basis: 'moneda_eur', salary: '60.000 €' })).why, 'ingles_sin_espanol', 'cobrar en euros no hace hispanohablante el país');
+assert.equal(judgeOffer(english).decision, 'approve', 'inglés con ubicación en España sigue entrando');
+console.log('PASS  inglés: entra si es bilingüe, pide español o es de un país hispanohablante; si no, «ingles_sin_espanol»');
 console.log('PASS  frescura: lo publicado hace 10 días o más se retira como «caducada»; sin fecha no se supone vieja');
 
 

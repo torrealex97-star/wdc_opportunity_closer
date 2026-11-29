@@ -2,6 +2,17 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-11-29 · ciclo 1 (2.ª parte): regla del inglés y prompt v2
+
+- **Orden del propietario:** no cortar el inglés mientras la oferta sea bilingüe, pida español o sea de un país de habla hispana.
+- **Medido antes de cambiar (*verified*, 14 días, aprobadas):** 67 en inglés (64 con ubicación en España, 2 en LatAm, 1 en euros);
+  **0 se habrían cortado** con la regla nueva. Es preventiva: desde #201 un closer remoto de EE. UU. en inglés ya podía llegar a 55.
+- **Cambio (*tested*, rojo → verde):** `asksForSpanish` (`lib/market.ts`) y puerta `ingles_sin_espanol` en `judgeOffer`: solo inglés
+  entra con ubicación en España/LatAm o si pide español / bilingüe / público hispano; si no, se retira con su motivo (visible en
+  embudo y Control de fuentes). Cobrar en euros no basta. `autoreview.mjs` (paso nuevo, 7 casos).
+- **Prompt v2:** `docs/ops/PROMPT_CICLO_DIARIO.md`, fuente única de la tarea diaria (cambios frente a v1 en la PR). Pendiente para el panel «Misión» (#204, de otra sesión): su `isSpanishText` aún exige español; cuando se fusione, alinearlo
+  con `asksForSpanish` para que el inglés bilingüe cuente como válido.
+
 ## 2026-11-29 · ciclo 1: frescura < 10 días, término que trajo cada oferta y Jooble hacia closer
 
 **Encargo del propietario (2026-11-29):** ciclo diario en 5 fases (auditar → corregir → expandir → ejecutar → informe) para ser la academia con más y mejores ofertas de closer **remoto y en español**, al menor coste. Este es el primer ciclo; lo que no se pudo hacer queda abajo.

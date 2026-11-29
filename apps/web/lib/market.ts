@@ -9,6 +9,10 @@ export const spanishWords = (text: string) => (fold(text).match(SPANISH) ?? []).
 const ENGLISH = /\b(?:the|and|with|for|you|your|our|we|are|will|have|has|this|that|from|who|what|their|they|can|sales|team|customers?|clients?|experience|company|position|role|responsibilities|requirements|salary|remote|business|opportunity|work|apply|years)\b/g;
 export const englishWords = (text: string) => (fold(text).match(ENGLISH) ?? []).length;
 export const isSpanishOrEnglish = (text: string) => spanishWords(text) >= 3 || englishWords(text) >= 5;
+// Un anuncio en inglés que pide español o va a público hispano (orden del propietario, 2026-11-29: el inglés no se corta mientras sea
+// bilingüe, pida «Spanish closer» o sea de un país de habla hispana). Sobre el texto plegado (sin tildes ni mayúsculas).
+const ASKS_SPANISH = /\b(?:spanish|espanol|castellano|bilingual|bilingue|hispanic|hispano|hispana|latino|latina|latinx|latam|latin america|spanish[- ]speaking)\b/;
+export const asksForSpanish = (text: string) => ASKS_SPANISH.test(fold(text));
 
 // Mercado de una oferta externa. Dos señales, en este orden:
 // 1) la ubicación que publica el anuncio manda;

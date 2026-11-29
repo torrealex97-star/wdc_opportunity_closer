@@ -1,5 +1,5 @@
 import { ORG, approvalsToday, approveByRule, markForReview, withdrawByRule, type ExternalOffer } from './external';
-import { isSpanishOrEnglish, marketFor, type Market } from './market';
+import { asksForSpanish, isSpanishOrEnglish, marketFor, spanishWords, type Market } from './market';
 import { assessOffer } from './offerRisk';
 import { clarityGaps } from './commercialClarity';
 import { serviceRest } from './supabaseAuth';
@@ -96,11 +96,15 @@ export function judgeOffer(row: Row): RuleVerdict {
   if ((row.score ?? 0) < MIN_SCORE) return verdict('withdraw', 'score_bajo');
   // Español o inglés (2026-11-18). El inglés se publica igual que el castellano; la alumna lo
   // separa con su filtro de idioma. Cualquier otro idioma no se puede ofrecer y se retira.
-  if (!isSpanishOrEnglish(`${row.title ?? ''} ${row.description ?? ''}`)) {
+  const text = `${row.title ?? ''} ${row.description ?? ''}`;
+  if (!isSpanishOrEnglish(text)) {
     // Sin descripción (o casi) el idioma no se puede juzgar con solo el título: no es «otro idioma», es falta de datos. Una persona la mira
     // (cola humana) en vez de perderla; nunca se aprueba sin datos. Con descripción real en otro idioma sigue retirándose.
     return (row.description ?? '').trim().length < MIN_DESCRIPTION ? verdict('human', 'sin_descripcion') : verdict('withdraw', 'idioma_dudoso');
   }
+  // Solo en inglés: entra si es de un país de habla hispana POR UBICACIÓN (España o LatAm; cobrar en euros no basta) o si pide español /
+  // es bilingüe / va a público hispano. Lo demás (EE. UU., Reino Unido, sin ubicación) se retira: no es para alumnas que venden en español.
+  if (spanishWords(text) < 3 && basis !== 'ubicacion_espana' && basis !== 'ubicacion_latam' && !asksForSpanish(`${text} ${row.location ?? ''}`)) return verdict('withdraw', 'ingles_sin_espanol');
   if (flags.length) return verdict('approve', 'cumple_reglas_con_aviso', flags);
   return verdict('approve', 'cumple_reglas');
 }
