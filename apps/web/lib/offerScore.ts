@@ -36,7 +36,10 @@ export function enrich(c: Scorable, now = Date.now()): Enrichment {
   const found = marketFor(c);
   // Sin ubicación ni moneda reconocibles, un proyecto remoto en dólares/inglés se asigna al mercado en dólares con base `sin_senal` (se distingue de un dato real).
   const verdict = freelance && found.market === null ? { ...found, market: 'US_LATINO' as const } : found;
-  score += freelance ? 15 : spain === true ? 20 : spain === null || verdict.market === 'LATAM' ? 5 : -30;
+  // EE. UU./dólares (2026-11-29, orden del propietario): un closer en dólares NO se castiga como «fuera de España» si el anuncio está en español
+  // o es remoto (medido: 59 closers de EE. UU. en 14 días, 6 aprobados, puntuación media 26-41). En inglés y presencial sigue castigado.
+  const usOpen = verdict.market === 'US_LATINO' && (spanishWords(text) >= 3 || c.raw?.is_remote === true);
+  score += freelance ? 15 : spain === true ? 20 : spain === null || verdict.market === 'LATAM' || usOpen ? 5 : -30;
   if (c.salary) score += 8;
   if (/comisi[oó]n|variable/i.test(c.description ?? '')) score += 4;
   if (c.raw?.is_remote === true) score += 4;

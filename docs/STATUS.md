@@ -4,7 +4,8 @@
 - **Closers por mercado (14 días):** ES 125 (115 aprobados) · LatAm 59 (51) · **EE. UU./dólares 59 (6 aprobados; puntuación media 26 en inglés, 41 en español)** · sin mercado 15 (0). ES y LatAm aprueban ~92 %; **la fuga es EE. UU.**
 - **Causa (*inspected*, `lib/offerScore.ts`):** `spain === false` y mercado distinto de LatAm resta 30 puntos, así que un closer de EE. UU. no llega a MIN_SCORE 55 (muestra de LinkedIn: 21-39 puntos). Es una decisión previa del propietario codificada en tests (`score.mjs`: «Austin, Texas» ≤ 30; `freelance.mjs`: «el empleo en EE. UU. no se aprueba por esta vía»); **no se ha tocado.** Los 59 son en su mayoría anuncios en inglés; el objetivo del producto es EE. UU. **en español**.
 - **Fuentes de mucho volumen y pocos closers (7 días):** `apify-indeed` 158 → 1 closer (37 comerciales aprobados) · `jooble` 180 → 9 · `apify-tecnoempleo` 100 → 0 y `apify-company` 90 → 0 (todo sin rol) · `apify-trabajos` 63 → 0. Las que dan closers: `rapidapi-jsearch` 51 aprobados, `google-jobs` 39. Causa por fuente (términos de búsqueda) **sin diagnosticar aún**.
-- **Te toca a ti:** decidir si un closer de EE. UU. entra cuando el anuncio está en español o es remoto (sin el −30), o se mantiene fuera.
+- **Decisión del propietario (2026-11-29):** quitar el −30. **Cambio (*tested*, rojo → verde):** en `enrich()` (`lib/offerScore.ts`) el mercado `US_LATINO` con anuncio en español (≥ 3 palabras) o remoto suma +5 como LatAm en vez de restar 30; en inglés y presencial sigue castigado. `score.mjs` 2 PASS (un closer de Miami en español pasó de 46 a ≥ 55), `freelance`, `autoreview`, `market`, `offerrisk` `exit=0`, `tsc` limpio.
+- **Límites:** solo afecta a ofertas NUEVAS (la puntuación se guarda al entrar); los borradores existentes conservan la vieja. **Efecto sin medir:** closers de EE. UU. aprobados por semana (hoy 6 de 59 en 14 días).
 
 ## Menos comercial genérico: solo entra con sueldo y ubicación (2026-11-28)
 
