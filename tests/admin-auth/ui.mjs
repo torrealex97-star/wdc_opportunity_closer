@@ -525,7 +525,7 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
   // Sin datos de términos y sin anomalías: estados vacíos que explican.
   await page.unroute('**/api/admin/mission');
   await page.route('**/api/admin/mission', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...mission, terms: [], anomalies: [], adjustments: [], gaps: [] }) }));
-  await page.reload(); await toSummary(page); await page.getByTestId('mission-terms-empty').waitFor();
+  await page.reload(); await toSummary(page); await page.getByTestId('mission-terms-details').locator('summary').click(); await page.getByTestId('mission-terms-empty').waitFor();
   await page.getByTestId('mission-no-anomalies').waitFor(); await page.getByTestId('mission-no-adjustments').waitFor();
   // Error ≠ vacío: se dice y se puede reintentar.
   await page.unroute('**/api/admin/mission');

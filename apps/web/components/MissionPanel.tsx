@@ -56,7 +56,7 @@ export default function MissionPanel({ onSessionLost, go }: { onSessionLost: () 
   const failText = f ? Object.entries(f.fails).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${FAIL_LABEL[k] ?? k}: ${n}`).join(' · ') : '';
   return <article className="source-card" style={{ marginBottom: 20 }} data-testid="mission" aria-label="Misión: ofertas de closer">
     <div className="card-head"><div><span className="eyebrow">MISIÓN</span><h3 style={{ fontSize: 18, marginTop: 4 }}>Más y mejores ofertas de closer: remoto, en español, de menos de 10 días, al menor coste</h3></div>
-      <button type="button" onClick={load} disabled={busy}>{busy ? <LoaderCircle size={14} className="spin" /> : <RefreshCcw size={14} />} Actualizar</button></div>
+      <button type="button" onClick={load} disabled={busy} aria-label="Recalcular las métricas de la misión">{busy ? <LoaderCircle size={14} className="spin" /> : <RefreshCcw size={14} />} Recalcular</button></div>
     <p className="mission-verdict" data-testid="mission-status" data-status={m.status} role="status" style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}><span className={m.status === 'atencion' ? 'status bad' : m.status === 'en_marcha' ? 'status ok' : 'status'}>{STATUS_LABEL[m.status]}</span> <strong>{m.headline}</strong></p>
     <p className="card-meta">Válida = closer o comercial, aprobada, con señal de remoto/online, en español y publicada hace menos de 10 días (una oferta sin fecha no cuenta). Día = UTC, por fecha en que se vio por primera vez.</p>
 
