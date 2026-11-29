@@ -87,7 +87,7 @@ const CURATED: Portal[] = [
       // `publishedAt` r604800 = última semana; sin agencias de reclutamiento ni prácticas/recepción/conductor; únicos para no pagar duplicados. C: `keywords` obligatorio y `location` por defecto
       // «United States» (por eso se fija). A y D: su esquema no se pudo leer; usan la entrada genérica de la app.
       { actor: 'cheap_scraper/linkedin-job-scraper', name: 'Buscador de LinkedIn B',
-        inputTemplate: { keyword: ['{{query}}'], locations: ['España', 'México', 'Colombia', 'Argentina', 'Chile', 'Estados Unidos'], publishedAt: 'r604800', excludeRecruitingAgencies: true,
+        inputTemplate: { keyword: ['{{query}}'], locations: ['España', 'México', 'Colombia', 'Argentina', 'Chile', 'Estados Unidos'], publishedAt: '{{linkedin_window}}', excludeRecruitingAgencies: true,
           jobTitleExclude: ['intern', 'internship', 'becario', 'prácticas', 'receptionist', 'recepcionista', 'driver', 'conductor'], saveOnlyUniqueItems: true, maxItems: '{{max_items}}' } },
       { actor: 'gopalakrishnan/linkedin-jobs', name: 'Buscador de LinkedIn C',
         inputTemplate: { keywords: '{{query}}', location: 'España', maxResults: '{{max_items}}' } },
@@ -235,10 +235,15 @@ export const dayIndex = (now = Date.now()): number => Math.floor(now / 86_400_00
  * solo si el portal no declara ninguna búsqueda. Una ejecución = un término, así que el coste diario
  * no cambia y el resto de sinónimos se cubren a lo largo de la semana.
  */
-export function queryForDay(portal: Pick<Portal, 'query' | 'queries'> & { source?: string }, now = Date.now()): string | undefined {
+/** Lista de términos del portal (la suya o el banco de su idioma y canal); base de la rotación y de las reglas de búsqueda. */
+export function queriesFor(portal: Pick<Portal, 'query' | 'queries'> & { source?: string }): string[] {
   // Un portal sin lista propia rota por el banco de términos de su idioma y canal: nunca la búsqueda combinada de TODOS los
   // términos con OR, que algunos actores rechazan (Trabajos.com: máximo 100 caracteres) y que mezcla perfiles en una sola búsqueda.
-  const list = portal.queries?.length ? portal.queries : portal.query ? [portal.query] : portal.source ? rotationTermsForSource(portal.source) : [];
+  return portal.queries?.length ? portal.queries : portal.query ? [portal.query] : portal.source ? rotationTermsForSource(portal.source) : [];
+}
+
+export function queryForDay(portal: Pick<Portal, 'query' | 'queries'> & { source?: string }, now = Date.now()): string | undefined {
+  const list = queriesFor(portal);
   return list.length ? list[dayIndex(now) % list.length] : undefined;
 }
 

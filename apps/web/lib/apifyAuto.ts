@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { timeLeft, MIN_STEP_MS } from './cronBudget';
-import { dailyApify, listActors, listRuns, monthSpent, RUN_CAP_USD, startRun, TEST_CAP_USD, type ActorRow, type HarvestResult, type RunRow } from './apify';
+import { dailyApify, listActors, listRuns, monthSpent, RUN_CAP_USD, startRun, TEST_CAP_USD, windowsFor, listRunsFor, type ActorRow, type HarvestResult, type RunRow } from './apify';
 import { approvedBySource, ORG } from './external';
 import { approvedPerUsd, measuredCost, readBudget } from './paidBudget';
 import { expectedRunCost, paceRoutes } from './spendPlan';
-import { PORTALS, portalBySource, portalById, queryForDay, countryForDay, type Portal, type Recipe } from './apifyCatalog';
+import { PORTALS, portalBySource, portalById, queryForDay, queriesFor, dayIndex, countryForDay, type Portal, type Recipe } from './apifyCatalog';
+import { pickSearch } from './searchRules';
 import { normalizeActor } from './apifyStore';
 import { serviceRest } from './supabaseAuth';
 
@@ -110,7 +111,7 @@ async function recordStartFailure(row: ActorRow, error: string, by: string) {
 const GLOBAL_STOP = /Presupuesto|gasto del mes|Guarda antes la clave|rechaz[oó] la clave|Ya hay una ejecuci|registrar/i;
 
 export type SearchResult = { ok: true; recipe: string; actor: string; fallback: boolean; attempts: Array<{ recipe: string; error: string }> }
-  | { ok: false; busy?: boolean; stopped?: boolean; error: string; attempts: Array<{ recipe: string; error: string }> };
+  | { ok: false; busy?: boolean; stopped?: boolean; /** Todo ya probado: no es un fallo ni se gasta. */ waiting?: boolean; error: string; attempts: Array<{ recipe: string; error: string }> };
 export async function searchPortal(portal: Portal, opts: { by: string; publicBase: string; test?: boolean; maxAttempts?: number; now?: number; maxChargeUsd?: number }): Promise<SearchResult> {
   const now = opts.now ?? Date.now(), attempts: Array<{ recipe: string; error: string }> = [];
   const [rows, runs] = [await ensureRows(portal, opts.by), await listRuns(80) ?? []];
@@ -121,17 +122,28 @@ export async function searchPortal(portal: Portal, opts: { by: string; publicBas
   // propietario se salta los topes por buscador, para poder reintentar justo después de arreglar una entrada.
   if (!manual && mine.filter(isFailed).length >= MAX_FAILED_PER_DAY) return { ok: false, stopped: true, error: 'Ya hay varios intentos sin resultado hoy en este portal; se vuelve a intentar mañana o desde «Probar ruta».', attempts };
   if (mine.length >= MAX_PER_DAY * 2 && !manual) return { ok: false, stopped: true, error: 'Ya se han hecho muchos intentos hoy en este portal; se vuelve a intentar mañana.', attempts };
+  const waiting: string[] = [];
   for (const recipe of orderRecipes(portal, rows, runs, now).slice(0, opts.maxAttempts ?? MAX_ATTEMPTS)) {
     const row = rows.find(a => normalizeActor(a.actor) === normalizeActor(recipe.actor)); if (!row) continue;
     // Entrada que ya falló dos veces hoy (HTTP 4xx, 0 elementos…): no se repite en una búsqueda automática; mañana, o desde «Probar ruta».
     if (!manual && runs.filter(r => r.actor_id === row.id && age(r, now) < DAY && isFailed(r)).length >= RECIPE_COOLDOWN_FAILS) { attempts.push({ recipe: recipe.name, error: 'Falló dos veces hoy: en pausa hasta mañana (revisar su entrada).' }); continue; }
     const usable = opts.test ? { ...row, max_items: portal.testItems } : row;
-    const query = queryForDay(portal, now), country = countryForDay(portal, now);
-    const r = await startRun(usable, opts.by, opts.publicBase, { maxChargeUsd: opts.test ? TEST_CAP_USD : (opts.maxChargeUsd ?? RUN_CAP_USD), vars: { max_items: usable.max_items, ...(query ? { query } : {}), ...(country ? { country } : {}) } });
+    // Reglas de búsqueda con memoria (searchRules.ts): no repite término+fecha ya recogidos y, si un término no trajo ofertas nuevas en una
+    // fecha, lo prueba en otra. Una pulsación manual o una prueba no se frenan: usan el término del día de siempre.
+    const terms = queriesFor(portal);
+    // La ventana sale de la plantilla de la FILA que de verdad se lanza (`usable`), no de la del catálogo: si la fila no se sincronizó, no se
+    // promete una ventana que el actor no recibirá. El historial es el de ESE actor de los últimos días (no las 80 ejecuciones globales).
+    const history = terms.length ? (await listRunsFor(row.id, 4)) ?? runs.filter(r => r.actor_id === row.id) : [];
+    const pick = terms.length ? pickSearch(terms, history, { now, windows: windowsFor(usable.input_template), startIndex: dayIndex(now) }) : null;
+    if (!pick && terms.length && !manual) { waiting.push(recipe.name); continue; }
+    const query = pick?.query ?? queryForDay(portal, now), country = countryForDay(portal, now);
+    const r = await startRun(usable, opts.by, opts.publicBase, { maxChargeUsd: opts.test ? TEST_CAP_USD : (opts.maxChargeUsd ?? RUN_CAP_USD), ...(pick?.window_hours ? { window: pick.window_hours } : {}), vars: { max_items: usable.max_items, ...(query ? { query } : {}), ...(country ? { country } : {}) } });
     if (r.ok) return { ok: true, recipe: recipe.name, actor: recipe.actor, fallback: attempts.length > 0, attempts };
     if (GLOBAL_STOP.test(r.error)) return { ok: false, busy: /Ya hay una ejecuci/i.test(r.error), stopped: true, error: r.error, attempts };
     attempts.push({ recipe: recipe.name, error: r.error }); await recordStartFailure(row, r.error, opts.by);
   }
+  // Todo en espera por «ya recogido / sin novedad»: no es un fallo ni se gasta; se declara y se vuelve a probar cuando toque.
+  if (waiting.length && !attempts.length) return { ok: false, waiting: true, error: 'En espera (no es un fallo): todos los términos y fechas de este portal ya se probaron; se reintentan pasado el plazo.', attempts };
   return { ok: false, error: attempts.length ? 'Ningún buscador de este portal ha podido arrancar ahora.' : 'Este portal no tiene buscadores disponibles.', attempts };
 }
 
@@ -159,7 +171,7 @@ export function measuredSince(runs: Array<{ started_at: string }>): string | nul
   return times.length ? new Date(Math.min(...times)).toISOString() : null;
 }
 export async function dailyAuto(publicBase: string, opts: { start?: boolean; deadline?: number } = {}) {
-  const [actors, runs] = [await listActors() ?? [], await listRuns(80) ?? []]; const started: Array<{ actor: string; ok: boolean; error?: string }> = []; const now = Date.now();
+  const [actors, runs] = [await listActors() ?? [], await listRuns(80) ?? []]; const started: Array<{ actor: string; ok: boolean; error?: string; waiting?: boolean }> = []; const now = Date.now();
   // Primero se retiran los buscadores que llevan fallando (reversible desde el panel): así la búsqueda de hoy ya no
   // gasta un intento en uno que no funciona. Cada retirada se comprueba: un PATCH fallido no se cuenta como hecho.
   const retired: Array<{ portal: string; actor: string; ok: boolean }> = [];
@@ -197,7 +209,7 @@ export async function dailyAuto(publicBase: string, opts: { start?: boolean; dea
       const portal = pending.find(p => p.id === code); if (!portal) continue;
       if (timeLeft(opts.deadline) < MIN_STEP_MS * 2) { started.push({ actor: portal.recipes[0].actor, ok: false, error: 'Sin tiempo en el presupuesto del cron: se lanzará en la próxima ejecución.' }); continue; }
       const r = await searchPortal(portal, { by: 'cron', publicBase, now, maxChargeUsd: plan.caps[code] });
-      started.push({ actor: r.ok ? r.actor : portal.recipes[0].actor, ok: r.ok, ...(r.ok ? {} : { error: r.error }) });
+      started.push({ actor: r.ok ? r.actor : portal.recipes[0].actor, ok: r.ok, ...(r.ok ? {} : { error: r.error, ...(r.waiting ? { waiting: true } : {}) }) });
     }
     for (const d of plan.deferred) {
       const portal = portalById(d.code); if (!portal) continue;
