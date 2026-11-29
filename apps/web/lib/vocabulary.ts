@@ -8,7 +8,7 @@ export const ROLE_KEYWORDS: Record<string, string[]> = {
     'closer b2b', 'closer remoto', 'closser', 'clouser', 'sales closer',
     'especialista en cierre', 'experto en cierre de ventas', 'cerrador de ventas',
     'cerrador comercial', 'cerrador high ticket', 'cerrador de ventas inmobiliarias',
-    'cerradora de ventas', 'comercial closer', 'vendedor consultivo',
+    'cerradora de ventas', 'cerrador online', 'cerrador remoto', 'cerrador digital', 'cerradora online', 'cerradora remota', 'cerradora digital', 'comercial closer', 'vendedor consultivo',
     'asesor de ventas consultivas', 'venta consultiva', 'ventas consultivas',
     'consultative sales', 'solution selling', 'ventas complejas',
     'full-cycle sales', 'full cycle sales', 'end-to-end sales',

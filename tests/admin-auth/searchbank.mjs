@@ -22,6 +22,12 @@ step('cada término de empleo (es/en) lo clasifica el vocabulario como su perfil
   }
 });
 
+step('el banco de closer en español incluye las formas online, remoto, digital y freelance que se publican (2026-11-29)', () => {
+  const all = termsFor('closer', 'es', 'board', 'longtail');
+  for (const term of ['closer online', 'closer digital', 'cerrador online', 'cerrador remoto', 'closer de ventas online', 'vendedor remoto closer online', 'closer freelance', 'closer a comision', 'closer teletrabajo'])
+    assert.ok(all.includes(term), `falta «${term}»`);
+});
+
 step('sin términos repetidos por perfil e idioma y el núcleo no está vacío', () => {
   for (const role of SEARCH_ROLES) for (const lang of ['es', 'en', 'pt']) {
     const all = termsFor(role, lang, 'board', 'longtail');

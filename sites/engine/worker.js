@@ -22,6 +22,9 @@ const CLOSER_TERMS = [
   'high ticket', 'inside sales', 'setter', 'agendador', 'comercial remoto',
   'asesor comercial remoto', 'agente comercial remoto', 'ejecutivo comercial remoto',
   'ventas remotas', 'closing sales', 'televentas remoto',
+  // Formas online/remoto/digital que se publican (2026-11-29, orden del propietario). Máximo 30 términos en total
+  // (tests/engine/terms.mjs: el vocabulario se recorre en ≤ 5 días); más variantes viven en el banco de las demás fuentes.
+  'closer online', 'closer digital', 'cerrador online', 'cerrador remoto',
 ];
 // Términos de búsqueda de SDR y de cold caller. No estaban en el banco y por eso FreeHire España
 // devolvía 1.506 account executive y 3 sdr en España (sesión 190): lo que no se pide no se recoge.
@@ -2796,7 +2799,7 @@ const ROLE_KEYWORDS = {
     'closer b2b', 'closer remoto', 'closser', 'clouser', 'sales closer',
     'especialista en cierre', 'experto en cierre de ventas', 'cerrador de ventas',
     'cerrador comercial', 'cerrador high ticket', 'cerrador de ventas inmobiliarias',
-    'cerradora de ventas', 'comercial closer', 'vendedor consultivo',
+    'cerradora de ventas', 'cerrador online', 'cerrador remoto', 'cerrador digital', 'cerradora online', 'cerradora remota', 'cerradora digital', 'comercial closer', 'vendedor consultivo',
     'asesor de ventas consultivas', 'venta consultiva', 'ventas consultivas',
     'consultative sales', 'solution selling', 'ventas complejas',
     'full-cycle sales', 'full cycle sales', 'end-to-end sales',

@@ -31,7 +31,7 @@ type Tier = { core: string[]; variants: string[]; longtail: string[] };
  */
 export const JOB_TERMS: Record<SearchRole, Record<Lang, Tier>> = {
   closer: {
-    es: { core: ['closer de ventas', 'closer high ticket', 'closer'], variants: ['cerrador de ventas', 'closer remoto', 'closer comercial', 'especialista en cierre', 'asesor de admisiones'], longtail: ['cierre de ventas', 'closer b2b', 'closer senior', 'venta consultiva'] },
+    es: { core: ['closer de ventas', 'closer high ticket', 'closer'], variants: ['cerrador de ventas', 'closer remoto', 'closer online', 'closer digital', 'cerrador online', 'cerrador remoto', 'closer comercial', 'especialista en cierre', 'asesor de admisiones'], longtail: ['cierre de ventas', 'closer de ventas online', 'vendedor remoto closer online', 'closer freelance', 'closer a comision', 'closer teletrabajo', 'closer b2b', 'closer senior', 'venta consultiva'] },
     en: { core: ['sales closer', 'high ticket closer', 'remote closer'], variants: ['closing specialist', 'enrollment advisor', 'admissions advisor'], longtail: ['closer b2c', 'full cycle sales', 'consultative sales'] },
     pt: { core: ['closer de vendas'], variants: [], longtail: [] },
   },

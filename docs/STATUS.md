@@ -1,3 +1,11 @@
+## Closer sin el −30 (fusionado #201) y más formas de buscar closer (2026-11-29)
+
+- **Fusionado (#201, `0a38390`):** el closer de EE. UU. en español o remoto ya no pierde 30 puntos. **Recalculados 7 borradores** de closer de EE. UU. que cumplen (de 39 vigentes; `UPDATE … score+35`, solo `draft`): puntuación 62-79. Los 32 restantes son en inglés y presenciales y siguen fuera. **Efecto sin medir:** aprobados de closer de EE. UU. por semana (antes 6 de 59 en 14 días).
+- **Hallazgo (*tested*):** `roleFromTitle('Cerrador Online' | 'Cerrador remoto' | 'Cerradora digital')` daba `null`: una oferta así se descartaba como «sin perfil». Ahora es closer (vocabulario web, Python y motor, con `parity.mjs` verde). «Comercial remoto/digital/online» sigue siendo comercial genérico (no closer) a propósito.
+- **Términos nuevos (*tested*, rojo → verde):** banco de las demás fuentes (`searchBank.ts`): closer online/digital, cerrador online/remoto, closer de ventas online, vendedor remoto closer online, closer freelance, closer a comisión, closer teletrabajo. Motor gratuito (`CLOSER_TERMS`): solo 4 (closer online/digital, cerrador online/remoto) porque `terms.mjs` limita el vocabulario a 30 términos (≤ 5 días de rotación); no se tocó ese guardia.
+- **Evidencia:** `parity`, `searchbank`, `score`, `autoreview`, `freelance`, `market`, `engine/terms` 13/13, `engine/aefamily` `exit=0`; `tsc` limpio. No ejecutado aquí: Python (falta `httpx`), `ui/flow/gate/interactive` (necesitan servidor); `enginealert/enginepause` fallan también en `main` en este entorno. Los corre el CI.
+- **Pendiente del encargo del propietario (2026-11-29):** (1) regla de mercado «online y en español en cualquier parte del mundo vale para closer»; (2) reglas de presupuesto de scraping con revisión por efectividad y sin repetir lo ya recogido (hoy la rotación de términos es por día, sin memoria de lo ya recogido ni de lo que rindió); (3) más fuentes gratuitas. **Efecto de los términos sin medir.**
+
 ## Más closers: medición de dónde se pierden (2026-11-29)
 
 - **Medido (*verified*, `external_offers` real, 7 días):** vistas por perfil — sin rol 464 · comercial 397 (57 aprobadas) · **closer 190 (108 aprobadas)** · setter 121 · cold caller 75. El tope diario no es el cuello: 66 aprobadas por reglas en 24 h de 100 posibles.
