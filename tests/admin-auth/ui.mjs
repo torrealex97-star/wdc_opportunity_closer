@@ -582,10 +582,7 @@ await step('motor en pausa por cuota: el Resumen nombra la causa y pone «—» 
   // producción aparecía como «La consulta falló.» con las cifras en «…».
   for (const row of state.external.values()) if (row.editorial_status === 'approved' || row.editorial_status === 'published') row.editorial_status = 'draft';
   state.enginePaused = 'allowance';
-  // Se vuelve por el módulo y no por el hash: justo después del clic anterior (que navega con `replaceState`),
-  // cambiar `location.hash` deja la URL en `#summary` pero la pestaña se queda en la anterior (medido). El botón
-  // del módulo es el camino real del operador y sí cambia de pantalla.
-  await page.getByRole('button', { name: 'Centro de mando' }).first().click();
+  await openTab(page, 'summary');
   await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
   await page.getByRole('button', { name: 'Actualizar' }).click();
   // Se espera al aviso con su causa (solo se pinta con la lectura terminada), no a la primera mención de la

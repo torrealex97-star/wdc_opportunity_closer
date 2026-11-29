@@ -195,24 +195,41 @@ export default function AdminShell() {
   const [tab, setTab] = useState<Tab>('summary');
   // Última pantalla visitada de cada módulo: pulsar el módulo vuelve a donde estabas.
   const [lastIn, setLastIn] = useState<Partial<Record<Group, Tab>>>({});
-  // La sección vive en el hash (#quick, #sources…): recargar, guardar el enlace o volver atrás
-  // devuelve al operador al mismo sitio en vez de a Resumen.
+  // La sección vive en el hash (#quick, #sources…): recargar, guardar el enlace, pulsar un módulo o
+  // volver atrás devuelve al operador al mismo sitio en vez de a Resumen. El hash es **la única fuente
+  // de verdad**: `applyHash` es el único que mueve `tab`, tanto al pulsar como al cambiar la URL.
+  //
+  // Lo que había antes: `go` hacía `setTab` **y** `history.replaceState(null, …)`. Dos cosas salían mal.
+  // (1) Dos escritores: una lectura de `hashchange` pendiente podía pisar el `setTab` del clic. (2) El
+  // `state` nulo borraba el estado interno del App Router de Next, que en el commit siguiente reescribe
+  // su URL canónica y **descarta** el hash recién puesto: el `hashchange` llegaba con la URL ya
+  // revertida y la sección se quedaba atrás (medido: `replaceState('/admin#external')` desde el
+  // `LayoutRouter` entre la asignación y el evento). Por eso ahora se preserva `history.state`, se toma
+  // el hash del propio evento (`newURL`) y se reafirma la URL pedida si el router la movió.
+  const applyHash = useCallback((raw?: string | null) => {
+    const wanted = (raw ?? window.location.hash).replace('#', '');
+    const found = TABS.find(t => t.id === wanted);
+    if (!found) return;
+    setTab(found.id);
+    setLastIn(old => ({ ...old, [found.group]: found.id }));
+    // Sin evento: no hay bucle. Solo devuelve el hash si el router lo había reescrito.
+    if (window.location.hash !== `#${found.id}`) history.replaceState(history.state, '', `#${found.id}`);
+  }, []);
   useEffect(() => {
-    const read = () => {
-      const wanted = window.location.hash.replace('#', '');
-      const found = TABS.find(t => t.id === wanted);
-      if (found) { setTab(found.id); setLastIn(old => ({ ...old, [found.group]: found.id })); }
-    };
-    read();
-    window.addEventListener('hashchange', read);
-    return () => window.removeEventListener('hashchange', read);
-  }, []);
+    applyHash();
+    // `hashchange` cubre enlaces, asignaciones y atrás/adelante (con el hash del evento, que es el
+    // pedido aunque el router ya lo haya movido); `popstate` cubre la restauración de una entrada.
+    const onHash = (event: HashChangeEvent) => applyHash(event.newURL ? new URL(event.newURL).hash : null);
+    const onPop = () => applyHash();
+    window.addEventListener('hashchange', onHash);
+    window.addEventListener('popstate', onPop);
+    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onPop); };
+  }, [applyHash]);
   const go = useCallback((id: Tab) => {
-    setTab(id);
-    const group = TABS.find(t => t.id === id)?.group;
-    if (group) setLastIn(old => ({ ...old, [group]: id }));
-    if (typeof window !== 'undefined') history.replaceState(null, '', `#${id}`);
-  }, []);
+    // Se sustituye la entrada actual (una por módulo, no una por clic) conservando el `state` de Next.
+    if (window.location.hash !== `#${id}`) history.replaceState(history.state, '', `#${id}`);
+    applyHash(`#${id}`);
+  }, [applyHash]);
   useEffect(() => {
     fetch('/api/admin/session').then(r => r.json()).then((s: { configured?: boolean; authenticated?: boolean; email?: string; role?: Me['role'] }) => {
       if (s.authenticated && s.email && s.role) { setMe({ email: s.email, role: s.role }); setState('in'); } else setState(s.configured ? 'out' : 'unconfigured');
