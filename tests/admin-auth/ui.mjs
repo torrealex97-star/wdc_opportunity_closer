@@ -484,6 +484,50 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   await alumna.goto(BASE + '/alumna'); await alumna.getByText('TU PERFIL', { exact: true }).waitFor();
   await alumna.getByRole('button', { name: 'Salir' }).click(); await alumna.getByRole('heading', { name: 'Tu espacio' }).waitFor();
 });
+await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes, por fuente y por término; huecos con «—»; error con reintento', async () => {
+  const days = Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2026, 10, 16 + i)).toISOString().slice(0, 10));
+  const kpi = (valid, cost, cpov, dupPct) => ({ valid, cost, cpov, dupPct });
+  const mission = {
+    generated_at: '2026-11-29T12:00:00.000Z', today: kpi(4, 0.4, 0.1, 70), yesterday: kpi(6, null, null, null), last7: kpi(30, 3, 0.1, 60), prev7: kpi(20, 4, 0.2, 55),
+    series: { days, valid: days.map((_, i) => i % 3), closer: days.map((_, i) => i % 3), comercial: days.map(() => 0), cost: days.map((_, i) => i === 3 ? null : 0.1), dupPct: days.map(() => null) },
+    funnel7: { approved: 40, valid: 30, fails: { remoto: 6, sin_fecha: 4 }, closer: 25, comercial: 5 },
+    sources: [{ source: 'google-jobs', valid7: 12, valid7prev: 8, cost7: 1.2, cpov7: 0.1, new7: 20, runs7: 3, costPartial: false }, { source: 'apify-indeed', valid7: 0, valid7prev: 0, cost7: null, cpov7: null, new7: 15, runs7: 2, costPartial: true }],
+    terms: [{ query: 'closer online', runs: 3, items_new: 0, cost: 0.3, costPerNew: null, windows: [168, 24], stale: true }],
+    anomalies: [{ id: 'gasta_apify-indeed', severity: 'alta', title: 'apify-indeed gasta sin dar ofertas válidas', evidence: '1.2 USD en 7 días y 0 válidas.' }],
+    adjustments: [{ id: 'pausar_apify-indeed', action: 'Pausar o revisar los términos de apify-indeed', why: '1.2 USD en 7 días sin ninguna válida.' }],
+    gaps: ['No se pudo leer el historial de ingestas: no se calcula el % de duplicados ni el coste de SerpApi.'],
+  };
+  await page.route('**/api/admin/mission', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mission) }));
+  await page.reload(); await toSummary(page);
+  const panel = page.getByTestId('mission'); await panel.waitFor();
+  const kpis = await page.getByTestId('mission-kpis').innerText();
+  assert.match(kpis, /4\s*válidas nuevas hoy \(6 ayer\)/); assert.match(kpis, /30\s*válidas en 7 días \(20 los 7 anteriores: \+10\)/);
+  assert.match(kpis, /duplicados evitados hoy \(estimado\)/);
+  assert.match(await page.getByTestId('mission-gaps').innerText(), /Datos incompletos/);
+  // Gráfico con alternativa textual y tabla de 14 días; un día sin importe sale «—», no 0.
+  assert.match(await panel.getByRole('img').getAttribute('aria-label'), /Ofertas válidas nuevas por día del .* al .*: \d+ en total/);
+  await panel.getByText('Ver tabla por día').click(); assert.equal(await page.getByTestId('mission-days').locator('tbody tr').count(), 14);
+  assert.match(await page.getByTestId('mission-days').locator('tbody tr').nth(3).innerText(), /—/);
+  // Severidad escrita (el color no es la única señal), ajustes y tablas.
+  assert.match(await page.getByTestId('mission-anomalies').innerText(), /Alta\s+apify-indeed gasta sin dar ofertas válidas/);
+  assert.match(await page.getByTestId('mission-adjustments').innerText(), /Pausar o revisar los términos de apify-indeed/);
+  const sources = await page.getByTestId('mission-sources').innerText();
+  assert.match(sources, /google-jobs\s+12\s+\+4/); assert.match(sources, /apify-indeed\s+0\s+=\s+15\s+2\s+—\s*\*/, 'coste desconocido «—» con asterisco, no 0');
+  assert.match(await page.getByTestId('mission-terms').innerText(), /closer online\s+3\s+0.*168, 24\s+Agotado: se prueba en otra fecha/);
+  assert.match(await page.getByTestId('mission-funnel').innerText(), /40 aprobadas.*30 cumplen los 5 criterios \(25 closer · 5 comercial\)/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
+  // Sin datos de términos y sin anomalías: estados vacíos que explican.
+  await page.unroute('**/api/admin/mission');
+  await page.route('**/api/admin/mission', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...mission, terms: [], anomalies: [], adjustments: [], gaps: [] }) }));
+  await page.reload(); await toSummary(page); await page.getByTestId('mission-terms-empty').waitFor();
+  await page.getByTestId('mission-no-anomalies').waitFor(); await page.getByTestId('mission-no-adjustments').waitFor();
+  // Error ≠ vacío: se dice y se puede reintentar.
+  await page.unroute('**/api/admin/mission');
+  await page.route('**/api/admin/mission', r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudieron calcular las métricas de la misión.' }) }));
+  await page.reload(); await toSummary(page); await page.getByTestId('mission-error').waitFor();
+  assert.match(await page.getByTestId('mission-error').innerText(), /No se pudieron calcular las métricas de la misión/);
+  await page.unroute('**/api/admin/mission'); await page.getByTestId('mission-error').getByRole('button', { name: 'Reintentar' }).click(); await page.getByTestId('mission').waitFor();
+});
 await step('móvil: Resumen sin scroll horizontal', async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
