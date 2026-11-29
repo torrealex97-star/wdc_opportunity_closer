@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 process.env.SUPABASE_URL = 'https://supabase.test';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
 
-const { canSpend, capFromRow, envCap, parseCapUsd } = await import('../../apps/web/lib/providerBudget.ts');
-const { capForOrg, readCaps } = await import('../../apps/web/lib/providerBudgetStore.ts');
+const { canSpend, capFromRow, envCap, parseCapUsd, PROVIDER_METERS } = await import('../../apps/web/lib/providerBudget.ts');
+const { capForOrg, METERED_PROVIDERS, readCaps } = await import('../../apps/web/lib/providerBudgetStore.ts');
 
 let checks = 0;
 const eq = (actual, expected, message) => { assert.deepEqual(actual, expected, message); checks++; };
@@ -117,6 +117,20 @@ try {
   eq(parseCapUsd(null), null, 'null no vale');
   eq(capFromRow('brightdata', { monthly_usd: 4 }, {}).source, 'tabla', 'la fila válida gana');
   eq(envCap('brightdata', { BRIGHTDATA_MONTHLY_USD: 'x' }).usd, 5, 'una variable ilegible deja el defecto, no cero');
+
+  // 9) El tope 0 corta en TODOS los proveedores metrados (una petición y el peor caso de dos) y el mapa de
+  //    topes cubre a todos los medidores: ninguna ruta de gasto puede quedar fuera de la compuerta.
+  withRows(METERED_PROVIDERS.map(provider => ({ provider, monthly_usd: 0, updated_by: 'dueño' })));
+  const zeroCaps = await readCaps();
+  eq(calls.length, 1, 'los topes de todos los proveedores siguen saliendo de una sola consulta');
+  eq(Object.keys(PROVIDER_METERS).sort(), [...METERED_PROVIDERS].sort(), 'cada medidor tiene su tope en el mapa: ninguno se queda sin compuerta');
+  for (const provider of METERED_PROVIDERS) {
+    eq(zeroCaps[provider].usd, 0, `el 0 de ${provider} se respeta`);
+    eq(zeroCaps[provider].source, 'tabla', `${provider} declara que el 0 viene de la tabla`);
+    ok(!canSpend(provider, 0, process.env, 1, zeroCaps[provider].usd).ok, `${provider}: con tope 0 no se lanza ni una petición`);
+    ok(!canSpend(provider, 0, process.env, 2, zeroCaps[provider].usd).ok, `${provider}: ni con el peor caso de dos intentos`);
+    ok(canSpend(provider, 0, process.env, 1).ok, `${provider}: el respaldo del entorno habría dejado gastar; la tabla manda`);
+  }
 } finally {
   globalThis.fetch = realFetch;
 }

@@ -6,7 +6,7 @@ import { ingest, recordSpend, routeOrders, runsThisMonth, setSourceRouteOrder } 
 import { toCandidate as serpCandidate } from '../../../../lib/googleJobs';
 import { extractJobPostings } from '../../../../lib/jobPosting';
 import { canSpend, PROVIDER_METERS, spendNote, spentFromNotes, type Cap, type MeteredProvider } from '../../../../lib/providerBudget';
-import { readCaps } from '../../../../lib/providerBudgetStore';
+import { METERED_PROVIDERS, readCaps } from '../../../../lib/providerBudgetStore';
 import { BrightDataError, brightDataSource, resolveBrightDataConfig, serpJobs } from '../../../../lib/providers/brightdata';
 import { JSearchError, jsearchJobs } from '../../../../lib/providers/jsearch';
 import { fetchHtml } from '../../../../lib/providers/unlocker';
@@ -20,7 +20,7 @@ import { serviceRest } from '../../../../lib/supabaseAuth';
 import { searchPortal } from '../../../../lib/apifyAuto';
 import { readBudget } from '../../../../lib/paidBudget';
 import { ENGINE_STATUS_TEXT, engineBase, engineGet } from '../../../../lib/engineHealth';
-import { routeReadiness, routesForCatalog, type RouteState } from '../../../../lib/sourceRoutes';
+import { routeReadiness, routesForCatalog, unlockerProviderFor, type RouteState } from '../../../../lib/sourceRoutes';
 import sourceCatalog from '../../../../lib/sourceCatalog.json';
 
 export const dynamic = 'force-dynamic';
@@ -46,6 +46,9 @@ const reply = (auth: { setCookies: string[] }, body: unknown, status = 200) => w
 /** Un 2xx se cobra aunque el cuerpo no sirva; un 429/5xx o un fallo antes de enviar, no. */
 const billed = (status: number | null) => status === null || (status >= 200 && status < 300);
 
+/** El gasto se deriva de la nota de la ejecución: si no se escribió, se declara en vez de darlo por contado. */
+const spendWarn = (noted: boolean) => noted ? '' : ' · El gasto no se pudo anotar; revisa el historial antes de reintentar.';
+
 const hostOf = (value: string | null) => {
   if (!value) return null;
   try { const url = new URL(value); return /^https?:$/.test(url.protocol) ? url.hostname.replace(/^www\./, '') : null; } catch { return null; }
@@ -63,10 +66,9 @@ const spentOf = (rows: RunNote[] | null, provider: MeteredProvider): number | nu
  * «no se pudo leer lo gastado» y no dejaba probar ninguna ruta.
  */
 async function stateOf(rows: RunNote[] | null, caps: Record<MeteredProvider, Cap>): Promise<RouteState> {
-  const notes = (rows ?? []).map(row => ({ note: row.note }));
-  const spent = (provider: MeteredProvider) => rows === null ? null : (spentFromNotes(notes, provider).usd ?? 0);
+  // Un solo lector del gasto (`spentOf`) para el saldo, el panel y las compuertas: antes había tres copias.
   const remaining = (provider: MeteredProvider) => {
-    const used = spent(provider);
+    const used = spentOf(rows, provider);
     return used === null ? null : Math.max(0, caps[provider].usd - used);
   };
   const [connections, brightdataSecret, apifyLimit, apifySpent] = await Promise.all([listConnections(), getSecret('brightdata'), readBudget().catch(() => null), monthSpent().catch(() => null)]);
@@ -81,11 +83,7 @@ async function stateOf(rows: RunNote[] | null, caps: Record<MeteredProvider, Cap
     keys,
     paused: false,
     budget: {
-      brightdata: remaining('brightdata'),
-      jsearch: remaining('jsearch'),
-      serpapi: remaining('serpapi'),
-      zenrows: remaining('zenrows'),
-      scrapingbee: remaining('scrapingbee'),
+      ...Object.fromEntries(METERED_PROVIDERS.map(provider => [provider, remaining(provider)])),
       // Apify usa su propio límite mensual y su gasto registrado: el saldo es la diferencia, y `null` si no se pudo leer
       // alguno de los dos (un hueco no es un saldo).
       apify: apifyLeft,
@@ -117,10 +115,11 @@ export async function GET(request: NextRequest) {
   const state = await stateOf(rows, caps);
   const budget: Record<string, number | null> = {};
   const spent: Record<string, number | null> = {};
-  const notes = (rows ?? []).map(row => ({ note: row.note }));
-  for (const provider of ['brightdata', 'jsearch', 'serpapi', 'zenrows', 'scrapingbee'] as MeteredProvider[]) {
-    budget[provider] = state.budget[provider] ?? null;
-    spent[provider] = rows === null ? null : (spentFromNotes(notes, provider).usd ?? 0);
+  for (const provider of METERED_PROVIDERS) {
+    budget[provider] = state.budget[provider];
+    spent[provider] = spentOf(rows, provider);
+    // `budget` es el saldo (tope menos gasto) y el panel lo rotula «Tope»: con el gasto ilegible y una clave
+    // guardada se declara el tope, que es lo único conocido (el gasto va como null y la compuerta cierra).
     if (budget[provider] === null && state.keys.has(provider)) budget[provider] = caps[provider].usd;
   }
   // Apify no está en la lista de arriba (su límite y su gasto viven en sus propias tablas), pero el panel decide con este resumen
@@ -261,20 +260,22 @@ export async function POST(request: NextRequest) {
       result = await serpJobs(config, { query, gl: 'es', hl: 'es', timeoutMs: 40_000, maxAttempts: 1 });
     } catch (err) {
       // Un fallo de red pudo facturarse sin respuesta: se anota el peor caso antes de devolver el error.
+      let recorded = true;
       if (err instanceof BrightDataError && billed(err.status) && err.attempts > 0) {
-        await recordSpend(source, 'brightdata-serp', brightNote(err.attempts, err.attempts * PROVIDER_METERS.brightdata.usdPerRequest, `${entry.code} · fallo tras ${err.attempts} intento(s)`));
+        recorded = await recordSpend(source, 'brightdata-serp', brightNote(err.attempts, err.attempts * PROVIDER_METERS.brightdata.usdPerRequest, `${entry.code} · fallo tras ${err.attempts} intento(s)`));
       }
-      return Response.json({ detail: err instanceof Error ? err.message : 'Bright Data no respondió.' }, { status: err instanceof BrightDataError && err.status ? err.status : 502 });
+      const detail = err instanceof Error ? err.message : 'Bright Data no respondió.';
+      return Response.json({ detail: `${detail}${spendWarn(recorded)}` }, { status: err instanceof BrightDataError && err.status ? err.status : 502 });
     }
     let saved: Awaited<ReturnType<typeof ingest>>;
     try {
       saved = await ingest(source, 'brightdata-serp', result.candidates, brightNote(result.requests, result.costUsd, `${entry.code} · ${result.rawItems} en bruto`));
     } catch (err) {
       // La llamada ya se pagó: si la ingesta falla, la nota se escribe por separado para no perder el gasto.
-      await recordSpend(source, 'brightdata-serp', brightNote(result.requests, result.costUsd, `${entry.code} · ingesta fallida`));
-      throw err;
+      const recorded = await recordSpend(source, 'brightdata-serp', brightNote(result.requests, result.costUsd, `${entry.code} · ingesta fallida`));
+      throw recorded ? err : new Error(`${(err as Error).message} · el gasto de la llamada no se pudo anotar; revisa el historial antes de reintentar.`);
     }
-    return reply(auth!, { ok: true, accepted: saved.accepted, received: result.candidates.length, cost_usd: result.costUsd, note: `Bright Data devolvió ${result.rawItems} resultados; ${saved.accepted} guardada(s).` });
+    return reply(auth!, { ok: true, accepted: saved.accepted, received: result.candidates.length, cost_usd: result.costUsd, spend_recorded: saved.noted, note: `Bright Data devolvió ${result.rawItems} resultados; ${saved.accepted} guardada(s).${spendWarn(saved.noted)}` });
   }
 
   if (route.provider === 'jsearch') {
@@ -295,21 +296,23 @@ export async function POST(request: NextRequest) {
     } catch (err) {
       // Un fallo sin respuesta (red, timeout) se anota como peor caso: la petición pudo salir y cobrarse.
       // Un 2xx con estado de error ya se pagó; un 401/403/429/5xx, no.
+      let recorded = true;
       if (err instanceof JSearchError && billed(err.status)) {
         const reason = err.status === null ? 'fallo de red · se anota el peor caso' : 'respuesta con estado de error';
-        await recordSpend('google-jobs', 'jsearch-ruta', jsearchNote(1, PROVIDER_METERS.jsearch.usdPerRequest, `${entry.code} · ${reason}`));
+        recorded = await recordSpend('google-jobs', 'jsearch-ruta', jsearchNote(1, PROVIDER_METERS.jsearch.usdPerRequest, `${entry.code} · ${reason}`));
       }
-      return Response.json({ detail: err instanceof Error ? err.message : 'JSearch no respondió.' }, { status: 502 });
+      const detail = err instanceof Error ? err.message : 'JSearch no respondió.';
+      return Response.json({ detail: `${detail}${spendWarn(recorded)}` }, { status: 502 });
     }
     let saved: Awaited<ReturnType<typeof ingest>>;
     try {
       saved = await ingest('google-jobs', 'jsearch-ruta', result.candidates, jsearchNote(result.requests, result.costUsd, `${entry.code} · ${result.rawItems} en bruto`));
     } catch (err) {
       // La petición ya se pagó: si la ingesta falla, la nota se escribe por separado para no perder el gasto.
-      await recordSpend('google-jobs', 'jsearch-ruta', jsearchNote(result.requests, result.costUsd, `${entry.code} · ingesta fallida`));
-      throw err;
+      const recorded = await recordSpend('google-jobs', 'jsearch-ruta', jsearchNote(result.requests, result.costUsd, `${entry.code} · ingesta fallida`));
+      throw recorded ? err : new Error(`${(err as Error).message} · el gasto de la llamada no se pudo anotar; revisa el historial antes de reintentar.`);
     }
-    return reply(auth!, { ok: true, accepted: saved.accepted, received: result.candidates.length, cost_usd: result.costUsd, note: `JSearch devolvió ${result.rawItems} resultados; ${saved.accepted} guardada(s).` });
+    return reply(auth!, { ok: true, accepted: saved.accepted, received: result.candidates.length, cost_usd: result.costUsd, spend_recorded: saved.noted, note: `JSearch devolvió ${result.rawItems} resultados; ${saved.accepted} guardada(s).${spendWarn(saved.noted)}` });
   }
 
   if (route.provider === 'serpapi') {
@@ -325,14 +328,25 @@ export async function POST(request: NextRequest) {
     const payload = await response.json().catch(() => ({})) as { jobs_results?: unknown[]; error?: string };
     if (payload.error) return Response.json({ detail: `SerpApi: ${payload.error}` }, { status: 502 });
     const candidates = (payload.jobs_results ?? []).map(serpCandidate).filter((candidate): candidate is NonNullable<typeof candidate> => Boolean(candidate));
-    const saved = await ingest('google-jobs', 'serpapi-ruta', candidates, spendNote({ route: `${route.stage + 1}/${routes.length}`, provider: 'serpapi', requests: 1, costUsd: 0.025, detail: entry.code }));
-    return reply(auth!, { ok: true, accepted: saved.accepted, received: candidates.length, cost_usd: 0.025, note: `SerpApi devolvió ${candidates.length}; ${saved.accepted} guardada(s).` });
+    const note = spendNote({ route: `${route.stage + 1}/${routes.length}`, provider: 'serpapi', requests: 1, costUsd: PROVIDER_METERS.serpapi.usdPerRequest, detail: entry.code });
+    let saved: Awaited<ReturnType<typeof ingest>>;
+    try {
+      saved = await ingest('google-jobs', 'serpapi-ruta', candidates, note);
+    } catch (err) {
+      // La búsqueda ya se pagó: si la ingesta falla, la nota se escribe aparte para no perder el gasto.
+      const recorded = await recordSpend('google-jobs', 'serpapi-ruta', note);
+      throw recorded ? err : new Error(`${(err as Error).message} · el gasto de la búsqueda no se pudo anotar; revisa el historial antes de reintentar.`);
+    }
+    return reply(auth!, { ok: true, accepted: saved.accepted, received: candidates.length, cost_usd: PROVIDER_METERS.serpapi.usdPerRequest, spend_recorded: saved.noted, note: `SerpApi devolvió ${candidates.length}; ${saved.accepted} guardada(s).${spendWarn(saved.noted)}` });
   }
 
   if (route.provider === 'unlocker') {
     const url = typeof body.url === 'string' ? body.url : entry.website;
     if (!url) return Response.json({ detail: 'Falta una URL pública con JSON-LD o RSS.' }, { status: 422 });
-    const provider = state.keys.has('zenrows') ? 'zenrows' : state.keys.has('scrapingbee') ? 'scrapingbee' : 'brightdata';
+    // La misma elección que `routeReadiness`: clave, zona y saldo para los dos intentos del cliente de HTML.
+    // Antes se elegía por orden de claves y podía rechazar la vía que el panel acababa de dar por lista.
+    const provider = unlockerProviderFor(state);
+    if (!provider) return Response.json({ detail: routeReadiness(route, state).reason || 'Ningún proveedor de HTML puede lanzarse ahora.' }, { status: 409 });
     const secret = await getSecret(provider);
     if (!secret) return Response.json({ detail: `Sin clave de ${provider}.` }, { status: 409 });
     // Igual que en SERP: se reservan los dos intentos del cliente de HTML.
@@ -355,17 +369,18 @@ export async function POST(request: NextRequest) {
         saved = await ingest(source, `${provider}-unlocker`, jobs, note(page.requests, page.costUsd));
       } catch (err) {
         // Igual que en SERP: la página ya se pagó aunque la ingesta falle.
-        await recordSpend(source, `${provider}-unlocker`, note(page.requests, page.costUsd));
-        throw err;
+        const recorded = await recordSpend(source, `${provider}-unlocker`, note(page.requests, page.costUsd));
+        throw recorded ? err : new Error(`${(err as Error).message} · el gasto de la página no se pudo anotar; revisa el historial antes de reintentar.`);
       }
-      return reply(auth!, { ok: true, accepted: saved.accepted, received: jobs.length, cost_usd: page.costUsd, note: `${jobs.length} detectada(s) en el HTML; ${saved.accepted} guardada(s).` });
+      return reply(auth!, { ok: true, accepted: saved.accepted, received: jobs.length, cost_usd: page.costUsd, spend_recorded: saved.noted, note: `${jobs.length} detectada(s) en el HTML; ${saved.accepted} guardada(s).${spendWarn(saved.noted)}` });
     } catch (err) {
+      let recorded = true;
       if (err instanceof BrightDataError && billed(err.status) && err.attempts > 0) {
-        await recordSpend(source, `${provider}-unlocker`, note(err.attempts, err.attempts * PROVIDER_METERS[provider].usdPerRequest));
+        recorded = await recordSpend(source, `${provider}-unlocker`, note(err.attempts, err.attempts * PROVIDER_METERS[provider].usdPerRequest));
       }
       // URL no HTTPS o proveedor caído: se declara con su estado, nunca un 500 genérico.
       const status = err instanceof BrightDataError && err.status ? err.status : 502;
-      return Response.json({ detail: err instanceof Error ? err.message : 'No se pudo leer la página.' }, { status });
+      return Response.json({ detail: `${err instanceof Error ? err.message : 'No se pudo leer la página.'}${spendWarn(recorded)}` }, { status });
     }
   }
 

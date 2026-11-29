@@ -110,10 +110,9 @@ async function testBrightDataConnection(secret: string): Promise<{ ok: boolean; 
   if (resolved.zones && parsed.serpZone && !resolved.zones.some(zone => zone.name === parsed.serpZone)) {
     return { ok: false, detail: `La clave es válida, pero la zona «${parsed.serpZone}» no está activa. Zonas de la cuenta: ${describeZones(resolved.zones)}.` };
   }
-  // `resolved.config` solo es nulo cuando el texto no parsea (ya descartado arriba); la comprobación la
-  // exige el tipo, no un caso real.
-  const config = resolved.config;
-  if (!config) return { ok: false, detail: 'Formato incorrecto: pega la API key de Bright Data.' };
+  // El texto ya parseó arriba, así que `resolved.config` existe por contrato: la rama «formato incorrecto»
+  // que había aquí era inalcanzable y repetía el mensaje del primer control.
+  const config: BrightDataConfig = resolved.config ?? parsed;
   if (!config.serpZone) {
     return {
       ok: false,
@@ -137,7 +136,7 @@ async function testBrightDataConnection(secret: string): Promise<{ ok: boolean; 
   // peticiones). El mensaje dice cuál funcionó; si no es la primera, la recogida necesita BRIGHTDATA_JOBS_URL.
   const tried: string[] = [];
   for (const variant of JOBS_URL_VARIANTS) {
-    const result = await probeVariant(config as BrightDataConfig & { serpZone: string }, variant);
+    const result = await probeVariant({ ...config, serpZone: config.serpZone }, variant);
     if (result.noPanel) { tried.push(`${VARIANT_LABEL[variant]}: ${result.detail}`); continue; }
     const tag = variant === jobsUrlVariant() ? '' : ` · funcionó con la variante «${VARIANT_LABEL[variant]}»: pon BRIGHTDATA_JOBS_URL=${variant} para que la recogida la use`;
     return { ok: result.ok, detail: `${result.detail}${result.ok ? tag : ''}${tried.length ? ` (antes, sin empleos: ${tried.join(' | ')})` : ''}` };
@@ -252,7 +251,7 @@ async function testRapidApiConnection(secret: string): Promise<{ ok: boolean; de
   const cap = await capForOrg('rapidapi');
   const price = rapidApiUsdPerRequest();
   const lines: string[] = [];
-  let working = 0, rejected = false;
+  let working = 0, rejected = false, unrecorded = false;
   for (const api of RAPIDAPI_JOB_APIS) {
     const check = canSpend('rapidapi', spent, process.env, 1, cap.usd);
     if (!check.ok) { lines.push(`${api.label}: no probado (${check.reason ?? 'sin tope'})`); continue; }
@@ -261,15 +260,17 @@ async function testRapidApiConnection(secret: string): Promise<{ ok: boolean; de
       working++;
       lines.push(`${api.label}: suscrito · ${result.candidates.length} ofertas`);
       spent = (spent ?? 0) + price;
-      await recordSpend(`rapidapi-${api.id}`, 'probe', spendNote({ route: 'prueba', provider: 'rapidapi', requests: 1, costUsd: price, detail: `prueba ${api.id}` }));
+      if (!await recordSpend(`rapidapi-${api.id}`, 'probe', spendNote({ route: 'prueba', provider: 'rapidapi', requests: 1, costUsd: price, detail: `prueba ${api.id}` }))) unrecorded = true;
     } catch (err) {
       const e = err as RapidApiError;
       if (e.status === 401) rejected = true;
       lines.push(e.message);
-      if (e.billed) { spent = (spent ?? 0) + price; await recordSpend(`rapidapi-${api.id}`, 'probe', spendNote({ route: 'prueba', provider: 'rapidapi', requests: 1, costUsd: price, detail: `prueba ${api.id} · error` })); }
+      if (e.billed) { spent = (spent ?? 0) + price; if (!await recordSpend(`rapidapi-${api.id}`, 'probe', spendNote({ route: 'prueba', provider: 'rapidapi', requests: 1, costUsd: price, detail: `prueba ${api.id} · error` }))) unrecorded = true; }
     }
   }
   if (rejected) return { ok: false, detail: `RapidAPI rechazó la clave (HTTP 401). ${lines.join(' · ')}` };
+  // Una petición cobrada sin nota deja el gasto fuera del tope: no se vuelve a probar hasta repararlo.
+  if (unrecorded) return { ok: false, detail: `Se probó RapidAPI, pero el gasto de una prueba no se pudo anotar; no se vuelve a probar hasta reparar el historial. ${lines.join(' · ')}` };
   return working
     ? { ok: true, detail: `Clave válida · ${working} de ${RAPIDAPI_JOB_APIS.length} APIs de empleo responden · ${lines.join(' · ')}` }
     : { ok: false, detail: `La clave no tiene ninguna API de empleo suscrita que responda: ${lines.join(' · ')}` };

@@ -210,20 +210,23 @@ export async function setSourceRouteOrder(source: string, order: string[], by: s
  */
 export async function recordSpend(source: string, via: string, note: string): Promise<boolean> {
   if (!SOURCE_RE.test(source)) return false;
+  // Sin respuesta (red, espera agotada) es «no anotado», no una excepción: los llamadores la invocan dentro
+  // de un `catch` para no perder el gasto de una llamada ya cobrada, y lanzar aquí sustituiría su error real
+  // por el de la nota. Un `false` hace que el mensaje lo declare.
   const response = await serviceRest('external_ingest_runs', {
     method: 'POST', headers: { Prefer: 'return=minimal' },
     body: JSON.stringify({ org_id: ORG, source, via, received: 0, accepted: 0, rejected: 0, note }),
-  });
-  return response.ok;
+  }).catch(() => null);
+  return Boolean(response?.ok);
 }
 
-export async function ingest(source: string, via: string, candidates: unknown[], note?: string): Promise<{ received: number; accepted: number; rejected: number; paused?: boolean }> {
+export async function ingest(source: string, via: string, candidates: unknown[], note?: string): Promise<{ received: number; accepted: number; rejected: number; paused?: boolean; noted: boolean }> {
   // Una fuente pausada no entra: se registra el intento para que se vea en el panel.
   const paused = await pausedSourcesStrict();
   if (!paused || paused.has(source)) {
     const received = Math.min(candidates.length, MAX_CANDIDATES);
-    await serviceRest('external_ingest_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ org_id: ORG, source, via, received, accepted: 0, rejected: received, note: 'Fuente pausada: no se guardó nada' }) });
-    return { received, accepted: 0, rejected: received, paused: true };
+    const written = await serviceRest('external_ingest_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ org_id: ORG, source, via, received, accepted: 0, rejected: received, note: 'Fuente pausada: no se guardó nada' }) }).catch(() => null);
+    return { received, accepted: 0, rejected: received, paused: true, noted: Boolean(written?.ok) };
   }
   const reasons: Record<string, number> = {};
   const clean: Candidate[] = [];
@@ -244,8 +247,10 @@ export async function ingest(source: string, via: string, candidates: unknown[],
   const received = Math.min(candidates.length, MAX_CANDIDATES);
   const discarded = Object.entries(reasons).map(([k, v]) => `${k}:${v}`).join(' ');
   const notes = [note, discarded && `descartadas ${discarded}`, failed && `${failed} fila(s) no se pudieron guardar`].filter(Boolean).join(' · ') || null;
-  await serviceRest('external_ingest_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ org_id: ORG, source, via, received, accepted, rejected: received - accepted, note: notes }) });
-  return { received, accepted, rejected: received - accepted };
+  // El gasto de un proveedor se deriva de ESTA nota: se consume el resultado de la escritura para que el
+  // llamador pueda declarar un gasto que no quedó anotado en vez de darlo por contado.
+  const written = await serviceRest('external_ingest_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ org_id: ORG, source, via, received, accepted, rejected: received - accepted, note: notes }) }).catch(() => null);
+  return { received, accepted, rejected: received - accepted, noted: Boolean(written?.ok) };
 }
 
 const COLS = 'role,spain,score,also_seen,raw,id,source,external_id,title,company,location,url,salary,description,posted_at,first_seen_at,last_seen_at,expires_at,editorial_status,verified_at,verified_result,ai_review,market,market_basis,currency,apply_url,company_url,contact,auto_review';

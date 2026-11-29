@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 
-let mode = 'ok', calls = 0; const saved = [], runs = [];
+let mode = 'ok', runsMode = 'ok', calls = 0; const saved = [], runs = [];
 const server = http.createServer((req, res) => {
   let body = ''; req.on('data', c => body += c); req.on('end', () => {
     const url = new URL(req.url, 'http://x'); const send = (s, d) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(d)); };
@@ -13,7 +13,7 @@ const server = http.createServer((req, res) => {
       if (mode === 'poison' && rows.some(r => r.title === 'BAD')) return send(400, { message: 'check violation' });
       saved.push(...rows); return send(200, rows.length);
     }
-    if (url.pathname === '/rest/v1/external_ingest_runs' && req.method === 'POST') { runs.push(JSON.parse(body)); return send(201, {}); }
+    if (url.pathname === '/rest/v1/external_ingest_runs' && req.method === 'POST') { if (runsMode === 'down') return send(503, {}); runs.push(JSON.parse(body)); return send(201, {}); }
     send(200, []);
   });
 });
@@ -21,7 +21,7 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 process.env.SUPABASE_URL = `http://127.0.0.1:${server.address().port}`; process.env.SUPABASE_SERVICE_ROLE_KEY = 'k'; process.env.SUPABASE_PUBLISHABLE_KEY = 'a';
 const ex = await import('../../apps/web/lib/external.ts');
 const cand = (i, extra = {}) => ({ external_id: `e${i}`, title: `Closer ${i}`, company: 'Acme', location: 'Madrid', url: `https://jobs.example.com/${i}`, ...extra });
-const reset = (m) => { mode = m; calls = 0; saved.length = 0; runs.length = 0; };
+const reset = (m) => { mode = m; runsMode = 'ok'; calls = 0; saved.length = 0; runs.length = 0; };
 
 // 1) Motivos de descarte y URL canónica
 assert.deepEqual(ex.classify(null), { reason: 'no_objeto' });
@@ -78,4 +78,14 @@ console.log('PASS  ingesta: item_keys llega a la base como texto acotado');
   assert.ok('candidate' in post); assert.equal(post.candidate.raw.kind, 'social_post', 'kind llega'); assert.equal(post.candidate.raw.author.length, 120, 'autor acotado');
 }
 console.log('PASS  ingesta: kind y author de una publicación llegan acotados');
+
+// 8) La nota de gasto es la fuente del tope: si no se escribe, se declara en vez de darla por contada.
+reset('ok');
+const noted = await ex.ingest('t-src', 'test', [cand(1)]);
+assert.equal(noted.noted, true, 'la nota se escribió: el gasto queda contado');
+runsMode = 'down';
+const lost = await ex.ingest('t-src', 'test', [cand(2)]);
+assert.equal(lost.accepted, 1, 'las ofertas se guardan aunque la nota falle');
+assert.equal(lost.noted, false, 'la nota que no se escribió se declara: el gasto no se da por contado');
+console.log('PASS  ingesta: una nota de gasto que no se escribe se declara');
 server.close();
