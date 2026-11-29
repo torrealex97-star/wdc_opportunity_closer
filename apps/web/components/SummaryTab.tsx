@@ -137,7 +137,7 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
         : <p className="card-meta" style={{ marginTop: 16 }}>{busy ? 'Leyendo el catálogo…' : 'Sin datos del motor: el progreso no se puede medir ahora mismo.'}</p>}
       <p className="card-meta">Cuenta lo que una alumna ve hoy con perfil Closer, mercado España y publicadas en los últimos 10 días: solo ofertas aprobadas o publicadas que además cumplen las reglas del motor.</p>
     </article>
-    <MissionPanel onSessionLost={onSessionLost} />
+    <MissionPanel onSessionLost={onSessionLost} go={tab => go(tab)} />
     <SourceControl onSessionLost={onSessionLost} goEngine={() => go('engine')} />
     <div className="card-grid" style={{ marginBottom: 20 }}>
       <article className="source-card"><span className="eyebrow">VISIBLES EN ESPAÑA (TODOS LOS PERFILES)</span><div className="stat-strip" style={{ margin: '8px 0 0' }}><span><strong style={{ fontSize: 28 }}>{allEs ?? '…'}</strong>ofertas</span></div></article>

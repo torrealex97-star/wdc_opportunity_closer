@@ -140,7 +140,7 @@ export async function groqLlm(): Promise<Llm | null> {
 
 // ---- Ejecución ----
 export type ReviewSummary = { mode: 'shadow' | 'live'; reviewed: number; would_approve: number; would_withdraw: number; human: number; applied: number; skipped?: string; truncated?: boolean; failed_writes?: number };
-type Row = ExternalOffer & { red_flags?: string[] | null };
+type Row = ExternalOffer & { red_flags?: string[] | null; remote?: boolean | null; pay_model?: string | null };
 export type RunDeps = LinkDeps & { llm?: Llm | null; now?: () => Date; env?: NodeJS.ProcessEnv; deadline?: number };
 // Peor caso de una oferta: modelo (12 s) + comprobación del enlace (6 s) + margen. Sin ese tiempo no se empieza otra.
 const PER_OFFER_MS = 20_000;
@@ -159,7 +159,7 @@ export async function runAiReview(deps: RunDeps = {}): Promise<ReviewSummary> {
   const llm = deps.llm === undefined ? await groqLlm() : deps.llm;
   if (!llm) return { ...empty, skipped: 'sin clave de Groq' };
   const now = (deps.now ?? (() => new Date()))();
-  const response = await serviceRest(`external_offers?org_id=eq.${ORG}&editorial_status=in.(draft,needs_review)&ai_review=is.null&expires_at=gt.${encodeURIComponent(now.toISOString())}&select=id,title,company,location,url,salary,description,score,red_flags,editorial_status&order=score.desc&limit=${cfg.maxCalls}`);
+  const response = await serviceRest(`external_offers?org_id=eq.${ORG}&editorial_status=in.(draft,needs_review)&ai_review=is.null&expires_at=gt.${encodeURIComponent(now.toISOString())}&select=id,title,company,location,url,salary,description,score,red_flags,editorial_status,remote,pay_model,market&order=score.desc&limit=${cfg.maxCalls}`);
   const rows = response.ok ? await response.json().catch(() => []) as Row[] : [];
   const out = { ...empty }; let failed = 0, approvedSoFar = 0;
   const deadline = deps.deadline ?? Date.now() + (Number(deps.env?.AI_REVIEW_BUDGET_MS) || 30000);
@@ -178,7 +178,14 @@ export async function runAiReview(deps: RunDeps = {}): Promise<ReviewSummary> {
     };
     // 1) Anotar (solo si sigue sin revisar). Si no se pudo escribir, la oferta NO cuenta como revisada ni se le aplica nada: se reintenta mañana.
     const verified = link.result !== 'skipped' && link.result !== 'unknown' ? { verified_at: now.toISOString(), verified_result: link.result } : {};
-    if (!await patchOne(row.id, 'ai_review=is.null', { ai_review: review, ...verified })) { failed++; continue; }
+    // Lo que la IA extrae del texto también se GUARDA en sus columnas (orden del propietario, 2026-11-29), pero solo donde el campo sigue vacío:
+    // no pisa lo que ya dedujeron las reglas. Va en la misma escritura atómica que la nota (si falla una, no se anota ninguna).
+    const fill = {
+      ...(row.remote == null && proposal.signals.remote !== null ? { remote: proposal.signals.remote } : {}),
+      ...(row.pay_model == null && proposal.signals.pay_model ? { pay_model: proposal.signals.pay_model } : {}),
+      ...(row.market == null && proposal.signals.market ? { market: proposal.signals.market } : {}),
+    };
+    if (!await patchOne(row.id, 'ai_review=is.null', { ai_review: review, ...verified, ...fill })) { failed++; continue; }
     out.reviewed++;
     if (g.decision === 'approve') { out.would_approve++; approvedSoFar++; } else if (g.decision === 'withdraw') out.would_withdraw++; else out.human++;
     // 2) Aplicar (solo live): una escritura atómica por oferta, con guarda de estado: si una persona la movió entretanto, no se pisa.

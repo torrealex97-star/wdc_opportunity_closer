@@ -3,12 +3,14 @@ import { freelanceRole } from './freelanceRole';
 import { marketFor, spanishWords, type Currency, type Market, type MarketBasis } from './market';
 export { spanishWords };
 import { fold, roleFromTitle } from './vocabulary';
+import { languageOf, payModelOf, remoteOf, type PayModel } from './derivedFields';
 
 // Puntuación 0-100 para ordenar miles de ofertas y quedarse con las mejores. Solo usa lo que la oferta dice:
 // perfil por el título (closer > setter > …), España explícita, sueldo publicado, frescura y calidad del texto.
 // Es una ayuda para priorizar; aprobar sigue siendo una decisión del operador.
 export type Scorable = { title: string; company?: string | null; location?: string | null; salary?: string | null; description?: string | null; posted_at?: string | null; raw?: Record<string, unknown> };
-export type Enrichment = { role: string | null; spain: boolean | null; score: number; fingerprint: string | null; market: Market | null; market_basis: MarketBasis; currency: Currency | null };
+export type Enrichment = { role: string | null; spain: boolean | null; score: number; fingerprint: string | null; market: Market | null; market_basis: MarketBasis; currency: Currency | null;
+  /** Deducidos del texto (null = el anuncio no lo dice); se guardan en sus columnas. */ remote: boolean | null; language: 'es' | 'en' | null; pay_model: PayModel };
 
 
 const ROLE_POINTS: Record<string, number> = { closer: 40, setter: 30, cold_caller: 25, management: 22, account_executive: 20, sdr: 18 };
@@ -51,5 +53,6 @@ export function enrich(c: Scorable, now = Date.now()): Enrichment {
   score += length >= 1000 ? 6 : length >= 300 ? 4 : 0;
   if (spanishWords(text) >= 3) score += 5;
   // Mercado y moneda se guardan al entrar para poder filtrar por ellos sin recalcular miles de filas.
-  return { role, spain, score: Math.max(0, Math.min(100, Math.round(score))), fingerprint: fingerprintOf(c), market: verdict.market, market_basis: verdict.basis, currency: verdict.currency };
+  return { role, spain, score: Math.max(0, Math.min(100, Math.round(score))), fingerprint: fingerprintOf(c), market: verdict.market, market_basis: verdict.basis, currency: verdict.currency,
+    remote: remoteOf({ title: c.title, location: c.location, description: c.description, raw: c.raw }), language: languageOf(text), pay_model: payModelOf({ salary: c.salary, description: c.description }) };
 }

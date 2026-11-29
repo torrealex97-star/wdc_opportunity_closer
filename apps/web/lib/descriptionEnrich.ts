@@ -46,7 +46,9 @@ export async function enrichDescriptions(deps: { deadline?: number; max?: number
     const patch: Record<string, unknown> = { raw };
     if (found) {
       const e = enrich({ title: row.title, company: row.company, location: row.location, salary: row.salary, description: found.text, posted_at: row.posted_at, raw });
-      Object.assign(patch, { description: found.text, score: e.score, role: e.role, spain: e.spain, market: e.market, market_basis: e.market_basis, currency: e.currency });
+      Object.assign(patch, { description: found.text, score: e.score, role: e.role, spain: e.spain, market: e.market, market_basis: e.market_basis, currency: e.currency,
+        // Solo lo que el texto nuevo SÍ dice: un null no borra lo que ya se supiera (p. ej. lo que propuso la IA).
+        ...(e.remote !== null ? { remote: e.remote } : {}), ...(e.language ? { language: e.language } : {}), ...(e.pay_model !== 'no_indicado' ? { pay_model: e.pay_model } : {}) });
     }
     const saved = await serviceRest(`external_offers?org_id=eq.${ORG}&id=eq.${row.id}&editorial_status=eq.draft`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) }).catch(() => null);
     if (!saved?.ok) out.failed_writes++; else if (found) out.enriched++;
