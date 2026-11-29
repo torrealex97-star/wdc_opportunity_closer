@@ -47,6 +47,8 @@ export const REASONS: Record<string, { label: string; next: string }> = {
   comercial_sin_claridad: { label: 'comercial genérico sin sueldo o ubicación', next: 'Leer la ficha de detalle (sueldo y ubicación) o afinar la búsqueda hacia closer/setter: el comercial genérico solo entra con ambos datos.' },
   sin_descripcion: { label: 'sin descripción', next: 'Leer la ficha de detalle de las candidatas: llegan sin cuerpo.' },
   enlace_cerrado: { label: 'enlace caído o cerrada', next: 'Acortar la ventana de fechas: está trayendo anuncios ya cerrados.' },
+  caducada: { label: 'publicada hace 10 días o más', next: 'Pedir solo lo reciente en origen (filtro de fecha o orden por fecha): está trayendo anuncios viejos que ya no se aprueban.' },
+  ingles_sin_espanol: { label: 'solo en inglés, sin pedir español ni ser de un país hispanohablante', next: 'Buscar con términos bilingües («spanish closer», «bilingual closer») o fijar país de habla hispana en origen.' },
   no_es_oferta: { label: 'no es una oferta', next: 'Afinar el extractor: está guardando páginas que no son anuncios.' },
   banderas_rojas: { label: 'banderas rojas', next: 'Revisar a mano las marcadas: pueden ser reales.' },
   oferta_peligrosa: { label: 'oferta sospechosa', next: 'Revisar a mano las marcadas antes de decidir.' },

@@ -6,7 +6,9 @@ import { enrich } from './offerScore';
 // Recolectores de APIs oficiales con clave (InfoJobs, Adzuna, Jooble). Permiso explícito del proveedor:
 // es la vía de menor riesgo. Volumen bajo: pocas consultas por pasada y una página cada una, salvo InfoJobs
 // (ver abajo), que pagina, filtra y pide ficha solo de las ofertas que ya puntúan alto.
-export const QUERIES = ['closer de ventas', 'closer high ticket', 'setter de ventas', 'televenta', 'asesor comercial', 'ejecutivo comercial', 'cold caller'];
+// Términos de las APIs oficiales. 2026-11-29: «asesor comercial» y «ejecutivo comercial» salen (en Jooble, 7 días: 74 de 180 sin perfil y
+// 57 comerciales genéricos con 11 aprobadas, frente a 34 de 40 de closer/setter/cold caller) y entran dos variantes de closer remoto.
+export const QUERIES = ['closer de ventas', 'closer high ticket', 'closer remoto', 'cerrador de ventas', 'setter de ventas', 'televenta', 'cold caller'];
 export const API_PROVIDERS = ['infojobs', 'adzuna', 'jooble'] as const;
 export type ApiProvider = (typeof API_PROVIDERS)[number];
 
@@ -227,10 +229,20 @@ export async function collectProvider(provider: ApiProvider, via: string, deadli
     const secret = await getSecret(provider as Provider);
     if (!secret) return { provider, ok: false, error: 'Sin clave guardada' };
     const fetchQuery = fetchers[provider](secret);
-    const all: Candidate[] = []; const errors: string[] = []; let truncated = false;
+    const all: Candidate[] = []; const seen = new Map<string, Candidate>(); const errors: string[] = []; let truncated = false;
     for (const query of QUERIES) {
       if (timeLeft(deadline) < MIN_STEP_MS) { truncated = true; break; }
-      try { all.push(...await fetchQuery(query, callTimeout(20000, deadline), deadline)); } catch (err) { errors.push(`${query}: ${(err as Error).message}`); }
+      // Cada candidata recuerda el término que la trajo (`raw.query`): la base no lo sobrescribe al volver a verla, así que queda el
+      // primero, que es el que hay que medir para retirar los términos que no dan ofertas cualificadas.
+      // Dentro de la misma pasada, una oferta que ya trajo un término anterior se queda con ESE término; si la repetición trae la
+      // descripción que faltaba (ficha de detalle), se usa su contenido sin cambiar la atribución.
+      try {
+        for (const c of await fetchQuery(query, callTimeout(20000, deadline), deadline)) {
+          const prev = seen.get(c.external_id);
+          if (!prev) { const row = { ...c, raw: { ...c.raw, query } }; seen.set(c.external_id, row); all.push(row); }
+          else if (!prev.description && c.description) Object.assign(prev, { ...c, raw: { ...c.raw, query: prev.raw?.query } });
+        }
+      } catch (err) { errors.push(`${query}: ${(err as Error).message}`); }
     }
     if (!all.length && errors.length) return { provider, ok: false, error: errors[0], truncated: truncated || undefined };
     if (!all.length && truncated) return { provider, ok: false, error: 'Sin tiempo en el presupuesto del cron: se reintentará en la próxima ejecución.', truncated: true };

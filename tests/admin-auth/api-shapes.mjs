@@ -148,6 +148,17 @@ const row = upserts[0];
 assert.equal(row.url, 'https://es.jooble.org/jdp/12345', 'la URL guardada es la normalizada');
 assert.equal(row.external_id, '1234567890');
 assert.ok(row.posted_at && row.posted_at.endsWith('Z'), 'la fecha se guarda, no se pierde');
+// Atribución por término (2026-11-29): cada oferta guarda la búsqueda que la trajo, para medir qué término da cualificadas y retirar
+// el que lleve 3 días sin dar ninguna. Sin este dato la revisión diaria por término no se puede hacer.
+assert.equal(row.raw.query, 'closer de ventas', 'la oferta recuerda el término que la trajo');
+assert.equal(row.raw.provider, 'jooble', 'sin perder lo que ya guardaba');
+
+// Términos de las APIs oficiales (2026-11-29, medido en `external_offers`, 7 días de Jooble): 74 de 180 sin perfil y 57 «ejecutivo
+// comercial» (11 aprobadas) frente a closer/setter/cold caller (34 de 40 aprobadas). Los términos genéricos se sustituyen por variantes
+// de closer remoto en español.
+assert.ok(!C.QUERIES.includes('asesor comercial') && !C.QUERIES.includes('ejecutivo comercial'), 'fuera los términos de comercial genérico');
+assert.ok(C.QUERIES.includes('closer remoto') && C.QUERIES.includes('cerrador de ventas'), 'entran variantes de closer remoto');
+assert.ok(C.QUERIES.length <= 7, 'mismo número de consultas: no se gasta más reloj del cron');
 
 globalThis.fetch = realFetch;
 rest.closeAllConnections?.(); rest.close();

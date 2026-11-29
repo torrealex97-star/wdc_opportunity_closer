@@ -140,6 +140,33 @@ for (const role of ['closer', 'setter', 'cold_caller']) {
 assert.equal(judgeOffer(ae(50, { salary: null, red_flags: ['pide_inversion'] })).why, 'banderas_rojas');
 console.log('PASS  el comercial genérico exige sueldo y ubicación; closer, setter y cold caller no');
 
+// Frescura (orden del propietario, 2026-11-29): una oferta publicada hace 10 días o más no se aprueba aunque cumpla todo lo demás.
+// La fila se renueva cada vez que una fuente la vuelve a ver (`expires_at` = visto + 10 días), así que sin esta puerta un anuncio viejo
+// que Jooble repite a diario seguía aprobándose y gastando el tope diario. Sin fecha publicada no se inventa: decide el resto de reglas.
+const daysAgo = d => new Date(Date.now() - d * 86400000).toISOString();
+const stale = judgeOffer(offer(60, { posted_at: daysAgo(12) }));
+assert.equal(stale.decision, 'withdraw', 'publicada hace 12 días: fuera');
+assert.equal(stale.why, 'caducada');
+assert.equal(judgeOffer(offer(61, { posted_at: daysAgo(3) })).decision, 'approve', 'publicada hace 3 días: entra');
+assert.equal(judgeOffer(offer(62, { posted_at: null })).decision, 'approve', 'sin fecha no se supone vieja');
+assert.equal(judgeOffer(offer(63, { posted_at: 'no-es-fecha' })).decision, 'approve', 'una fecha ilegible no se supone vieja');
+assert.equal(judgeOffer(offer(64, { posted_at: daysAgo(12), verified_result: 'closed' })).why, 'enlace_cerrado', 'el enlace cerrado sigue mandando');
+// Inglés (orden del propietario, 2026-11-29): no se corta mientras la oferta sea bilingüe, pida español («Spanish closer») o sea de un
+// país de habla hispana por ubicación. Un anuncio solo en inglés de EE. UU., Reino Unido o sin ubicación, sin pedir español, se retira.
+const usEnglish = { title: 'Remote Sales Closer', location: 'Austin, TX', spain: false, market: 'US_LATINO', market_basis: 'ubicacion_estados_unidos', salary: '$80k',
+  description: 'We are hiring a remote closer for our growing team. You will work with clients and the sales team on high ticket offers.' };
+const cut = judgeOffer(offer(70, usEnglish));
+assert.equal(cut.decision, 'withdraw', 'inglés de EE. UU. sin pedir español: fuera');
+assert.equal(cut.why, 'ingles_sin_espanol');
+assert.equal(judgeOffer(offer(71, { ...usEnglish, description: `${usEnglish.description} Fluent Spanish required.` })).decision, 'approve', 'pide español');
+assert.equal(judgeOffer(offer(72, { ...usEnglish, title: 'Bilingual Sales Closer (English/Spanish)' })).decision, 'approve', 'bilingüe');
+assert.equal(judgeOffer(offer(73, { ...usEnglish, description: `${usEnglish.description} You will sell to Hispanic families.` })).decision, 'approve', 'público hispano');
+assert.equal(judgeOffer(offer(74, { ...usEnglish, location: 'Bogotá, Colombia', market: 'LATAM', market_basis: 'ubicacion_latam' })).decision, 'approve', 'país de habla hispana');
+assert.equal(judgeOffer(offer(75, { ...usEnglish, location: 'Berlin', spain: null, market: 'ES', market_basis: 'moneda_eur', salary: '60.000 €' })).why, 'ingles_sin_espanol', 'cobrar en euros no hace hispanohablante el país');
+assert.equal(judgeOffer(english).decision, 'approve', 'inglés con ubicación en España sigue entrando');
+console.log('PASS  inglés: entra si es bilingüe, pide español o es de un país hispanohablante; si no, «ingles_sin_espanol»');
+console.log('PASS  frescura: lo publicado hace 10 días o más se retira como «caducada»; sin fecha no se supone vieja');
+
 
 // 2) Ejecución completa: lo claro se aprueba, lo dudoso se MUEVE a la cola humana y lo que no es una oferta se retira.
 seed();

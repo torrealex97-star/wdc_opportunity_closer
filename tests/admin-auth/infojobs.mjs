@@ -118,7 +118,7 @@ assert.equal(C.infojobsRemote({}), null, 'sin dato es un hueco, no un «no»');
 upserts.length = 0; listCalls.length = 0; detailCalls.length = 0;
 const outcome = await C.collectProvider('infojobs', 'test', Date.now() + 30_000);
 assert.equal(outcome.ok, true, `recogida: ${outcome.error}`);
-assert.equal(outcome.received, 21, '3 ofertas en cada una de las 7 consultas (el dedupe es por lote)');
+assert.equal(outcome.received, 3, 'las mismas 3 ofertas salen en las 7 consultas: se envían una vez, atribuidas al primer término (2026-11-29)');
 // Paginación real: dos páginas por término, y las 7 consultas.
 assert.equal(listCalls.length, 14, '7 términos × 2 páginas');
 assert.deepEqual([...new Set(listCalls.map(u => u.searchParams.get('page')))].sort(), ['1', '2']);
@@ -160,7 +160,7 @@ upserts.length = 0; detailCalls.length = 0; failDetails = true;
 const degraded = await C.collectProvider('infojobs', 'test', Date.now() + 30_000);
 failDetails = false;
 assert.equal(degraded.ok, true, `recogida con fichas caídas: ${degraded.error}`);
-assert.equal(degraded.received, 21, 'las ofertas se recogen aunque la ficha falle');
+assert.equal(degraded.received, 3, 'las ofertas se recogen aunque la ficha falle');
 assert.ok(detailCalls.length <= 14, 'tras dos fallos seguidos se deja de gastar en fichas');
 const degradedRows = new Map(upserts.map(row => [row.external_id, row]));
 assert.equal(degradedRows.get('ij-closer-1').description, null, 'sin ficha no se inventa la descripción');
