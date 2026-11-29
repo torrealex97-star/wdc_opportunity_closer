@@ -2,7 +2,7 @@ import { POST_TEXT_KEYS, JOB_KEYS, headline, offersSalesJob } from './socialPost
 import { apifyRejection } from './apifyErrors';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { timeLeft, MIN_STEP_MS } from './cronBudget';
-import { ingest, MAX_CANDIDATES, ORG, type Candidate } from './external';
+import { countExact, ingest, MAX_CANDIDATES, ORG, type Candidate } from './external';
 import { getSecret } from './integrations';
 import { budgetLimitUsd } from './paidBudget';
 import { serviceRest } from './supabaseAuth';
@@ -19,7 +19,7 @@ export const MONTHLY_BUDGET_USD = () => Number(process.env.APIFY_MONTHLY_BUDGET_
 const RESERVE_USD = 1; // lo que se reserva por ejecución en curso hasta conocer su coste real
 
 export type ActorRow = { id: string; label: string; actor: string; source: string; /** `inactive` = retirado de la cascada (a mano o por fallos repetidos); cualquier otro valor está en uso. */ status?: string; input_template: Record<string, unknown> | null; max_items: number; memory_mb: number; timeout_s: number; schedule_daily: boolean; created_by: string; created_at: string };
-export type RunRow = { id: string; actor_id: string; run_id: string; dataset_id: string | null; status: string; started_at: string; finished_at: string | null; items_total: number | null; harvested: number; cost_usd: number | null; error: string | null; started_by?: string };
+export type RunRow = { id: string; actor_id: string; run_id: string; dataset_id: string | null; status: string; started_at: string; finished_at: string | null; items_total: number | null; harvested: number; cost_usd: number | null; error: string | null; started_by?: string; /** Memoria de búsqueda (migración 20261129): término, ventana de fechas y ofertas nuevas; null = desconocido. */ query?: string | null; window_hours?: number | null; items_new?: number | null };
 export const PRESETS = [{ label: 'JobSpy (Indeed, LinkedIn, Glassdoor…)', actor: 'aakash19/jobspy', source: 'apify-jobspy' }];
 export const ACTOR_RE = /^[A-Za-z0-9._-]+[/~][A-Za-z0-9._-]+$/;
 const actorPath = (actor: string) => actor.replace('/', '~');
@@ -125,11 +125,11 @@ export function fillTemplate(template: unknown, vars: Vars): unknown {
     if (template === '{{target_names}}') return vars.target_names ?? [];
     const derived = (k: string): string | number | string[] | undefined => {
       const iso = isoOf(vars.country ?? 'Spain');
-      return k === 'country_slug' ? (COUNTRY_NAMES[iso] ?? String(vars.country)).toLowerCase() : k === 'country_lc' ? iso.toLowerCase() : k === 'country_iso' ? iso : k === 'country_name' ? COUNTRY_NAMES[iso] ?? String(vars.country) : vars[k as keyof Vars];
+      return k === 'country_slug' ? (COUNTRY_NAMES[iso] ?? String(vars.country)).toLowerCase() : k === 'country_lc' ? iso.toLowerCase() : k === 'country_iso' ? iso : k === 'country_name' ? COUNTRY_NAMES[iso] ?? String(vars.country) : k === 'linkedin_window' ? (Number(vars.hours_old) === 24 ? 'r86400' : 'r604800') : vars[k as keyof Vars];
     };
-    const whole = /^\{\{(query|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old|sites)\}\}$/.exec(template);
+    const whole = /^\{\{(query|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old|linkedin_window|sites)\}\}$/.exec(template);
     if (whole) return derived(whole[1]);
-    return template.replace(/\{\{(query|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old)\}\}/g, (_, k: string) => String(derived(k)));
+    return template.replace(/\{\{(query|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old|linkedin_window)\}\}/g, (_, k: string) => String(derived(k)));
   }
   if (Array.isArray(template)) return template.map(t => fillTemplate(t, vars));
   if (template && typeof template === 'object') return Object.fromEntries(Object.entries(template).map(([k, v]) => [k, fillTemplate(v, vars)]));
@@ -138,6 +138,19 @@ export function fillTemplate(template: unknown, vars: Vars): unknown {
 
 // Una consulta combinada con OR (JobSpy/Indeed/LinkedIn la entienden): una ejecución cubre todos los perfiles y gasta menos.
 export const varsFor = (actor: Pick<ActorRow, 'max_items'>, over: Partial<Vars> = {}): Vars => ({ query: QUERIES.map(q => `"${q}"`).join(' OR '), location: 'España', country: 'Spain', max_items: actor.max_items, hours_old: 240, sites: ['indeed', 'linkedin', 'glassdoor', 'google'], ...over });
+
+/**
+ * Ventanas de fechas (horas) que una plantilla permite VARIAR. Solo las que la plantilla declara con un hueco de fecha:
+ * `{{linkedin_window}}` (formato `r<segundos>` de LinkedIn; solo 168 h y 24 h, las dos que el banco de búsqueda ya usa) y
+ * `{{hours_old}}` (genérico). Sin hueco no se inventa ventana: el actor sigue con la suya. La primera es la de hoy, así que
+ * el comportamiento actual no cambia.
+ */
+export function windowsFor(template: unknown): readonly number[] {
+  const text = JSON.stringify(template ?? null);
+  if (text.includes('{{linkedin_window}}')) return [168, 24];
+  if (text.includes('{{hours_old}}')) return [168, 72, 24];
+  return [];
+}
 
 // ---- presupuesto ----
 // null = no se pudo leer el gasto. Quien lanza una ejecución de pago debe tratarlo como «no se sabe» y NO lanzar.
@@ -152,6 +165,13 @@ export async function monthSpent(): Promise<number | null> {
 export async function listActors(): Promise<ActorRow[] | null> {
   const r = await serviceRest(`apify_actors?org_id=eq.${ORG}&select=*&order=created_at.asc`); const rows = r.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows : null;
 }
+/** Ejecuciones de UN actor en los últimos `days` días (la lectura global de 80 filas pierde las antiguas de un actor ocupado). */
+export async function listRunsFor(actorId: string, days = 4): Promise<RunRow[] | null> {
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const r = await serviceRest(`apify_runs?org_id=eq.${ORG}&actor_id=eq.${encodeURIComponent(actorId)}&started_at=gte.${encodeURIComponent(since)}&select=*&order=started_at.desc&limit=200`);
+  const rows = r.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows : null;
+}
+
 export async function listRuns(limit = 15): Promise<RunRow[] | null> {
   const r = await serviceRest(`apify_runs?org_id=eq.${ORG}&select=*&order=started_at.desc&limit=${limit}`); const rows = r.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows : null;
 }
@@ -159,14 +179,14 @@ export async function listRuns(limit = 15): Promise<RunRow[] | null> {
 export type StartResult = { ok: true; run_id: string } | { ok: false; error: string };
 // Tope duro de gasto por ejecución que se le pide a Apify (`maxTotalChargeUsd`): vale para actores de pago por evento/resultado.
 export const RUN_CAP_USD = 2, TEST_CAP_USD = 0.5;
-export async function startRun(actor: ActorRow, by: string, publicBase: string, opts: { maxChargeUsd?: number; vars?: Partial<Vars> } = {}): Promise<StartResult> {
+export async function startRun(actor: ActorRow, by: string, publicBase: string, opts: { maxChargeUsd?: number; vars?: Partial<Vars>; /** Ventana de fechas pedida (h); solo se registra si la plantilla del actor la admite. */ window?: number } = {}): Promise<StartResult> {
   const token = await apifyToken(); if (!token) return { ok: false, error: 'Guarda antes la clave de Apify en la pestaña APIs.' };
   const [spent, runs] = await Promise.all([monthSpent(), listRuns(30)]);
   if (spent === null) return { ok: false, error: 'No se pudo leer el gasto del mes en Apify; por seguridad no se lanza la ejecución. Reintenta en un momento.' };
   const limit = await budgetLimitUsd();
   if (spent + RESERVE_USD > limit) return { ok: false, error: `Presupuesto mensual agotado (${spent.toFixed(2)} de ${limit} USD). Súbelo en Apify → «Límite de gasto del mes».` };
   if (runs?.some(r => r.actor_id === actor.id && r.status === 'RUNNING' && Date.now() - Date.parse(r.started_at) < 2 * 3600 * 1000)) return { ok: false, error: 'Ya hay una ejecución en curso de este actor.' };
-  const vars = varsFor(actor, opts.vars); let input: Record<string, unknown>;
+  const vars = varsFor(actor, { ...opts.vars, ...(opts.window ? { hours_old: opts.window } : {}) }); let input: Record<string, unknown>;
   // Fuentes que esperan direcciones (Facebook, Skool, Telegram): se leen las activas; sin tabla o sin respuesta, «sin direcciones».
   const urls = TARGET_SOURCES[actor.source] ? await activeUrls(actor.source) : [];
   if (urls.length) { vars.start_urls = urls; vars.target_names = urls.map(targetName).filter(Boolean); }
@@ -188,9 +208,13 @@ export async function startRun(actor: ActorRow, by: string, publicBase: string, 
   if (!run?.id) return { ok: false, error: 'Apify no devolvió el identificador de la ejecución.' };
   // La ejecución ya está lanzada (y se paga): si no se puede registrar, se reintenta y, si sigue fallando, se DECLARA con su id
   // para recogerla a mano; nunca se devuelve éxito con una ejecución que la app no conoce (no se recogería ni contaría en el tope).
-  const row = JSON.stringify({ org_id: ORG, actor_id: actor.id, run_id: run.id, dataset_id: run.defaultDatasetId ?? null, status: 'RUNNING', started_by: by });
+  // Memoria de búsqueda: el término pedido y, solo si la plantilla admite ventana, la ventana (si no, null = no se fijó).
+  const windowApplied = opts.window && windowsFor(actor.input_template).includes(opts.window) ? opts.window : null;
+  const row = JSON.stringify({ org_id: ORG, actor_id: actor.id, run_id: run.id, dataset_id: run.defaultDatasetId ?? null, status: 'RUNNING', started_by: by, ...(opts.vars?.query ? { query: String(opts.vars.query).slice(0, 200) } : {}), ...(windowApplied ? { window_hours: windowApplied } : {}) });
+  // Segundo intento SIN las columnas de memoria: si la migración aún no está aplicada, una ejecución ya pagada se registra igual.
+  const plainRow = JSON.stringify({ org_id: ORG, actor_id: actor.id, run_id: run.id, dataset_id: run.defaultDatasetId ?? null, status: 'RUNNING', started_by: by });
   for (let attempt = 0; attempt < 2; attempt++) {
-    const saved = await serviceRest('apify_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: row }).catch(() => null);
+    const saved = await serviceRest('apify_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: attempt === 0 ? row : plainRow }).catch(() => null);
     if (saved?.ok) return { ok: true, run_id: run.id };
   }
   return { ok: false, error: `Apify lanzó la ejecución ${run.id} pero no se pudo registrar en la base de datos: no se recogerá sola. Anótala y revisa la conexión a Supabase.` };
@@ -236,6 +260,14 @@ export function mapItem(item: Record<string, unknown>): Candidate | null {
 
 // ---- recoger resultados (reanudable: guarda cuántos elementos lleva) ----
 const DONE = new Set(['SUCCEEDED']); const FAILED = new Set(['FAILED', 'TIMED-OUT', 'ABORTED', 'TIMED_OUT']);
+/**
+ * Ofertas de la fuente vistas por primera vez desde `since` (aproximado: cuenta todas las nuevas de la fuente en el intervalo,
+ * no solo las de esta ejecución). `null` = no se pudo contar: nunca se convierte en 0 (un hueco no es un cero).
+ */
+export async function newOffersSince(source: string, since: string): Promise<number | null> {
+  return countExact([`org_id=eq.${ORG}`, `source=eq.${encodeURIComponent(source)}`, `first_seen_at=gte.${encodeURIComponent(since)}`]).catch(() => null);
+}
+
 export async function harvestRun(run: RunRow, actor: ActorRow, budgetMs = 40000): Promise<{ status: string; harvested: number; done: boolean; error?: string }> {
   const token = await apifyToken(); if (!token) return { status: run.status, harvested: run.harvested, done: false, error: 'Sin clave de Apify.' };
   const info = await api(`/v2/actor-runs/${run.run_id}`, token); if (!info.ok) return { status: run.status, harvested: run.harvested, done: false, error: `HTTP ${info.status}` };
@@ -259,6 +291,16 @@ export async function harvestRun(run: RunRow, actor: ActorRow, budgetMs = 40000)
   }
   // Cerrar la ejecución guarda su coste real (alimenta el tope mensual): si no se pudo guardar, NO se da por terminada y se reintenta.
   if (finished && !await patch({ status, harvested, items_total: harvested, finished_at: new Date().toISOString(), cost_usd: data?.usageTotalUsd ?? null, error: noKeptText(harvested - run.harvested, kept, sampleKeys) })) return { status, harvested, done: false, error: 'No se pudo guardar el cierre y el coste de la ejecución; se reintentará.' };
+  // `items_new` va en un PATCH APARTE y opcional: si la migración 20261129 aún no está aplicada (o falla la lectura), el cierre y el coste
+  // de una ejecución ya pagada NO se bloquean. Solo se anota si ninguna otra ejecución de la misma fuente se solapó (si no, el recuento
+  // por fuente no se puede atribuir a esta ejecución y queda en null = desconocido).
+  if (finished) {
+    const [all, recent] = [await listActors(), await listRuns(40)];
+    const peers = new Set((all ?? []).filter(a => a.source === actor.source && a.id !== actor.id).map(a => a.id));
+    const overlapped = !all || !recent || recent.some(r => peers.has(r.actor_id) && Date.parse(r.started_at) >= Date.parse(run.started_at) - 3_600_000);
+    const itemsNew = overlapped ? null : await newOffersSince(actor.source, run.started_at);
+    if (itemsNew !== null) await patch({ items_new: itemsNew });
+  }
   return { status, harvested, done: finished };
 }
 

@@ -4,7 +4,9 @@
 // Uso: node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/apify-queries.mjs
 import assert from 'node:assert/strict';
 import { PORTALS, portalById, queryForDay, dayIndex } from '../../apps/web/lib/apifyCatalog.ts';
-import { adaptInput, fillTemplate } from '../../apps/web/lib/apify.ts';
+import { adaptInput, fillTemplate, windowsFor, varsFor } from '../../apps/web/lib/apify.ts';
+import { pickSearch } from '../../apps/web/lib/searchRules.ts';
+import { queriesFor } from '../../apps/web/lib/apifyCatalog.ts';
 import { ROLE_KEYWORDS, roleFromTitle } from '../../apps/web/lib/vocabulary.ts';
 
 const results = [];
@@ -116,6 +118,33 @@ step('LinkedIn B/C e InfoJobs: la plantilla de cada actor se rellena con su camp
   const infojobs = portalById('infojobs');
   assert.ok(infojobs.queries.length >= 5 && infojobs.queries[0] === infojobs.query, 'InfoJobs rota términos');
   for (const term of infojobs.queries) assert.ok(typeof term === 'string' && term.length > 3);
+});
+
+// Ventana de fechas variable (2026-11-29): solo donde la plantilla declara el hueco; el resto de actores no cambia.
+const linkedinB = linkedin.recipes.find(r => r.name === 'Buscador de LinkedIn B');
+step('LinkedIn B declara su ventana y por defecto sigue pidiendo r604800 (una semana), como antes', () => {
+  assert.deepEqual(windowsFor(linkedinB.inputTemplate), [168, 24]);
+  const input = fillTemplate(linkedinB.inputTemplate, varsFor({ max_items: 50 }, { query: 'closer online' }));
+  assert.equal(input.publishedAt, 'r604800', 'el valor por defecto no cambia');
+  assert.deepEqual(input.keyword, ['closer online']);
+});
+step('con la ventana de 24 h LinkedIn B pide r86400; con 72 h (sin formato verificado) vuelve a la semana, nunca inventa', () => {
+  assert.equal(fillTemplate(linkedinB.inputTemplate, varsFor({ max_items: 50 }, { hours_old: 24 })).publishedAt, 'r86400');
+  assert.equal(fillTemplate(linkedinB.inputTemplate, varsFor({ max_items: 50 }, { hours_old: 72 })).publishedAt, 'r604800');
+});
+step('los actores sin hueco de fecha no declaran ventanas (no se inventan)', () => {
+  const others = PORTALS.flatMap(p => p.recipes).filter(r => r !== linkedinB);
+  for (const r of others) assert.deepEqual(windowsFor(r.inputTemplate), [], r.name);
+  assert.deepEqual(windowsFor(null), []);
+  assert.ok([linkedinB.inputTemplate, { x: '{{hours_old}}' }].every(t => windowsFor(t).every(h => h < 240)), 'ninguna ventana llega a 10 días');
+});
+step('la regla elige sobre la lista real de LinkedIn: término del día, y si está vacío en esa fecha, otra fecha del mismo término', () => {
+  const terms = queriesFor(linkedin), now = Date.parse('2026-11-29T12:00:00Z');
+  const first = pickSearch(terms, [], { now, windows: [168, 24], startIndex: dayIndex(now) });
+  assert.equal(first.query, terms[dayIndex(now) % terms.length]); assert.equal(first.window_hours, 168);
+  const empty = { query: first.query, window_hours: 168, started_at: new Date(now - 30 * 3_600_000).toISOString(), status: 'SUCCEEDED', items_new: 0 };
+  const next = pickSearch(terms, [empty], { now, windows: [168, 24], startIndex: dayIndex(now) });
+  assert.deepEqual([next.query, next.window_hours, next.rule], [first.query, 24, 'otra_fecha']);
 });
 
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);

@@ -28,6 +28,12 @@ step('el banco de closer en español incluye las formas online, remoto, digital 
     assert.ok(all.includes(term), `falta «${term}»`);
 });
 
+step('el banco de closer en inglés incluye las formas bilingües y en español pedidas (2026-11-29)', () => {
+  const all = termsFor('closer', 'en', 'board', 'longtail');
+  for (const term of ['spanish closer', 'bilingual sales closer', 'remote closer spanish']) assert.ok(all.includes(term), `falta «${term}»`);
+  assert.ok(termsFor('closer', 'es', 'board', 'longtail').includes('closer bilingue'), 'falta «closer bilingue»');
+});
+
 step('sin términos repetidos por perfil e idioma y el núcleo no está vacío', () => {
   for (const role of SEARCH_ROLES) for (const lang of ['es', 'en', 'pt']) {
     const all = termsFor(role, lang, 'board', 'longtail');
