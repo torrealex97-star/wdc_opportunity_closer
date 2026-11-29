@@ -10,15 +10,15 @@
 //   3. Idioma: español (≥ 3 palabras de español en título + descripción).
 //   4. Frescura: publicada hace menos de 10 días. Sin fecha de publicación NO se da por válida: se cuenta como «sin fecha».
 //   5. Cualificación: aprobada o publicada (ya pasó reglas, riesgo y revisión).
-import { spanishWords } from './market';
-import { fold } from './vocabulary';
+import { languageOf, remoteOf } from './derivedFields';
 import { parseSerpapiCost } from './sourceCost';
 
 export const FRESH_DAYS = 10;
 export const MISSION_ROLES = ['closer', 'account_executive'] as const;
 const DAY = 86_400_000;
 
-export type MOffer = { source: string; role: string | null; editorial_status: string; first_seen_at: string; posted_at: string | null; title: string | null; location: string | null; description: string | null };
+export type MOffer = { source: string; role: string | null; editorial_status: string; first_seen_at: string; posted_at: string | null; title: string | null; location: string | null; description: string | null;
+  /** Columnas guardadas al entrar (derivedFields); null/ausente = se deduce del texto, que sigue siendo el respaldo. */ remote?: boolean | null; language?: string | null };
 export type MNew = { source: string; first_seen_at: string };
 export type MRun = { actor_id: string; cost_usd: number | string | null; started_at: string; status?: string | null; query?: string | null; window_hours?: number | null; items_new?: number | null; harvested?: number | null };
 export type MActor = { id: string; source: string };
@@ -32,10 +32,11 @@ export type MissionInput = {
   runs: MRun[] | null; actors: MActor[] | null; ingests: MIngest[] | null;
 };
 
-const REMOTE = /\b(?:remot[oa]s?|remote|teletrabajo|teletrabajar|online|desde casa|home office|work from home|a distancia|100% digital|wfh)\b/;
-export const isRemoteText = (o: Pick<MOffer, 'title' | 'location' | 'description'>): boolean =>
-  REMOTE.test(fold(`${o.title ?? ''} ${o.location ?? ''} ${(o.description ?? '').slice(0, 1500)}`));
-export const isSpanishText = (o: Pick<MOffer, 'title' | 'description'>): boolean => spanishWords(`${o.title ?? ''} ${o.description ?? ''}`) >= 3;
+// El campo guardado manda; si no está (filas anteriores a 2026-11-29), se deduce del texto con la MISMA función que lo guarda.
+export const isRemoteText = (o: Pick<MOffer, 'title' | 'location' | 'description'> & { remote?: boolean | null }): boolean =>
+  o.remote !== undefined && o.remote !== null ? o.remote : remoteOf(o) === true;
+export const isSpanishText = (o: Pick<MOffer, 'title' | 'description'> & { language?: string | null }): boolean =>
+  o.language ? o.language === 'es' : languageOf(`${o.title ?? ''} ${o.description ?? ''}`) === 'es';
 
 export type Verdict = { valid: boolean; fails: Array<'rol' | 'remoto' | 'espanol' | 'fecha' | 'sin_fecha' | 'estado'> };
 export function validity(o: MOffer, now: Date): Verdict {

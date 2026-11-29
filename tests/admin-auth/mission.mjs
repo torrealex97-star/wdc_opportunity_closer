@@ -89,6 +89,17 @@ step('sin ofertas ni datos: todo es 0 o null coherente y sin anomalías inventad
   assert.equal(m.today.valid, 0); assert.equal(m.today.cpov, null); assert.deepEqual(m.anomalies, []);
 });
 
+step('el campo guardado manda sobre el texto (y el texto es el respaldo si el campo no está)', () => {
+  // La columna dice «no remoto» aunque el título diga remoto: manda la columna.
+  assert.deepEqual(validity(offer({ remote: false }), now).fails, ['remoto']);
+  // La columna dice «en inglés» aunque el texto sea español.
+  assert.deepEqual(validity(offer({ language: 'en' }), now).fails, ['espanol']);
+  // Con la columna confirmada no hace falta que el texto lo diga.
+  assert.deepEqual(validity(offer({ remote: true, language: 'es', title: 'Closer', location: 'Madrid', description: 'x' }), now), { valid: true, fails: [] });
+  // Sin columna (filas antiguas) se deduce del texto.
+  assert.equal(validity(offer({ remote: null, language: null }), now).valid, true);
+});
+
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);
 const failed = results.filter(r => r[0] === 'FAIL').length;
 console.log(`\n${results.length - failed}/${results.length} pasos OK`);

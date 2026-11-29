@@ -153,6 +153,19 @@ const roomy = await ai.runAiReview({ ...base, env: {}, deadline: Date.now() + 60
 assert.equal(roomy.truncated, undefined); assert.equal(roomy.reviewed, 6);
 console.log('PASS  escrituras: anotación fallida no cuenta, guarda de estado frente a personas, corte por presupuesto');
 
+// 6b) Lo que la IA extrae del texto se GUARDA en las columnas (2026-11-29), solo donde siguen vacías: no pisa lo que ya dedujeron las reglas.
+seed();
+const rid = n => `11111111-1111-4111-8111-${String(n).padStart(12, '0')}`;
+Object.assign(rows.get(rid(1)), { remote: false });            // ya deducido por reglas: presencial
+Object.assign(rows.get(rid(2)), { market: 'ES', pay_model: 'fijo' }); // ya deducidos
+const llmSignals = async () => '{"verdict":"approve","confidence":95,"reasons":["ok"],"red_flags":[],"signals":{"market":"LATAM","pay_model":"comision","remote":true}}';
+await ai.runAiReview({ llm: llmSignals, fetchImpl: pubFetch, env: {} });
+const r0 = rows.get(rid(0)), r1 = rows.get(rid(1)), r2 = rows.get(rid(2));
+assert.deepEqual([r0.remote, r0.pay_model, r0.market], [true, 'comision', 'LATAM'], 'la IA rellena lo vacío');
+assert.equal(r1.remote, false, 'no pisa un remote deducido por reglas');
+assert.deepEqual([r2.market, r2.pay_model], ['ES', 'fijo'], 'no pisa market ni pay_model ya guardados');
+console.log('PASS  la IA rellena las columnas vacías y no pisa lo ya deducido');
+
 // 7) Informe semanal: PostgREST corta en 1.000 filas, así que se lee por páginas y el informe da el total real.
 rows.clear(); saved.length = 0;
 for (let i = 0; i < 1500; i++) {
