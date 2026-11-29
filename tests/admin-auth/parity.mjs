@@ -26,6 +26,8 @@ assert.deepEqual(places.ES_PLACES, grabPlaces(), 'el gazetteer de España está 
 assert.equal(vocab.roleFromTitle('Setter y Closer de Ventas'), 'closer');
 assert.equal(vocab.roleFromTitle('Agente Comercial'), 'account_executive');
 assert.equal(vocab.roleFromTitle('Desarrollador Backend'), null);
+// «Cerrador» con modalidad (2026-11-29): sin esto una oferta «Cerrador Online» se descartaba como sin perfil.
+for (const title of ['Cerrador Online', 'Cerrador remoto de ventas', 'Cerradora digital', 'Closer Digital', 'Vendedor remoto closer online']) assert.equal(vocab.roleFromTitle(title), 'closer', title);
 assert.equal(places.spainSignal('Closer', 'Madrid, España'), true);
 assert.equal(places.spainSignal('Closer', 'Austin, Texas'), false);
 assert.equal(places.spainSignal('Closer', null), null);

@@ -16,6 +16,11 @@ const results = [];
 const step = (name, fn) => { try { fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, e.message.split('\n')[0]]); } };
 const aStep = async (name, fn) => { try { await fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, e.message.split('\n')[0]]); } };
 
+step('el motor busca y reconoce las formas online, remoto y digital de closer (2026-11-29)', () => {
+  for (const term of ['closer online', 'closer digital', 'cerrador online', 'cerrador remoto']) assert.ok(t.CLOSER_TERMS.includes(term), `falta «${term}»`);
+  for (const title of ['Cerrador Online', 'Cerrador remoto de ventas', 'Cerradora digital']) assert.equal(t.classifyRole({ title }, `${title} buscamos persona para el equipo`.toLowerCase()), 'closer', title);
+});
+
 step('el vocabulario incluye los términos en español pedidos', () => {
   for (const term of ['closer', 'cierre comercial', 'inside sales', 'high ticket', 'remote closer', 'closer remoto', 'comercial remoto', 'ventas remotas', 'cerrador de ventas', 'setter', 'agendador', 'closer de ventas', 'sales closer', 'cierre de negocios', 'agente comercial remoto']) {
     assert.ok(t.CLOSER_TERMS.includes(term), `falta «${term}»`);
