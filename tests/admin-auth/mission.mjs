@@ -100,6 +100,20 @@ step('el campo guardado manda sobre el texto (y el texto es el respaldo si el ca
   assert.equal(validity(offer({ remote: null, language: null }), now).valid, true);
 });
 
+step('veredicto y acciones: atención si hay una anomalía alta, cada anomalía lleva «qué hacer» y su sección, y van ordenadas por gravedad', () => {
+  const input = base(); input.runs = [{ actor_id: 'a2', cost_usd: 1.2, started_at: ago(1), status: 'SUCCEEDED' }, ...[1, 2, 3].map(d => ({ actor_id: 'a1', cost_usd: 0.1, started_at: ago(d), status: 'SUCCEEDED', query: 'closer online', window_hours: 168, items_new: 0 }))];
+  input.offers = [offer()];
+  const m = computeMission(input);
+  const high = m.anomalies.filter(a => a.severity === 'alta').length;
+  assert.equal(m.status, 'atencion'); assert.equal(high, 2, 'apify-indeed y apify-linkedin gastan sin dar válidas');
+  assert.match(m.headline, new RegExp(`^${high} cosas urgentes que atender`), 'el titular cuenta las anomalías altas');
+  assert.ok(m.anomalies.every(a => a.fix.length > 10 && ['external', 'apify', 'sources', 'apis', 'engine'].includes(a.tab)));
+  assert.deepEqual(m.anomalies.map(a => a.severity), [...m.anomalies.map(a => a.severity)].sort((x, y) => ({ alta: 0, media: 1, info: 2 })[x] - ({ alta: 0, media: 1, info: 2 })[y]));
+  assert.equal(m.anomalies.find(a => a.id === 'gasta_apify-indeed').tab, 'apify');
+  assert.equal(computeMission({ ...base(), offers: [offer()] }).status, 'en_marcha');
+  assert.equal(computeMission({ ...base(), offers: null }).status, 'sin_datos');
+});
+
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);
 const failed = results.filter(r => r[0] === 'FAIL').length;
 console.log(`\n${results.length - failed}/${results.length} pasos OK`);

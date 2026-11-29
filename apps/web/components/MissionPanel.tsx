@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, RefreshCcw } from 'lucide-react';
-import type { Mission } from '../lib/missionMetrics';
+import type { Mission, Status, Tab } from '../lib/missionMetrics';
 import { FAIL_LABEL } from '../lib/missionMetrics';
 
 // MISIÓN del panel de administración: «la academia que más y mejores ofertas de closer —remoto, en español, de cualquier país y de menos
@@ -34,7 +34,10 @@ function Bars({ days, closer, comercial }: { days: string[]; closer: number[]; c
   </svg>;
 }
 
-export default function MissionPanel({ onSessionLost }: { onSessionLost: () => void }) {
+const STATUS_LABEL: Record<Status, string> = { sin_datos: 'Sin datos', atencion: 'Atención', vigilar: 'Vigilar', en_marcha: 'En marcha' };
+const TAB_LABEL: Record<Tab, string> = { external: 'ofertas externas', apify: 'Apify', sources: 'fuentes', apis: 'APIs y topes', engine: 'motor' };
+
+export default function MissionPanel({ onSessionLost, go }: { onSessionLost: () => void; go?: (tab: Tab) => void }) {
   const [m, setM] = useState<Mission | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
@@ -54,6 +57,7 @@ export default function MissionPanel({ onSessionLost }: { onSessionLost: () => v
   return <article className="source-card" style={{ marginBottom: 20 }} data-testid="mission" aria-label="Misión: ofertas de closer">
     <div className="card-head"><div><span className="eyebrow">MISIÓN</span><h3 style={{ fontSize: 18, marginTop: 4 }}>Más y mejores ofertas de closer: remoto, en español, de menos de 10 días, al menor coste</h3></div>
       <button type="button" onClick={load} disabled={busy}>{busy ? <LoaderCircle size={14} className="spin" /> : <RefreshCcw size={14} />} Actualizar</button></div>
+    <p className="mission-verdict" data-testid="mission-status" data-status={m.status} role="status" style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}><span className={m.status === 'atencion' ? 'status bad' : m.status === 'en_marcha' ? 'status ok' : 'status'}>{STATUS_LABEL[m.status]}</span> <strong>{m.headline}</strong></p>
     <p className="card-meta">Válida = closer o comercial, aprobada, con señal de remoto/online, en español y publicada hace menos de 10 días (una oferta sin fecha no cuenta). Día = UTC, por fecha en que se vio por primera vez.</p>
 
     <div className="stat-strip" data-testid="mission-kpis" style={{ margin: '8px 0 0' }}>
@@ -67,6 +71,13 @@ export default function MissionPanel({ onSessionLost }: { onSessionLost: () => v
 
     {m.gaps.length > 0 && <div className="alert" role="status" data-testid="mission-gaps"><span>Datos incompletos: {m.gaps.join(' ')}</span></div>}
 
+    <h4 style={{ marginTop: 16 }}>Qué atender ahora</h4>
+    {m.anomalies.length === 0 ? <p className="card-meta" data-testid="mission-no-anomalies">Nada urgente: ninguna regla se dispara (caída del día, fuente que gasta sin dar válidas, coste por válida duplicado, duplicados ≥ 80 %, término agotado, frescura no verificable).</p>
+      : <ul className="plain-list" data-testid="mission-anomalies">{m.anomalies.map(a => <li key={a.id} data-severity={a.severity} style={{ display: 'grid', gap: 4 }}>
+          <span><span className={a.severity === 'alta' ? 'status bad' : 'status'}>{a.severity === 'alta' ? 'Alta' : a.severity === 'media' ? 'Media' : 'Info'}</span> <strong>{a.title}.</strong></span>
+          <span className="card-meta" style={{ margin: 0 }}>{a.evidence}</span>
+          <span><strong>Qué hacer:</strong> {a.fix}{go && <> <button type="button" onClick={() => go(a.tab)} aria-label={`Abrir ${TAB_LABEL[a.tab]}: ${a.title}`}>Abrir {TAB_LABEL[a.tab]}</button></>}</span></li>)}</ul>}
+
     <h4 style={{ marginTop: 16 }}>Tendencia: válidas por día (14 días)</h4>
     <p className="card-meta" style={{ margin: '0 0 4px' }}><span style={{ color: 'var(--accent)' }}>■</span> closer · <span style={{ color: 'var(--ink)' }}>■</span> comercial</p>
     <Bars days={m.series.days} closer={m.series.closer} comercial={m.series.comercial} />
@@ -76,10 +87,6 @@ export default function MissionPanel({ onSessionLost }: { onSessionLost: () => v
         <tbody>{m.series.days.map((d, i) => <tr key={d}><th scope="row" style={{ fontWeight: 400 }}>{label(d)}</th><td className="num">{m.series.closer[i]}</td><td className="num">{m.series.comercial[i]}</td><td className="num">{dash(m.series.cost[i], usd.format)}</td><td className="num">{dash(m.series.dupPct[i], n => `${n} %`)}</td></tr>)}</tbody></table></div></details>
 
     {f && <p className="card-meta" data-testid="mission-funnel">Últimos 7 días: {f.approved} aprobadas de closer/comercial, {f.valid} cumplen los 5 criterios ({f.closer} closer · {f.comercial} comercial). {failText ? `Por qué las demás no cuentan (una oferta puede fallar en varios): ${failText}.` : ''}</p>}
-
-    <h4 style={{ marginTop: 16 }}>Anomalías</h4>
-    {m.anomalies.length === 0 ? <p className="card-meta" data-testid="mission-no-anomalies">Sin anomalías con las reglas actuales (caída del día, fuente que gasta sin dar válidas, coste por válida duplicado, duplicados ≥ 80 %, términos agotados, frescura no verificable).</p>
-      : <ul className="plain-list" data-testid="mission-anomalies">{m.anomalies.map(a => <li key={a.id}><span className={a.severity === 'alta' ? 'status bad' : 'status'}>{a.severity === 'alta' ? 'Alta' : a.severity === 'media' ? 'Media' : 'Info'}</span> <strong>{a.title}.</strong> <span className="card-meta">{a.evidence}</span></li>)}</ul>}
 
     <h4 style={{ marginTop: 16 }}>Próximos ajustes</h4>
     {m.adjustments.length === 0 ? <p className="card-meta" data-testid="mission-no-adjustments">Sin ajustes propuestos: ninguna regla se dispara con los datos de hoy.</p>
@@ -93,11 +100,12 @@ export default function MissionPanel({ onSessionLost }: { onSessionLost: () => v
           <td className="num">{dash(s.cost7, usd.format)}{s.costPartial ? ' *' : ''}</td><td className="num">{dash(s.cpov7, usd.format)}</td></tr>)}</tbody></table>
         <p className="card-meta">— = no medido. * = hay ejecuciones sin importe: el coste real es mayor o desconocido. «Coste/válida» solo con alguna válida y coste conocido.</p></div>}
 
-    <h4 style={{ marginTop: 16 }}>Por término de búsqueda (7 días)</h4>
+    <details style={{ marginTop: 16 }} data-testid="mission-terms-details"><summary><strong>Por término de búsqueda (7 días)</strong> <span className="card-meta" style={{ margin: 0 }}>({m.terms.length} término{m.terms.length === 1 ? '' : 's'})</span></summary>
     {m.terms.length === 0 ? <p className="card-meta" data-testid="mission-terms-empty">Aún sin datos: el término y las ofertas nuevas por ejecución se empezaron a guardar el 29 nov 2026; se llenará con los próximos crones.</p> :
       <div className="table-wrap"><table className="data-table" data-testid="mission-terms"><caption className="card-meta" style={{ textAlign: 'left' }}>Ejecuciones de Apify por término</caption>
         <thead><tr><th scope="col">Término</th><th scope="col" className="num">Ejec.</th><th scope="col" className="num">Ofertas nuevas</th><th scope="col" className="num">Coste</th><th scope="col" className="num">Coste/nueva</th><th scope="col">Ventanas (h)</th><th scope="col">Estado</th></tr></thead>
         <tbody>{m.terms.map(r => <tr key={r.query}><th scope="row" style={{ fontWeight: 400 }}>{r.query}</th><td className="num">{r.runs}</td><td className="num">{dash(r.items_new)}</td><td className="num">{dash(r.cost, usd.format)}</td><td className="num">{dash(r.costPerNew, usd.format)}</td><td>{r.windows.length ? r.windows.join(', ') : '—'}</td><td>{r.stale ? 'Agotado: se prueba en otra fecha' : 'Activo'}</td></tr>)}</tbody></table></div>}
+    </details>
     <p className="card-meta">Generado {new Date(m.generated_at).toLocaleString('es', { timeZone: 'UTC' })} UTC. Estimado = calculado a partir de lo recibido y lo nuevo; no es un contador exacto de la ingesta.</p>
   </article>;
 }

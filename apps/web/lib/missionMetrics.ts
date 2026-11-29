@@ -59,10 +59,15 @@ export type Series = { days: string[]; valid: number[]; closer: number[]; comerc
 export type Kpi = { valid: number | null; cost: number | null; cpov: number | null; dupPct: number | null };
 export type SourceRow = { source: string; valid7: number | null; valid7prev: number | null; cost7: number | null; cpov7: number | null; new7: number | null; runs7: number; costPartial: boolean };
 export type TermRow = { query: string; runs: number; items_new: number | null; cost: number | null; costPerNew: number | null; windows: number[]; stale: boolean };
-export type Anomaly = { id: string; severity: 'alta' | 'media' | 'info'; title: string; evidence: string };
+export type Tab = 'external' | 'apify' | 'sources' | 'apis' | 'engine';
+/** `fix` = qué hacer; `tab` = a qué sección del panel lleva el botón «Abrir». */
+export type Anomaly = { id: string; severity: 'alta' | 'media' | 'info'; title: string; evidence: string; fix: string; tab: Tab };
+export type Status = 'sin_datos' | 'atencion' | 'vigilar' | 'en_marcha';
 export type Adjustment = { id: string; action: string; why: string };
 export type Mission = {
   generated_at: string;
+  /** Veredicto de una línea para el titular del panel. */
+  status: Status; headline: string;
   today: Kpi; yesterday: Kpi; last7: Kpi; prev7: Kpi;
   series: Series;
   /** Por qué las ofertas aprobadas de los últimos 7 días NO cuentan como válidas (una oferta puede fallar en varios criterios). */
@@ -172,21 +177,21 @@ export function computeMission(input: MissionInput): Mission {
   const anomalies: Anomaly[] = [];
   const avg7 = last7.valid !== null ? last7.valid / 7 : null;
   if (avg7 !== null && avg7 >= 2 && today.valid !== null && today.valid < avg7 * 0.5)
-    anomalies.push({ id: 'valid_caen', severity: 'alta', title: 'Hoy entran menos ofertas válidas de lo normal', evidence: `Hoy ${today.valid} frente a una media de ${round(avg7, 1)} al día en los últimos 7 días.` });
+    anomalies.push({ id: 'valid_caen', severity: 'alta', title: 'Hoy entran menos ofertas válidas de lo normal', evidence: `Hoy ${today.valid} frente a una media de ${round(avg7, 1)} al día en los últimos 7 días.`, fix: 'Mirar qué fuentes dejaron de traer (tabla «Por fuente») y lanzar una recogida si hace falta.', tab: 'external' });
   for (const s of sources) {
     if ((s.cost7 ?? 0) > 0 && s.valid7 === 0 && s.valid7prev === 0)
-      anomalies.push({ id: `gasta_${s.source}`, severity: 'alta', title: `${s.source} gasta sin dar ofertas válidas`, evidence: `${s.cost7} USD en 7 días y 0 válidas (también 0 en los 7 anteriores).` });
+      anomalies.push({ id: `gasta_${s.source}`, severity: 'alta', title: `${s.source} gasta sin dar ofertas válidas`, evidence: `${s.cost7} USD en 7 días y 0 válidas (también 0 en los 7 anteriores).`, fix: `Pausar ${s.source} o cambiar sus términos y su ventana de fechas.`, tab: 'apify' });
     else if (s.valid7 !== null && s.valid7prev !== null && s.valid7prev >= 5 && s.valid7 <= s.valid7prev * 0.4)
-      anomalies.push({ id: `cae_${s.source}`, severity: 'media', title: `${s.source} ha caído`, evidence: `${s.valid7} válidas en 7 días frente a ${s.valid7prev} en los 7 anteriores.` });
+      anomalies.push({ id: `cae_${s.source}`, severity: 'media', title: `${s.source} ha caído`, evidence: `${s.valid7} válidas en 7 días frente a ${s.valid7prev} en los 7 anteriores.`, fix: `Probar la ruta de ${s.source} y revisar sus términos.`, tab: 'apify' });
   }
   if (last7.cpov !== null && prev7.cpov !== null && prev7.cpov > 0 && last7.cpov > prev7.cpov * 2)
-    anomalies.push({ id: 'cpov_sube', severity: 'alta', title: 'El coste por oferta válida se ha más que duplicado', evidence: `${last7.cpov} USD frente a ${prev7.cpov} USD en los 7 días anteriores.` });
+    anomalies.push({ id: 'cpov_sube', severity: 'alta', title: 'El coste por oferta válida se ha más que duplicado', evidence: `${last7.cpov} USD frente a ${prev7.cpov} USD en los 7 días anteriores.`, fix: 'Mover gasto a las fuentes con menor coste por válida (ver «Próximos ajustes»).', tab: 'apis' });
   const dup3 = dupPct.slice(11).filter((x): x is number => x !== null);
   if (dup3.length >= 2 && dup3.every(x => x >= 80))
-    anomalies.push({ id: 'duplicados', severity: 'media', title: 'Casi todo lo que se recoge ya estaba', evidence: `Duplicados estimados ≥ 80 % los últimos ${dup3.length} días con datos (${dup3.join(' %, ')} %).` });
-  for (const t of terms.filter(t => t.stale)) anomalies.push({ id: `termino_${t.query}`, severity: 'info', title: `«${t.query}» no trae ofertas nuevas`, evidence: `${t.runs} ejecuciones en 7 días y 0 ofertas nuevas; la regla lo prueba en otra fecha y lo aparta 3 días.` });
+    anomalies.push({ id: 'duplicados', severity: 'media', title: 'Casi todo lo que se recoge ya estaba', evidence: `Duplicados estimados ≥ 80 % los últimos ${dup3.length} días con datos (${dup3.join(' %, ')} %).`, fix: 'Cambiar términos o ventana de fechas: se está volviendo a traer lo ya recogido.', tab: 'apify' });
+  for (const t of terms.filter(t => t.stale)) anomalies.push({ id: `termino_${t.query}`, severity: 'info', title: `«${t.query}» no trae ofertas nuevas`, evidence: `${t.runs} ejecuciones en 7 días y 0 ofertas nuevas; la regla lo prueba en otra fecha y lo aparta 3 días.`, fix: 'Nada que hacer: la regla ya lo prueba en otra fecha y vuelve a él pasados 3 días.', tab: 'apify' });
   if (approvedAll >= 20 && noDate / approvedAll > 0.25)
-    anomalies.push({ id: 'sin_fecha', severity: 'media', title: 'La frescura no se puede verificar en muchas ofertas', evidence: `${noDate} de ${approvedAll} aprobadas (${Math.round(noDate / approvedAll * 100)} %) no traen fecha de publicación: no cuentan como válidas.` });
+    anomalies.push({ id: 'sin_fecha', severity: 'media', title: 'La frescura no se puede verificar en muchas ofertas', evidence: `${noDate} de ${approvedAll} aprobadas (${Math.round(noDate / approvedAll * 100)} %) no traen fecha de publicación: no cuentan como válidas.`, fix: 'Priorizar fuentes que publican la fecha o leer la ficha de detalle de cada oferta.', tab: 'sources' });
 
   // ── próximos ajustes (derivados, no inventados)
   const adjustments: Adjustment[] = [];
@@ -202,8 +207,16 @@ export function computeMission(input: MissionInput): Mission {
     if (top) adjustments.push({ id: 'criterio', action: `Ajustar búsqueda para cumplir el criterio «${FAIL_LABEL[top[0]] ?? top[0]}»`, why: `Solo ${valid7} de ${approved7} aprobadas de los últimos 7 días cumplen los 5 criterios; el que más falla es ese (${top[1]}).` });
   }
 
+  const RANK = { alta: 0, media: 1, info: 2 } as const;
+  anomalies.sort((a, b) => RANK[a.severity] - RANK[b.severity]);
+  const high = anomalies.filter(a => a.severity === 'alta').length, mid = anomalies.filter(a => a.severity === 'media').length;
+  const status: Status = today.valid === null && last7.valid === null ? 'sin_datos' : high ? 'atencion' : mid ? 'vigilar' : 'en_marcha';
+  const headline = status === 'sin_datos' ? 'Sin datos: no se pudieron leer las ofertas.'
+    : status === 'atencion' ? `${high} cosa${high === 1 ? '' : 's'} urgente${high === 1 ? '' : 's'} que atender${mid ? ` y ${mid} por vigilar` : ''}.`
+    : status === 'vigilar' ? `Marcha normal, con ${mid} cosa${mid === 1 ? '' : 's'} por vigilar.`
+    : 'En marcha: sin anomalías con las reglas actuales.';
   return {
-    generated_at: now.toISOString(), today, yesterday, last7, prev7,
+    generated_at: now.toISOString(), status, headline, today, yesterday, last7, prev7,
     series: { days, valid, closer, comercial, cost, dupPct },
     funnel7: offers === null ? null : { approved: approved7, valid: valid7, fails: fails7, closer: closer7, comercial: comercial7 },
     sources, terms, anomalies, adjustments, gaps,

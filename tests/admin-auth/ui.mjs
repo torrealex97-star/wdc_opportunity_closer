@@ -493,7 +493,8 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
     funnel7: { approved: 40, valid: 30, fails: { remoto: 6, sin_fecha: 4 }, closer: 25, comercial: 5 },
     sources: [{ source: 'google-jobs', valid7: 12, valid7prev: 8, cost7: 1.2, cpov7: 0.1, new7: 20, runs7: 3, costPartial: false }, { source: 'apify-indeed', valid7: 0, valid7prev: 0, cost7: null, cpov7: null, new7: 15, runs7: 2, costPartial: true }],
     terms: [{ query: 'closer online', runs: 3, items_new: 0, cost: 0.3, costPerNew: null, windows: [168, 24], stale: true }],
-    anomalies: [{ id: 'gasta_apify-indeed', severity: 'alta', title: 'apify-indeed gasta sin dar ofertas válidas', evidence: '1.2 USD en 7 días y 0 válidas.' }],
+    status: 'atencion', headline: '1 cosa urgente que atender.',
+    anomalies: [{ id: 'gasta_apify-indeed', severity: 'alta', title: 'apify-indeed gasta sin dar ofertas válidas', evidence: '1.2 USD en 7 días y 0 válidas.', fix: 'Pausar o cambiar los términos de apify-indeed.', tab: 'apify' }],
     adjustments: [{ id: 'pausar_apify-indeed', action: 'Pausar o revisar los términos de apify-indeed', why: '1.2 USD en 7 días sin ninguna válida.' }],
     gaps: ['No se pudo leer el historial de ingestas: no se calcula el % de duplicados ni el coste de SerpApi.'],
   };
@@ -509,10 +510,15 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
   await panel.getByText('Ver tabla por día').click(); assert.equal(await page.getByTestId('mission-days').locator('tbody tr').count(), 14);
   assert.match(await page.getByTestId('mission-days').locator('tbody tr').nth(3).innerText(), /—/);
   // Severidad escrita (el color no es la única señal), ajustes y tablas.
+  assert.match(await page.getByTestId('mission-status').innerText(), /Atención\s+1 cosa urgente que atender/);
   assert.match(await page.getByTestId('mission-anomalies').innerText(), /Alta\s+apify-indeed gasta sin dar ofertas válidas/);
+  assert.match(await page.getByTestId('mission-anomalies').innerText(), /Qué hacer: Pausar o cambiar los términos de apify-indeed/);
+  await page.getByTestId('mission-anomalies').getByRole('button', { name: /Abrir Apify/ }).click(); await page.getByRole('tab', { name: /Apify/ }).first().waitFor({ timeout: 10000 }).catch(() => {});
+  await toSummary(page); await page.getByTestId('mission').waitFor();
   assert.match(await page.getByTestId('mission-adjustments').innerText(), /Pausar o revisar los términos de apify-indeed/);
   const sources = await page.getByTestId('mission-sources').innerText();
   assert.match(sources, /google-jobs\s+12\s+\+4/); assert.match(sources, /apify-indeed\s+0\s+=\s+15\s+2\s+—\s*\*/, 'coste desconocido «—» con asterisco, no 0');
+  await page.getByTestId('mission-terms-details').locator('summary').click();
   assert.match(await page.getByTestId('mission-terms').innerText(), /closer online\s+3\s+0.*168, 24\s+Agotado: se prueba en otra fecha/);
   assert.match(await page.getByTestId('mission-funnel').innerText(), /40 aprobadas.*30 cumplen los 5 criterios \(25 closer · 5 comercial\)/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
