@@ -1,3 +1,11 @@
+## Más closers: medición de dónde se pierden (2026-11-29)
+
+- **Medido (*verified*, `external_offers` real, 7 días):** vistas por perfil — sin rol 464 · comercial 397 (57 aprobadas) · **closer 190 (108 aprobadas)** · setter 121 · cold caller 75. El tope diario no es el cuello: 66 aprobadas por reglas en 24 h de 100 posibles.
+- **Closers por mercado (14 días):** ES 125 (115 aprobados) · LatAm 59 (51) · **EE. UU./dólares 59 (6 aprobados; puntuación media 26 en inglés, 41 en español)** · sin mercado 15 (0). ES y LatAm aprueban ~92 %; **la fuga es EE. UU.**
+- **Causa (*inspected*, `lib/offerScore.ts`):** `spain === false` y mercado distinto de LatAm resta 30 puntos, así que un closer de EE. UU. no llega a MIN_SCORE 55 (muestra de LinkedIn: 21-39 puntos). Es una decisión previa del propietario codificada en tests (`score.mjs`: «Austin, Texas» ≤ 30; `freelance.mjs`: «el empleo en EE. UU. no se aprueba por esta vía»); **no se ha tocado.** Los 59 son en su mayoría anuncios en inglés; el objetivo del producto es EE. UU. **en español**.
+- **Fuentes de mucho volumen y pocos closers (7 días):** `apify-indeed` 158 → 1 closer (37 comerciales aprobados) · `jooble` 180 → 9 · `apify-tecnoempleo` 100 → 0 y `apify-company` 90 → 0 (todo sin rol) · `apify-trabajos` 63 → 0. Las que dan closers: `rapidapi-jsearch` 51 aprobados, `google-jobs` 39. Causa por fuente (términos de búsqueda) **sin diagnosticar aún**.
+- **Te toca a ti:** decidir si un closer de EE. UU. entra cuando el anuncio está en español o es remoto (sin el −30), o se mantiene fuera.
+
 ## Menos comercial genérico: solo entra con sueldo y ubicación (2026-11-28)
 
 - **Petición del propietario:** más ofertas de closer y menos de «ejecutivo comercial», sobre todo las que no aclaran sueldo ni ubicación. **Medida de partida (captura del radar, no consulta propia):** 398 oportunidades = Closer 67 · Setter/ADR-BDR 86 · Cold Caller 51 · Ejecutivo comercial 190 · Mando 4; 102 con importe publicado. **No pude medir hoy** el `/api/funnel` ni `external_offers` desde esta sesión (sin red al motor: HTTP 000), así que la cifra por causa queda sin medir.
