@@ -140,6 +140,19 @@ for (const role of ['closer', 'setter', 'cold_caller']) {
 assert.equal(judgeOffer(ae(50, { salary: null, red_flags: ['pide_inversion'] })).why, 'banderas_rojas');
 console.log('PASS  el comercial genérico exige sueldo y ubicación; closer, setter y cold caller no');
 
+// Frescura (orden del propietario, 2026-11-29): una oferta publicada hace 10 días o más no se aprueba aunque cumpla todo lo demás.
+// La fila se renueva cada vez que una fuente la vuelve a ver (`expires_at` = visto + 10 días), así que sin esta puerta un anuncio viejo
+// que Jooble repite a diario seguía aprobándose y gastando el tope diario. Sin fecha publicada no se inventa: decide el resto de reglas.
+const daysAgo = d => new Date(Date.now() - d * 86400000).toISOString();
+const stale = judgeOffer(offer(60, { posted_at: daysAgo(12) }));
+assert.equal(stale.decision, 'withdraw', 'publicada hace 12 días: fuera');
+assert.equal(stale.why, 'caducada');
+assert.equal(judgeOffer(offer(61, { posted_at: daysAgo(3) })).decision, 'approve', 'publicada hace 3 días: entra');
+assert.equal(judgeOffer(offer(62, { posted_at: null })).decision, 'approve', 'sin fecha no se supone vieja');
+assert.equal(judgeOffer(offer(63, { posted_at: 'no-es-fecha' })).decision, 'approve', 'una fecha ilegible no se supone vieja');
+assert.equal(judgeOffer(offer(64, { posted_at: daysAgo(12), verified_result: 'closed' })).why, 'enlace_cerrado', 'el enlace cerrado sigue mandando');
+console.log('PASS  frescura: lo publicado hace 10 días o más se retira como «caducada»; sin fecha no se supone vieja');
+
 
 // 2) Ejecución completa: lo claro se aprueba, lo dudoso se MUEVE a la cola humana y lo que no es una oferta se retira.
 seed();

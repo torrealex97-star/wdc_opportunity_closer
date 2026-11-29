@@ -20,11 +20,20 @@ export const MIN_SCORE = 55;
 export const MIN_DESCRIPTION = 40;
 /** Parte de la ventana de revisión que se reserva a los borradores MÁS ANTIGUOS, para que ninguna fuente quede sin juzgar por puntuar menos. */
 export const OLDEST_SHARE = 1 / 3;
+/** Días desde la publicación a partir de los cuales una oferta ya no se aprueba (criterio de frescura del propietario, 2026-11-29). */
+export const FRESH_DAYS = 10;
 
 // `flags`: avisos que la oferta lleva y que la alumna verá en un banner. Solo viajan cuando la regla aprueba
 // CON aviso (`cumple_reglas_con_aviso`): lo crítico nunca se publica sola.
 export type RuleVerdict = { decision: 'approve' | 'human' | 'withdraw'; why: string; market: Market | null; basis: string; flags?: string[] };
-type Row = Pick<ExternalOffer, 'title' | 'company' | 'description' | 'location' | 'salary' | 'role' | 'score' | 'spain' | 'verified_result' | 'market' | 'market_basis' | 'url'> & { red_flags?: string[] | null };
+type Row = Pick<ExternalOffer, 'title' | 'company' | 'description' | 'location' | 'salary' | 'role' | 'score' | 'spain' | 'verified_result' | 'market' | 'market_basis' | 'url'> & { red_flags?: string[] | null; posted_at?: string | null };
+
+// La fila se renueva cada vez que una fuente la vuelve a ver (`expires_at` = visto + 10 días): sin esta comprobación un anuncio viejo que
+// una fuente repite a diario se aprobaba y gastaba el tope. Sin fecha (o ilegible) no se supone vieja: no se inventa la antigüedad.
+const isStale = (postedAt: string | null | undefined, now = Date.now()) => {
+  const t = postedAt ? Date.parse(postedAt) : NaN;
+  return Number.isFinite(t) && now - t >= FRESH_DAYS * 86_400_000;
+};
 
 // Páginas de resultados de un portal, no anuncios: «Ofertas de trabajo de Closer de ventas» con 737
 // resultados, sin empresa y con la URL del listado. Aprobarlas mandaría a la alumna a un buscador, y
@@ -66,6 +75,7 @@ export function judgeOffer(row: Row): RuleVerdict {
   const verdict = (decision: RuleVerdict['decision'], why: string, flags?: string[]): RuleVerdict => ({ decision, why, market, basis, ...(flags?.length ? { flags } : {}) });
   const retire = withdrawalReason(row);
   if (retire) return verdict('withdraw', retire);
+  if (isStale(row.posted_at)) return verdict('withdraw', 'caducada');
   // Lo que la máquina no puede arreglar NO se manda a una persona (decisión del propietario,
   // 2026-11-18): sin perfil, sin mercado o sin idioma reconocible se retira con su motivo. La cola
   // humana queda para el riesgo real (banderas rojas, oferta peligrosa) y la duda de mercado.
@@ -139,7 +149,7 @@ export async function runAutoReview(deps: AutoDeps = {}): Promise<AutoSummary> {
   const now = new Date().toISOString();
   // Solo borradores vivos, por puntuación: si hay más que tope, entran las mejores y el resto espera a mañana.
   const limit = Math.min(remaining + 20, 120);
-  const base = `external_offers?org_id=eq.${ORG}&editorial_status=eq.draft&expires_at=gt.${encodeURIComponent(now)}&select=id,title,company,description,location,salary,role,score,spain,verified_result,market,market_basis,red_flags,url`;
+  const base = `external_offers?org_id=eq.${ORG}&editorial_status=eq.draft&expires_at=gt.${encodeURIComponent(now)}&select=id,title,company,description,location,salary,role,score,spain,verified_result,market,market_basis,red_flags,url,posted_at`;
   const [response, oldestResponse] = await Promise.all([
     serviceRest(`${base}&order=score.desc&limit=${limit}`),
     serviceRest(`${base}&order=first_seen_at.asc&limit=${Math.ceil(limit * OLDEST_SHARE)}`).catch(() => null),
