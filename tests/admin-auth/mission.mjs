@@ -1,0 +1,95 @@
+// Métricas de la misión (panel de administración): válidas, coste, CPOV, duplicados, por fuente y término, anomalías y ajustes.
+// Uso: node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/mission.mjs
+import assert from 'node:assert/strict';
+import { computeMission, validity, isRemoteText } from '../../apps/web/lib/missionMetrics.ts';
+
+const results = [];
+const step = (name, fn) => { try { fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, e.message.split('\n')[0]]); } };
+const now = new Date('2026-11-29T12:00:00Z');
+const ago = d => new Date(now.getTime() - d * 86_400_000).toISOString();
+const ES = 'Buscamos closer para el equipo de ventas de la empresa. Trabajo 100% remoto con comisiones y formación para la persona.';
+const offer = (o = {}) => ({ source: 'google-jobs', role: 'closer', editorial_status: 'approved', first_seen_at: ago(0.2), posted_at: ago(2), title: 'Closer de ventas remoto', location: 'Remoto', description: ES, ...o });
+
+step('una oferta que cumple los 5 criterios es válida', () => { assert.deepEqual(validity(offer(), now), { valid: true, fails: [] }); });
+step('cada criterio que falla se nombra: no remota, en inglés, de 12 días, sin fecha, sin aprobar, otro rol', () => {
+  assert.deepEqual(validity(offer({ title: 'Closer', location: 'Madrid', description: ES.replace(/100% remoto/, 'en oficina') }), now).fails, ['remoto']);
+  assert.deepEqual(validity(offer({ description: 'We are hiring a remote closer for our sales team in Miami. Great pay.', title: 'Remote Closer' }), now).fails, ['espanol']);
+  assert.deepEqual(validity(offer({ posted_at: ago(12) }), now).fails, ['fecha']);
+  assert.deepEqual(validity(offer({ posted_at: null }), now).fails, ['sin_fecha'], 'sin fecha NO se da por fresca');
+  assert.deepEqual(validity(offer({ editorial_status: 'draft' }), now).fails, ['estado']);
+  assert.deepEqual(validity(offer({ role: 'setter' }), now).fails, ['rol']);
+});
+step('remoto se reconoce con y sin acentos y online/teletrabajo; «remotely» no cuenta como oficina', () => {
+  assert.ok(isRemoteText({ title: 'Cerrador online', location: null, description: null }));
+  assert.ok(isRemoteText({ title: 'Closer', location: 'Teletrabajo', description: null }));
+  assert.ok(!isRemoteText({ title: 'Closer', location: 'Madrid', description: 'Puesto presencial' }));
+});
+
+const base = () => ({ now, offers: [], news: [], runs: [], actors: [{ id: 'a1', source: 'apify-linkedin' }, { id: 'a2', source: 'apify-indeed' }], ingests: [] });
+step('KPIs: válidas de hoy, coste, coste por oferta válida (CPOV) y % de duplicados estimado', () => {
+  const input = base();
+  input.offers = [offer({ first_seen_at: ago(0.1) }), offer({ first_seen_at: ago(0.2), source: 'apify-linkedin' }), offer({ first_seen_at: ago(0.3), role: 'account_executive' })];
+  input.news = [...input.offers.map(o => ({ source: o.source, first_seen_at: o.first_seen_at })), { source: 'apify-indeed', first_seen_at: ago(0.1) }]; // 4 nuevas
+  input.runs = [{ actor_id: 'a1', cost_usd: 0.3, started_at: ago(0.1), status: 'SUCCEEDED' }];
+  input.ingests = [{ source: 'apify-linkedin', received: 16, created_at: ago(0.1), note: null }];
+  const m = computeMission(input);
+  assert.equal(m.today.valid, 3); assert.equal(m.series.closer.at(-1), 2); assert.equal(m.series.comercial.at(-1), 1);
+  assert.equal(m.today.cost, 0.3); assert.equal(m.today.cpov, 0.1);
+  assert.equal(m.today.dupPct, 75, '1 − 4 nuevas / 16 recibidas');
+});
+step('un hueco no es un cero: sin lectura de ejecuciones el coste y el CPOV son null con su causa', () => {
+  const input = base(); input.runs = null; input.offers = [offer()];
+  const m = computeMission(input);
+  assert.equal(m.today.cost, null); assert.equal(m.today.cpov, null); assert.ok(m.gaps.some(g => /ejecuciones/.test(g)));
+  const none = computeMission({ ...base(), offers: null }); assert.equal(none.today.valid, null); assert.equal(none.funnel7, null);
+});
+step('una ejecución sin importe (no en curso) deja el coste de su día y fuente como null, no 0', () => {
+  const input = base(); input.offers = [offer()];
+  input.runs = [{ actor_id: 'a1', cost_usd: null, started_at: ago(0.1), status: 'SUCCEEDED' }];
+  const m = computeMission(input);
+  assert.equal(m.today.cost, null); const s = m.sources.find(x => x.source === 'apify-linkedin'); assert.equal(s.cost7, null); assert.equal(s.costPartial, true);
+});
+step('embudo de 7 días: por qué las aprobadas no son válidas', () => {
+  const input = base(); input.offers = [offer(), offer({ posted_at: null }), offer({ posted_at: ago(15) }), offer({ title: 'Closer', location: 'Madrid', description: ES.replace(/100% remoto/, 'presencial') })];
+  const f = computeMission(input).funnel7;
+  assert.equal(f.approved, 4); assert.equal(f.valid, 1); assert.equal(f.fails.sin_fecha, 1); assert.equal(f.fails.fecha, 1); assert.equal(f.fails.remoto, 1);
+});
+step('anomalía: una fuente con coste y 0 válidas dos semanas seguidas', () => {
+  const input = base(); input.runs = [{ actor_id: 'a2', cost_usd: 1.2, started_at: ago(1), status: 'SUCCEEDED' }]; input.offers = [offer()];
+  const m = computeMission(input);
+  assert.ok(m.anomalies.some(a => a.id === 'gasta_apify-indeed' && a.severity === 'alta' && /1.2 USD/.test(a.evidence)));
+  assert.ok(m.adjustments.some(a => a.id === 'pausar_apify-indeed'));
+});
+step('anomalía: hoy muy por debajo de la media de 7 días; y no salta si la media es pequeña', () => {
+  const big = base(); big.offers = Array.from({ length: 14 }, (_, i) => offer({ first_seen_at: ago(1 + (i % 6)) }));
+  assert.ok(computeMission(big).anomalies.some(a => a.id === 'valid_caen'));
+  const small = base(); small.offers = [offer({ first_seen_at: ago(3) })];
+  assert.ok(!computeMission(small).anomalies.some(a => a.id === 'valid_caen'), 'media < 2: no es una anomalía');
+});
+step('anomalía y ajuste: el coste por válida se duplica y se propone mover el gasto a la fuente más barata', () => {
+  const input = base();
+  input.offers = [...Array.from({ length: 4 }, () => offer({ source: 'apify-linkedin', first_seen_at: ago(2) })), ...Array.from({ length: 4 }, () => offer({ source: 'apify-indeed', first_seen_at: ago(2) }))];
+  input.runs = [{ actor_id: 'a1', cost_usd: 0.4, started_at: ago(2), status: 'SUCCEEDED' }, { actor_id: 'a2', cost_usd: 2, started_at: ago(2), status: 'SUCCEEDED' }];
+  const m = computeMission(input);
+  assert.ok(m.adjustments.some(a => a.id === 'reasignar' && /apify-indeed a apify-linkedin/.test(a.action)), JSON.stringify(m.adjustments));
+});
+step('términos: ejecuciones con query, ofertas nuevas desconocidas no se cuentan como 0 y el término agotado se marca', () => {
+  const input = base();
+  input.runs = [
+    ...[1, 2, 3].map(d => ({ actor_id: 'a1', cost_usd: 0.1, started_at: ago(d), status: 'SUCCEEDED', query: 'closer online', window_hours: 168, items_new: 0 })),
+    { actor_id: 'a1', cost_usd: 0.1, started_at: ago(1), status: 'SUCCEEDED', query: 'cerrador remoto', window_hours: 24, items_new: null },
+  ];
+  const m = computeMission(input);
+  const stale = m.terms.find(t => t.query === 'closer online'); assert.equal(stale.stale, true); assert.equal(stale.items_new, 0);
+  const unknown = m.terms.find(t => t.query === 'cerrador remoto'); assert.equal(unknown.items_new, null); assert.equal(unknown.stale, false);
+  assert.ok(m.anomalies.some(a => a.id === 'termino_closer online'));
+});
+step('sin ofertas ni datos: todo es 0 o null coherente y sin anomalías inventadas', () => {
+  const m = computeMission({ now, offers: [], news: [], runs: [], actors: [], ingests: [] });
+  assert.equal(m.today.valid, 0); assert.equal(m.today.cpov, null); assert.deepEqual(m.anomalies, []);
+});
+
+for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);
+const failed = results.filter(r => r[0] === 'FAIL').length;
+console.log(`\n${results.length - failed}/${results.length} pasos OK`);
+process.exit(failed ? 1 : 0);
