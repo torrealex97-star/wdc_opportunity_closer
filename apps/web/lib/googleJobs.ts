@@ -68,6 +68,9 @@ export const maxDorks = (env: NodeJS.ProcessEnv = process.env) => {
 // Se rota la ventana por día, sin gastar una búsqueda más, para que todo el vocabulario se ejecute en unos
 // días. El reparto entre España y el resto es proporcional al tamaño de cada lista: lo que rota es el término, no la cobertura.
 export const DAY_MS = 86_400_000;
+/** Franja de rotación (2026-11-30): con varias pasadas al día, cada franja de 6 h busca dorks DISTINTOS de la anterior (antes rotaba por día y
+ *  una segunda pasada repetía exactamente la misma búsqueda). Un reintento dentro de la misma franja repite la ventana a propósito. */
+export const SLOT_MS = 6 * 3_600_000;
 export function dorkWindow(now = Date.now(), limit = maxDorks()): Dork[] {
   const total = GOOGLE_JOBS_DORKS.length;
   const size = Math.min(Math.max(Math.floor(limit), 0), total);
@@ -76,9 +79,10 @@ export function dorkWindow(now = Date.now(), limit = maxDorks()): Dork[] {
   const spain = GOOGLE_JOBS_DORKS.filter(d => d.gl === 'es');
   const latam = GOOGLE_JOBS_DORKS.filter(d => d.gl !== 'es');
   const esCount = Math.min(spain.length, Math.max(1, Math.round((size * spain.length) / total)));
-  const day = Math.floor(now / DAY_MS);
+  const slot = Math.floor(now / SLOT_MS);
+  // Cada franja avanza la ventana entera (`slot * count`): franjas seguidas no se solapan mientras la lista lo permita.
   const pick = (list: readonly Dork[], count: number) =>
-    Array.from({ length: Math.min(count, list.length) }, (_, i) => list[(day + i) % list.length]);
+    Array.from({ length: Math.min(count, list.length) }, (_, i) => list[(slot * count + i) % list.length]);
   return [...pick(spain, esCount), ...pick(latam, size - esCount)];
 }
 

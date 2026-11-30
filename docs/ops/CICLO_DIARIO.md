@@ -2,6 +2,25 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-11-30 · ciclo 2 (3.ª parte): escalar lo barato — más pasadas, rotación por franja, JSearch en LatAm y Milanuncios a diario
+
+**Diagnóstico (*verified*):** el objetivo diario es 150 cualificadas (`waterfall_settings`) y se consiguen ~30, así que las rutas de pago baratas
+siempre tienen permiso para gastar. Lo que las frena es el **reloj**: una sola pasada de recogida al día (06:00 UTC, 40 s); JSearch hacía 1 de 3
+búsquedas y se cortó por timeout en 3 de las últimas 6 pasadas; Google Jobs pasaba la mayoría de búsquedas a respaldo. Google Jobs y JSearch dan
+~0,003 y ~0,001 USD por válida (las más baratas del sistema).
+
+**Cambios (*tested*, rojo → verde):**
+1. `.github/workflows/web-collect.yml`: tres pasadas extra (00:37, 12:37, 18:37 UTC) de la misma ruta del cron. No sube topes: cada proveedor
+   respeta su presupuesto mensual, Apify no relanza un portal en 20 h y la revisión automática corre en cada pasada (menos borradores esperando).
+   **Necesita los secretos `WEB_URL` y `CRON_SECRET` en GitHub** (sin ellos se salta y avisa).
+2. Google Jobs (`dorkWindow`) y JSearch rotan por **franja de 6 h** (antes por día): pasadas seguidas piden búsquedas distintas.
+   `googlejobs.mjs` 41/41 (paso nuevo; la «vuelta completa» se mide ahora por franjas), `rapidapi.mjs` 10/10 (paso nuevo).
+3. JSearch busca también en México, Colombia y Argentina (6 búsquedas en rotación, antes 3 de España).
+4. Milanuncios (Apify) pasa a programa diario (`schedule_daily=true`): 4 válidas de 10 (40 %, la mejor tasa de Apify) por 0,08 USD.
+
+**Experimento:** hipótesis — con 4 pasadas al día y rotación por franja, Google Jobs + JSearch pasan de ~16/día a ≥ 30 válidas/día sin subir el
+coste por válida por encima de 0,01 USD. Medición: válidas por fuente y `coste_usd` del 02-dic frente al 30-nov. Decisión: SCALE / KEEP / REVERT.
+
 ## 2026-11-30 · ciclo 2 (2.ª parte): SOFIA v3, auditoría del mes y tres ajustes de rendimiento
 
 Formato §19 del prompt maestro SOFIA (v3). Real = *verified* en la base; hipótesis marcadas.

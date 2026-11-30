@@ -109,6 +109,16 @@ await step('recogida: varias APIs, cada una con su fuente; una sin suscripción 
   assert.ok(spend.length >= 1 && spend.every(r => /^rapidapi-(jobsapi-linkedin|jobsapi-indeed)$/.test(r.source)), 'el gasto se anota por API con su fuente (y no para la API sin suscripción)');
 });
 
+await step('JSearch rota sus búsquedas por franja de 6 h y cubre LatAm (2026-11-30)', async () => {
+  const { rapidApiQuery, RAPIDAPI_QUERIES } = await import('../../apps/web/lib/rapidapiCollect.ts');
+  assert.ok(RAPIDAPI_QUERIES.some(q => q.gl !== 'es'), 'hay búsquedas fuera de España');
+  const SLOT = 6 * 3600 * 1000;
+  assert.notDeepEqual(rapidApiQuery(0, 0), rapidApiQuery(SLOT, 0), 'la pasada de 6 h después pide otra búsqueda');
+  assert.deepEqual(rapidApiQuery(SLOT - 1, 0), rapidApiQuery(0, 0), 'dentro de la franja, la misma (un reintento no cambia la búsqueda)');
+  const seen = new Set(Array.from({ length: RAPIDAPI_QUERIES.length }, (_, k) => JSON.stringify(rapidApiQuery(k * SLOT, 0))));
+  assert.equal(seen.size, RAPIDAPI_QUERIES.length, 'en una vuelta de franjas se pide cada búsqueda');
+});
+
 await step('recogida: no pasa del máximo por pasada ni del tope mensual', async () => {
   process.env.RAPIDAPI_MAX_REQUESTS = '2';
   let out = await collectRapidApi('test', undefined, meter());

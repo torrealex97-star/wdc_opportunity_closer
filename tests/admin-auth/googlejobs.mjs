@@ -151,7 +151,7 @@ const { encryptSecret } = await import('../../apps/web/lib/secrets.ts');
 process.env.TEST_SECRET = encryptSecret('serpapi-key-1234');
 process.env.TEST_BD_SECRET = encryptSecret('bdkey-12345678:serp_zone');
 process.env.TEST_JS_SECRET = encryptSecret('jsearch-key-1234');
-const { collectGoogleJobs, postedAt, toCandidate, dorkWindow, DAY_MS, GOOGLE_JOBS_DORKS, DEFAULT_MAX_DORKS, SEARCH_USD } = await import('../../apps/web/lib/googleJobs.ts');
+const { collectGoogleJobs, postedAt, toCandidate, dorkWindow, DAY_MS, SLOT_MS, GOOGLE_JOBS_DORKS, DEFAULT_MAX_DORKS, SEARCH_USD } = await import('../../apps/web/lib/googleJobs.ts');
 const { JSEARCH_USD_PER_REQUEST } = await import('../../apps/web/lib/providers/jsearch.ts');
 
 const results = [];
@@ -218,21 +218,28 @@ await step('pide cada dork a Google Jobs en su país, en español y sin paginar'
   for (const search of searches) assert.ok(GOOGLE_JOBS_DORKS.some(d => d.q === search.q && d.gl === search.gl));
 });
 
-await step('rota la ventana de dorks por día: mismo coste y todo el vocabulario se ejecuta', async () => {
+await step('rota la ventana de dorks por franja de 6 h (antes por día): mismo coste por pasada y todo el vocabulario se ejecuta', async () => {
   const seen = new Set();
   for (let day = 0; day < GOOGLE_JOBS_DORKS.length; day += 1) {
-    const window = dorkWindow(day * DAY_MS);
+    const window = dorkWindow(day * SLOT_MS); // `day` = número de franja
     assert.equal(window.length, DEFAULT_MAX_DORKS, `ventana de ${window.length} dorks el día ${day}`);
     assert.equal(new Set(window.map(d => `${d.q}|${d.gl}`)).size, window.length, 'un dork (término + país) no se repite en la misma pasada');
     const esTotal = GOOGLE_JOBS_DORKS.filter(d => d.gl === 'es').length;
     const esExpected = Math.min(esTotal, Math.max(1, Math.round((DEFAULT_MAX_DORKS * esTotal) / GOOGLE_JOBS_DORKS.length)));
-    assert.equal(window.filter(d => d.gl === 'es').length, esExpected, 'el reparto de España es proporcional a su lista y no cambia de un día a otro');
+    assert.equal(window.filter(d => d.gl === 'es').length, esExpected, 'el reparto de España es proporcional a su lista y no cambia de una franja a otra');
     assert.equal(window.filter(d => d.gl !== 'es').length, DEFAULT_MAX_DORKS - esExpected, 'el resto va a LatAm y EE. UU.');
     window.forEach(d => seen.add(`${d.q}|${d.gl}`));
   }
   assert.equal(seen.size, GOOGLE_JOBS_DORKS.length, 'en una vuelta completa se ejecutan todos los dorks');
-  assert.notDeepEqual(dorkWindow(0).map(d => `${d.q}|${d.gl}`), dorkWindow(DAY_MS).map(d => `${d.q}|${d.gl}`), 'cada día cambia la ventana');
+  assert.notDeepEqual(dorkWindow(0).map(d => `${d.q}|${d.gl}`), dorkWindow(SLOT_MS).map(d => `${d.q}|${d.gl}`), 'cada franja cambia la ventana');
   assert.deepEqual(dorkWindow(0, GOOGLE_JOBS_DORKS.length).map(d => d.q), GOOGLE_JOBS_DORKS.map(d => d.q), 'con presupuesto para todos, el vocabulario completo');
+});
+
+await step('rotación por franja de 6 h (2026-11-30): dos pasadas seguidas del mismo día no repiten dorks', async () => {
+  assert.equal(SLOT_MS, 6 * 3600 * 1000);
+  const a = dorkWindow(0).map(d => `${d.q}|${d.gl}`), b = dorkWindow(SLOT_MS).map(d => `${d.q}|${d.gl}`);
+  assert.equal(a.filter(k => b.includes(k)).length, 0, `la pasada de 6 h después busca otros dorks (repetidos: ${a.filter(k => b.includes(k)).join(', ')})`);
+  assert.deepEqual(dorkWindow(SLOT_MS - 1), dorkWindow(0), 'dentro de la misma franja, la misma ventana (un reintento no cambia la búsqueda)');
 });
 
 await step('cobertura por país: Chile, Perú y EE. UU. en español, sin dorks repetidos, y una vuelta completa pasa por todos los países', async () => {
