@@ -13,13 +13,15 @@
 import { languageOf, remoteOf } from './derivedFields';
 import { asksForSpanish, marketFor } from './market';
 import { parseSerpapiCost } from './sourceCost';
+import { summarizeIncidents, type Incident, type IncidentSummary } from './sourceIncidents';
 
 export const FRESH_DAYS = 10;
 export const MISSION_ROLES = ['closer', 'account_executive'] as const;
 const DAY = 86_400_000;
 
 export type MOffer = { source: string; role: string | null; editorial_status: string; first_seen_at: string; posted_at: string | null; title: string | null; location: string | null; description: string | null;
-  /** Columnas guardadas al entrar (derivedFields); null/ausente = se deduce del texto, que sigue siendo el respaldo. */ remote?: boolean | null; language?: string | null };
+  /** Columnas guardadas al entrar (derivedFields); null/ausente = se deduce del texto, que sigue siendo el respaldo. */ remote?: boolean | null; language?: string | null;
+  /** Remuneración publicada (texto literal); vacío o ausente = no publicada. */ salary?: string | null };
 export type MNew = { source: string; first_seen_at: string };
 export type MRun = { actor_id: string; cost_usd: number | string | null; started_at: string; status?: string | null; query?: string | null; window_hours?: number | null; items_new?: number | null; harvested?: number | null };
 export type MActor = { id: string; source: string };
@@ -31,6 +33,8 @@ export type MissionInput = {
   /** TODAS las ofertas nuevas (cualquier rol/estado) de los últimos 14 días, solo fuente y fecha; null = no se pudo leer. */
   news: MNew[] | null;
   runs: MRun[] | null; actors: MActor[] | null; ingests: MIngest[] | null;
+  /** Registro de incidencias (`source_incidents`); null = no se pudo leer o la tabla aún no existe. */
+  incidents?: Incident[] | null;
 };
 
 // El campo guardado manda; si no está (filas anteriores a 2026-11-29), se deduce del texto con la MISMA función que lo guarda.
@@ -46,6 +50,16 @@ export const englishAllowed = (o: Pick<MOffer, 'title' | 'location' | 'descripti
   const basis = marketFor({ title: o.title, location: o.location }).basis;
   return basis === 'ubicacion_espana' || basis === 'ubicacion_latam';
 };
+
+// Clasificación A/B/C de SOFIA (§13), sobre la MISMA definición de válida (`validity`): A = válida con remuneración publicada;
+// B = válida sin remuneración publicada (condiciones menos claras); C = cumple todo salvo la fecha, que no se puede verificar (pendiente;
+// no entra en el listado verificado). Cualquier otro fallo = sin nota (no es una oferta válida ni pendiente).
+export type Grade = 'A' | 'B' | 'C';
+export function gradeOffer(o: MOffer, now: Date): Grade | null {
+  const v = validity(o, now);
+  if (v.valid) return (o.salary ?? '').trim() ? 'A' : 'B';
+  return v.fails.length === 1 && v.fails[0] === 'sin_fecha' ? 'C' : null;
+}
 
 export type Verdict = { valid: boolean; fails: Array<'rol' | 'remoto' | 'espanol' | 'fecha' | 'sin_fecha' | 'estado'> };
 export function validity(o: MOffer, now: Date): Verdict {
@@ -85,16 +99,22 @@ export type Mission = {
   terms: TermRow[];
   anomalies: Anomaly[];
   adjustments: Adjustment[];
+  /** Ofertas A/B/C (SOFIA §13) vistas en los últimos 7 días; null = no se pudieron leer. */
+  grades7: Record<Grade, number> | null;
+  /** Incidencias de fuentes ordenadas por urgencia; null = no se pudo leer el registro. */
+  incidents: IncidentSummary | null;
   /** Lecturas que fallaron o datos que faltan: cada cifra «—» apunta aquí. */
   gaps: string[];
 };
 
 export function computeMission(input: MissionInput): Mission {
   const { now, offers, news, runs, actors, ingests } = input;
+  const incidentRows = input.incidents === undefined ? null : input.incidents;
   const gaps: string[] = [];
   if (offers === null) gaps.push('No se pudieron leer las ofertas aprobadas: no se cuentan válidas.');
   if (news === null) gaps.push('No se pudieron leer las ofertas nuevas: no se calcula el % de duplicados.');
   if (runs === null || actors === null) gaps.push('No se pudo leer el historial de ejecuciones de Apify: el coste sale «—».');
+  if (incidentRows === null) gaps.push('No se pudo leer el registro de incidencias de fuentes (o aún no existe la tabla): la sección sale vacía con su causa.');
   if (ingests === null) gaps.push('No se pudo leer el historial de ingestas: no se calcula el % de duplicados ni el coste de SerpApi.');
 
   const days = Array.from({ length: 14 }, (_, i) => dayKey(new Date(now.getTime() - (13 - i) * DAY).toISOString()));
@@ -202,6 +222,13 @@ export function computeMission(input: MissionInput): Mission {
   if (approvedAll >= 20 && noDate / approvedAll > 0.25)
     anomalies.push({ id: 'sin_fecha', severity: 'media', title: 'La frescura no se puede verificar en muchas ofertas', evidence: `${noDate} de ${approvedAll} aprobadas (${Math.round(noDate / approvedAll * 100)} %) no traen fecha de publicación: no cuentan como válidas.`, fix: 'Priorizar fuentes que publican la fecha o leer la ficha de detalle de cada oferta.', tab: 'sources' });
 
+  const incidents = incidentRows === null ? null : summarizeIncidents(incidentRows, now);
+  if (incidents && incidents.overdue.length)
+    anomalies.push({ id: 'incidencias_vencidas', severity: 'media', title: `${incidents.overdue.length} incidencia${incidents.overdue.length === 1 ? '' : 's'} de fuentes con la revisión vencida`, evidence: incidents.overdue.map(i => `${i.source} (revisión ${i.review_on})`).join(', ') + '.', fix: 'Hacer el siguiente paso anotado en cada incidencia y actualizar su estado (tabla «Incidencias de fuentes»).', tab: 'sources' });
+  const since7g = now.getTime() - 7 * DAY;
+  const grades7: Record<Grade, number> | null = offers === null ? null : { A: 0, B: 0, C: 0 };
+  if (grades7) for (const o of offers ?? []) { if (Date.parse(o.first_seen_at) < since7g) continue; const g = gradeOffer(o, now); if (g) grades7[g]++; }
+
   // ── próximos ajustes (derivados, no inventados)
   const adjustments: Adjustment[] = [];
   const withCpov = sources.filter(s => s.cpov7 !== null && (s.valid7 ?? 0) >= 3).sort((a, b) => (a.cpov7 as number) - (b.cpov7 as number));
@@ -228,7 +255,7 @@ export function computeMission(input: MissionInput): Mission {
     generated_at: now.toISOString(), status, headline, today, yesterday, last7, prev7,
     series: { days, valid, closer, comercial, cost, dupPct },
     funnel7: offers === null ? null : { approved: approved7, valid: valid7, fails: fails7, closer: closer7, comercial: comercial7 },
-    sources, terms, anomalies, adjustments, gaps,
+    sources, terms, anomalies, adjustments, grades7, incidents, gaps,
   };
 }
 

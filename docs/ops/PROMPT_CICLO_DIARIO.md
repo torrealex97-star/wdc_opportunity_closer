@@ -217,8 +217,7 @@ suele estar bloqueado por el proxy: «no medido», y la copia de Tavily puede es
 **Definiciones canónicas en código (no se redefinen en el informe):** oferta válida = `validity()` de `lib/missionMetrics.ts`; puertas de
 aprobación = `judgeOffer()` de `lib/autoReview.ts` (`caducada`, `ingles_sin_espanol`, `comercial_sin_claridad`…); inglés que vale =
 `asksForSpanish` + ubicación España/LatAm. Válidas del día = aprobadas **y, aparte, borradores de perfil pendientes** de la pasada del cron
-(si no, un retraso parece una caída). La clasificación A/B/C de la ficha (§13) aún **no existe en la base**: hasta que exista, se informa
-«A/B/C: no implementado» y se usa aprobada/válida/pendiente.
+(si no, un retraso parece una caída). La clasificación A/B/C (§13) se calcula con `gradeOffer()` (ver «Memoria persistente»).
 
 **Lo que SOFIA puede hacer sola en este repo:** consultas de solo lectura; cambios de código acotados con test rojo → verde, typecheck y
 tests afectados, en la rama de la sesión y con PR (fusión solo con `verify` y `web-admin` en verde, merge commit); cambios de
@@ -228,8 +227,12 @@ anotando antes/después en `REGISTRO_FUENTES.md`.
 `AI_REVIEW_MODE=live`, retirar ofertas ya aprobadas en bloque, contactar empresas o personas, bajar `MIN_SCORE` (55) o `DAILY_CAP` (100).
 Gasto de pago: estima antes (precio × resultados); > 5 USD avisa; > 20 USD solo con orden.
 
-**Memoria persistente:** `docs/ops/REGISTRO_FUENTES.md` (una fila por fuente: estado §8.5, causa §8.3, evidencia, siguiente paso y fecha
-de revisión) y `docs/ops/CICLO_DIARIO.md` (informe §19, el más reciente arriba). `docs/STATUS.md` no se toca desde la nube (pasa de 1 MB).
+**Memoria persistente:** tabla `source_incidents` (migración 20261130: una incidencia ABIERTA por fuente con estado §8.5, causa §8.3,
+evidencia, siguiente paso y fecha de revisión; al resolverla se rellena `closed_at`, nunca se borra; SOFIA la escribe con SQL de servicio
+y el panel «Misión» la muestra con las vencidas primero) · `docs/ops/REGISTRO_FUENTES.md` (ranking y lectura del mes) ·
+`docs/ops/CICLO_DIARIO.md` (informe §19, el más reciente arriba). `docs/STATUS.md` no se toca desde la nube (pasa de 1 MB).
+**A/B/C (§13):** `gradeOffer()` en `lib/missionMetrics.ts` — A válida con remuneración publicada, B válida sin ella, C solo le falta la
+fecha (pendiente). El panel muestra A · B · C de 7 días.
 
 **Lo que nunca se hace:** inventar ofertas, cifras, fechas, contratos de API o salarios · mostrar un hueco como 0 · bajar la calidad para
 subir números · eludir CAPTCHAs, autenticaciones o condiciones de uso · usar las skills o el MCP de Scalix · dar algo por hecho sin la

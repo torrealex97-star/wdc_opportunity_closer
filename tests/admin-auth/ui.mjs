@@ -496,6 +496,9 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
     status: 'atencion', headline: '1 cosa urgente que atender.',
     anomalies: [{ id: 'gasta_apify-indeed', severity: 'alta', title: 'apify-indeed gasta sin dar ofertas válidas', evidence: '1.2 USD en 7 días y 0 válidas.', fix: 'Pausar o cambiar los términos de apify-indeed.', tab: 'apify' }],
     adjustments: [{ id: 'pausar_apify-indeed', action: 'Pausar o revisar los términos de apify-indeed', why: '1.2 USD en 7 días sin ninguna válida.' }],
+    grades7: { A: 3, B: 20, C: 4 },
+    incidents: { open: [{ id: 'i1', source: 'apify-linkedin', state: 'INVESTIGATING', cause: 'SEARCH_SCOPE_FAILURE', evidence: '0 de 241 válidas', next_step: 'Leer la salida del actor', review_on: '2026-11-27', opened_at: '2026-11-26T00:00:00Z', closed_at: null }],
+      overdue: [{ id: 'i1', source: 'apify-linkedin', state: 'INVESTIGATING', cause: 'SEARCH_SCOPE_FAILURE', evidence: '0 de 241 válidas', next_step: 'Leer la salida del actor', review_on: '2026-11-27', opened_at: '2026-11-26T00:00:00Z', closed_at: null }], closed: [], byState: { INVESTIGATING: 1 } },
     gaps: ['No se pudo leer el historial de ingestas: no se calcula el % de duplicados ni el coste de SerpApi.'],
   };
   await page.route('**/api/admin/mission', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mission) }));
@@ -504,6 +507,8 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
   const kpis = await page.getByTestId('mission-kpis').innerText();
   assert.match(kpis, /4\s*válidas nuevas hoy \(6 ayer\)/); assert.match(kpis, /30\s*válidas en 7 días \(20 los 7 anteriores: \+10\)/);
   assert.match(kpis, /duplicados evitados hoy \(estimado\)/);
+  assert.match(await page.getByTestId('mission-grades').innerText(), /3 · 20 · 4\s*A · B · C en 7 días/);
+  assert.match(await page.getByTestId('mission-incidents').innerText(), /apify-linkedin\s+Investigando\s+alcance de la búsqueda.*Leer la salida del actor.*Vencida/s, 'incidencia con estado, causa, siguiente paso y vencida escrita');
   assert.match(await page.getByTestId('mission-gaps').innerText(), /Datos incompletos/);
   // Gráfico con alternativa textual y tabla de 14 días; un día sin importe sale «—», no 0.
   assert.match(await panel.getByRole('img').getAttribute('aria-label'), /Ofertas válidas nuevas por día del .* al .*: \d+ en total/);
