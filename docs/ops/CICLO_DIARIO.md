@@ -37,8 +37,10 @@ inglés y 8 cumplen la regla de idioma. `mission.mjs` 15/15 (paso nuevo), `autor
    aprobadas/7 días el 29-nov) y las ≈ 63 de perfil pendientes deberían aprobarse en la pasada de las 06:00 → válidas del 1-dic ≥ 30.
    Segundo día de datos por término de Jooble: si «closer remoto» sigue en 0, se marca para sustituir al tercer día.
 
-**Te toca a ti:** (a) el tope de pago es **10 USD/mes** y se agotó el 30-nov con un CPOV de ~0,01-0,03 USD: subirlo (p. ej. a 20 USD)
-duplicaría el margen de las fuentes que mejor rinden; decisión tuya. (b) Nada más bloqueante.
+**Tope de pago (*verified*):** por orden del propietario (30-nov) `paid_budget.monthly_usd` pasa de **10 a 15 USD/mes** (UPDATE sobre
+la fila de `cloud-wdc`, `updated_by` lo registra). Es el límite que usa Apify (`lib/apify.ts`). Los topes por proveedor no cambian.
+
+**Te toca a ti:** nada bloqueante.
 
 **No medido:** motor gratuito (`/api/funnel`, el proxy lo bloquea); «evitadas en origen».
 
