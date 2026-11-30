@@ -2,6 +2,46 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-11-30 · ciclo 2: la tarea programada no pudo medir; ciclo hecho a mano y panel «Misión» alineado con el inglés
+
+**Fase 0 (*verified*):** la tarea programada de las 08:23 arrancó y terminó en 1,5 min **sin medir ni abrir PR**: su sesión tenía
+Supabase y Tavily conectados en la cuenta pero no cargados (`enabledInChat: false`) y el repositorio no estaba entre sus fuentes con push.
+Su informe salió con «—» (bien: no inventó). **Arreglo:** la tarea pasa a dispararse dentro de la sesión que ya tiene repo, push y
+conectores (`WDC · ciclo diario (en esta sesión)`, 08:23 Madrid); la anterior queda desactivada. Este ciclo se hizo a las 21:40 UTC.
+
+**Fase 1 — Auditoría 24 h (*verified*, base real, lectura):**
+- **Válidas nuevas (aprobadas, closer/setter/cold caller): 12** (todas closer) + **63 borradores de esos perfiles esperando la pasada
+  del cron** (53 de `apify-linkedin`). Media de los 6 días anteriores ≈ 30/día: hoy no es una caída sino retraso de revisión.
+- **Coste ≈ 0,35 USD** (Apify 0,183 · SerpApi/Bright Data/RapidAPI anotado 0,171) → **CPOV ≈ 0,03 USD** (12 válidas).
+- **Repetición:** 595 recibidas → 242 nuevas (**59 % repetidas**; ayer 86 %). Jooble 309 → 28 nuevas (91 %); el dedupe dentro de la
+  pasada ya envía cada oferta una vez.
+- **Hipótesis de ayer:** (1) `caducada` > 0 → **sí, 11** retiradas hoy por más de 10 días. (2) `ingles_sin_espanol` → 0 (preventiva,
+  como se midió). (3) Término por oferta: **28 ofertas con `raw.query`** → ya se mide. (4) Apify > 2 de 15 → **no: 1 de 15 y 1 de 13**;
+  además Indeed se paró por **presupuesto mensual de pago agotado (9,35 de 10 USD)**.
+- **Jooble por término (1.er día, muestra pequeña):** «closer remoto» 16 → **0** de closer/setter/cold caller (abogados, seguros, viajes:
+  Jooble empareja «remoto» con cualquier remoto); «closer high ticket» 6 → 0 (seguros); «cerrador de ventas» 2 → 0; «closer de ventas»
+  3 → 1 closer. Regla del prompt: se aparca/sustituye tras 3 ciclos con la cifra; seguimiento mañana.
+- **Apify Trabajos.com:** 79 nuevas hoy y 0 de perfil (14 días: 142 → 4 de perfil, 9 aprobadas). Coste ínfimo (0,0025 USD), valor casi nulo.
+
+**Fase 2/4 — Cambio del día (*tested*, rojo → verde):** el panel «Misión» (`lib/missionMetrics.ts`) contaba como no válida cualquier
+oferta en inglés. Ahora usa la regla del propietario (`englishAllowed`: pide español / bilingüe / público hispano, o ubicación en España o
+LatAm), la misma que la puerta `ingles_sin_espanol` de `judgeOffer`. Medido: de 187 aprobadas de closer/comercial en 7 días, 10 en
+inglés y 8 cumplen la regla de idioma. `mission.mjs` 15/15 (paso nuevo), `autoreview`, `market`, `sourcecontrol`, `score` `exit=0`; `tsc`.
+
+**Informe ejecutivo**
+1. **KPIs:** 12 válidas nuevas (+63 de perfil pendientes de revisión) | ≈ 0,35 USD | CPOV ≈ 0,03 USD | 59 % repetidas recibidas, evitadas
+   en origen: no medible aún.
+2. **Decisiones:** nada pausado ni escalado (muestra de 1 día en términos); tarea programada movida a esta sesión; medida del panel
+   alineada con la regla del inglés; prompt v2.1 (Fase 0 exige herramientas cargadas, KPIs con borradores pendientes, aviso de tope mensual).
+3. **Hipótesis para mañana:** con el presupuesto mensual renovado el 1-dic, Apify debería arrancar Indeed (su mejor fuente de pago: 47
+   aprobadas/7 días el 29-nov) y las ≈ 63 de perfil pendientes deberían aprobarse en la pasada de las 06:00 → válidas del 1-dic ≥ 30.
+   Segundo día de datos por término de Jooble: si «closer remoto» sigue en 0, se marca para sustituir al tercer día.
+
+**Te toca a ti:** (a) el tope de pago es **10 USD/mes** y se agotó el 30-nov con un CPOV de ~0,01-0,03 USD: subirlo (p. ej. a 20 USD)
+duplicaría el margen de las fuentes que mejor rinden; decisión tuya. (b) Nada más bloqueante.
+
+**No medido:** motor gratuito (`/api/funnel`, el proxy lo bloquea); «evitadas en origen».
+
 ## 2026-11-29 · ciclo 1 (2.ª parte): regla del inglés y prompt v2
 
 - **Orden del propietario:** no cortar el inglés mientras la oferta sea bilingüe, pida español o sea de un país de habla hispana.

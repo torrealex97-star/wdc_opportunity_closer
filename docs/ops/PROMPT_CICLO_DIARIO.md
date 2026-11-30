@@ -1,4 +1,4 @@
-# Prompt del ciclo diario de operación y scraping (v2, 2026-11-29)
+# Prompt del ciclo diario de operación y scraping (v2.1, 2026-11-30)
 
 Fuente única del prompt que ejecuta la tarea programada cada día. Si cambias el proceso, cambia este fichero en la misma PR que el código.
 v1 = el encargo original del propietario (2026-11-29). v2 = v1 revisado tras el primer ciclo: anclado a las medidas reales de este
@@ -34,7 +34,9 @@ lo primero que se comprueba hoy).
 ## Ciclo diario (en orden; cada fase deja cifra y nivel de evidencia: *inspected* / *tested* / *verified*)
 
 ### Fase 0 — Herramientas
-Comprueba que tienes: Supabase (solo lectura, proyecto `jzchuizybyubtkownhlw`), el repositorio con push a tu rama y GitHub para la PR.
+La tarea programada se dispara dentro de la sesión que ya tiene el repositorio, push y los conectores (v2.1: una sesión nueva por día
+arrancó sin Supabase/Tavily cargados y sin push, y no midió). Comprueba que las herramientas están **cargadas en la sesión** (ToolSearch
+las devuelve), no solo conectadas en la cuenta, y que puedes hacer push. Comprueba que tienes: Supabase (solo lectura, proyecto `jzchuizybyubtkownhlw`), el repositorio con push a tu rama y GitHub para la PR.
 Si falta Supabase, **no inventes cifras**: escribe el informe con «—» y la causa, y para. El motor gratuito
 (`closer-engine…workers.dev/api/funnel`) suele estar bloqueado por el proxy de la nube; si no responde, decláralo «no medido» (la copia
 de Tavily puede estar cacheada: mira `generated_at`).
@@ -51,6 +53,9 @@ de Tavily puede estar cacheada: mira `generated_at`).
   - Por término: `apify_runs.query / window_hours / items_new` (Apify) y `external_offers.raw->>'query'` (Jooble/InfoJobs/Adzuna).
   - Cron: notas `source='cron-waterfall'` (qué etapa corrió, qué se quedó sin tiempo).
 - Comprueba la hipótesis de ayer con su cifra: ¿se cumplió?, ¿cuánto?
+- Válidas del día = aprobadas **y**, aparte, borradores de closer/setter/cold caller pendientes de la pasada del cron: sin esa cifra un
+  retraso de revisión parece una caída (v2.1: el 30-nov, 12 aprobadas y 63 pendientes).
+- Presupuesto de pago del mes (`paid_budget` frente a lo gastado): si queda < 10 % y el mes no acaba, «Te toca a ti» con la cifra.
 
 ### Fase 2 — Corregir (reglas de presupuesto)
 - **Cero duplicidad:** distingue «repetidas recibidas» (se pidieron y la base las ignoró) de «evitadas en origen» (no se pidieron).

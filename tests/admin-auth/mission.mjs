@@ -19,6 +19,13 @@ step('cada criterio que falla se nombra: no remota, en inglés, de 12 días, sin
   assert.deepEqual(validity(offer({ editorial_status: 'draft' }), now).fails, ['estado']);
   assert.deepEqual(validity(offer({ role: 'setter' }), now).fails, ['rol']);
 });
+step('inglés válido si pide español, es bilingüe o es de un país hispanohablante (regla del propietario, 2026-11-29)', () => {
+  const EN = 'We are hiring a remote closer for our sales team. You will work with clients on high ticket offers.';
+  assert.deepEqual(validity(offer({ title: 'Remote Closer', location: 'Madrid, España', description: EN }), now).fails, [], 'inglés con ubicación en España');
+  assert.deepEqual(validity(offer({ title: 'Remote Closer', location: 'Remote', description: `${EN} Fluent Spanish required.` }), now).fails, [], 'pide español');
+  assert.deepEqual(validity(offer({ title: 'Bilingual Sales Closer', location: 'Remote', description: EN }), now).fails, [], 'bilingüe');
+  assert.deepEqual(validity(offer({ title: 'Remote Closer', location: 'Miami, FL', description: EN }), now).fails, ['espanol'], 'inglés de EE. UU. sin pedir español: no vale');
+});
 step('remoto se reconoce con y sin acentos y online/teletrabajo; «remotely» no cuenta como oficina', () => {
   assert.ok(isRemoteText({ title: 'Cerrador online', location: null, description: null }));
   assert.ok(isRemoteText({ title: 'Closer', location: 'Teletrabajo', description: null }));
