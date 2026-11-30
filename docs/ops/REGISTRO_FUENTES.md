@@ -1,5 +1,9 @@
 # Registro de fuentes (memoria persistente de SOFIA)
 
+**Desde el 30-nov las incidencias viven en Supabase (`source_incidents`) y se ven en el panel «Misión»**; este fichero guarda el ranking
+y la lectura del mes. Sembradas el 30-nov: 9 abiertas (LinkedIn, Jooble, cron de Apify, Indeed, Trabajos, Upwork, Elempleo, Facebook,
+motor gratuito) y 3 resueltas (Company y Jooble de Apify sustituidas, SimplyHired sin demanda).
+
 Una fila por fuente. **Estado** §8.5 del prompt (RECOVERED · IMPROVED · NO_DEMAND · BLOCKED · TECHNICAL_BLOCKER · REPLACED ·
 INVESTIGATING; ACTIVE = funciona y se optimiza) · **Causa** §8.3 · **Válidas** = aprobadas de closer/setter/cold caller
 (`external_offers`) · **Coste**: Apify desde `apify_runs`; el resto desde `coste_usd=` de `external_ingest_runs` (anotado solo desde el

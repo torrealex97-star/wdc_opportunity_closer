@@ -10,11 +10,21 @@ import { RAPIDAPI_JOB_APIS, RapidApiError, rapidApiJobs, rapidApiUsdPerRequest }
 // panel de fuentes mida cuál aporta. Una API sin suscripción (403) se salta sin cobrarse; un fallo no oculta las
 // demás. Máximo de peticiones por pasada: RAPIDAPI_MAX_REQUESTS (3 por defecto, 0 = apagado).
 
-const QUERIES = [
+// 2026-11-30: JSearch es la ruta más barata por oferta válida (63 válidas en 7 días por ~0,06 USD) y solo buscaba en España. Se añaden México,
+// Colombia y Argentina (mismo vocabulario que ya rinde) y la búsqueda rota por franja de 6 h, no por día: con varias pasadas al día, cada
+// una pide algo distinto en vez de repetir lo mismo.
+export const RAPIDAPI_QUERIES = [
   { q: 'closer de ventas', gl: 'es' },
   { q: 'closer high ticket', gl: 'es' },
   { q: 'setter closer remoto', gl: 'es' },
-];
+  { q: 'closer de ventas remoto', gl: 'mx' },
+  { q: 'closer high ticket', gl: 'co' },
+  { q: 'closer de ventas', gl: 'ar' },
+] as const;
+const QUERIES = RAPIDAPI_QUERIES;
+const SLOT_MS = 6 * 3_600_000;
+/** Búsqueda de la petición `i` de la pasada: cada franja de 6 h empieza en otra (un reintento en la misma franja repite la suya). */
+export const rapidApiQuery = (now: number, i: number) => QUERIES[(Math.floor(now / SLOT_MS) + i) % QUERIES.length];
 export const rapidApiMaxRequests = (env: NodeJS.ProcessEnv = process.env) => {
   const n = Number(env.RAPIDAPI_MAX_REQUESTS ?? 3);
   return Number.isFinite(n) ? Math.min(Math.max(Math.floor(n), 0), 12) : 3;
@@ -32,15 +42,15 @@ export async function collectRapidApi(via: string, deadline: number | undefined,
   if (!paused) return { ...out, error: 'No se pudo comprobar qué fuentes están pausadas; se reintenta en la próxima ejecución.' };
   const price = rapidApiUsdPerRequest();
   const skip = new Set<string>();
-  const day = Math.floor((options.now ?? Date.now()) / 86_400_000);
+  const now = options.now ?? Date.now();
   for (let i = 0; out.requests < max && i < RAPIDAPI_JOB_APIS.length * QUERIES.length; i++) {
     const api = RAPIDAPI_JOB_APIS[i % RAPIDAPI_JOB_APIS.length];
     if (skip.has(api.id) || paused.has(`rapidapi-${api.id}`)) continue;
     if (timeLeft(deadline) < 3_000) { out.truncated = true; break; }
     const check = meter.check('rapidapi');
     if (!check.ok) { out.error = check.reason ?? 'Tope mensual de RapidAPI agotado.'; break; }
-    // Rota la búsqueda por día para no pedir siempre lo mismo.
-    const query = QUERIES[(day + Math.floor(i / RAPIDAPI_JOB_APIS.length)) % QUERIES.length];
+    // Rota la búsqueda por franja de 6 h para no pedir siempre lo mismo.
+    const query = rapidApiQuery(now, Math.floor(i / RAPIDAPI_JOB_APIS.length));
     const row = out.by_api[api.id] ?? { requests: 0, accepted: 0 };
     out.by_api[api.id] = row;
     try {

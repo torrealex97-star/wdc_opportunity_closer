@@ -1,0 +1,34 @@
+name: Web collect (pasadas extra)
+# Pasadas extra de la recogida de la app (2026-11-30, ciclo SOFIA). Vercel Hobby solo admite 2 crons y el de recogida corre una vez al día
+# (06:00 UTC) con 40 s de reloj: las rutas más baratas por oferta válida (Google Jobs, JSearch) se quedaban sin tiempo y la revisión
+# automática dejaba borradores para el día siguiente. Esto llama a la MISMA ruta (`GET /api/cron/collect`, autenticada con CRON_SECRET)
+# en las otras tres franjas de 6 h. No sube ningún tope: cada proveedor respeta su presupuesto mensual, Apify no relanza un portal que ya
+# corrió en las últimas 20 h y Google Jobs/JSearch rotan sus búsquedas por franja, así que cada pasada pide algo distinto.
+# Secretos del repositorio: WEB_URL (https://<app>) y CRON_SECRET (el mismo de Vercel). Sin ellos, el paso se salta y avisa.
+on:
+  schedule:
+    - cron: '37 0,12,18 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: web-collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Lanzar recogida
+        env:
+          WEB_URL: ${{ secrets.WEB_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$WEB_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::warning::Faltan los secretos WEB_URL y/o CRON_SECRET: no se lanza la recogida."
+            exit 0
+          fi
+          code=$(curl -sS -o out.json -w '%{http_code}' --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" "${WEB_URL%/}/api/cron/collect" || echo 000)
+          echo "HTTP $code"; head -c 1500 out.json || true
+          [ "$code" = "200" ]

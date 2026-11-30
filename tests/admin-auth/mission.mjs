@@ -1,7 +1,7 @@
 // Métricas de la misión (panel de administración): válidas, coste, CPOV, duplicados, por fuente y término, anomalías y ajustes.
 // Uso: node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/mission.mjs
 import assert from 'node:assert/strict';
-import { computeMission, validity, isRemoteText } from '../../apps/web/lib/missionMetrics.ts';
+import { computeMission, validity, isRemoteText, gradeOffer } from '../../apps/web/lib/missionMetrics.ts';
 
 const results = [];
 const step = (name, fn) => { try { fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, e.message.split('\n')[0]]); } };
@@ -25,6 +25,25 @@ step('inglés válido si pide español, es bilingüe o es de un país hispanohab
   assert.deepEqual(validity(offer({ title: 'Remote Closer', location: 'Remote', description: `${EN} Fluent Spanish required.` }), now).fails, [], 'pide español');
   assert.deepEqual(validity(offer({ title: 'Bilingual Sales Closer', location: 'Remote', description: EN }), now).fails, [], 'bilingüe');
   assert.deepEqual(validity(offer({ title: 'Remote Closer', location: 'Miami, FL', description: EN }), now).fails, ['espanol'], 'inglés de EE. UU. sin pedir español: no vale');
+});
+step('A/B/C (SOFIA §13): A válida con salario, B válida sin salario, C solo le falta la fecha; lo demás sin nota', () => {
+  assert.equal(gradeOffer(offer({ salary: '1.800 €/mes + comisiones' }), now), 'A');
+  assert.equal(gradeOffer(offer({ salary: null }), now), 'B');
+  assert.equal(gradeOffer(offer({ salary: '   ' }), now), 'B', 'un salario vacío no cuenta');
+  assert.equal(gradeOffer(offer({ posted_at: null }), now), 'C', 'sin fecha: pendiente, no válida');
+  assert.equal(gradeOffer(offer({ posted_at: null, role: 'setter' }), now), null, 'si falla algo más que la fecha, no tiene nota');
+  assert.equal(gradeOffer(offer({ posted_at: ago(12) }), now), null, 'caducada: sin nota');
+  const m = computeMission({ now, offers: [offer({ salary: '30.000 €' }), offer(), offer({ posted_at: null }), offer({ first_seen_at: ago(9) })], news: [], runs: [], actors: [], ingests: [], incidents: [] });
+  assert.deepEqual(m.grades7, { A: 1, B: 1, C: 1 }, 'solo las vistas en los últimos 7 días');
+  assert.equal(computeMission({ now, offers: null, news: [], runs: [], actors: [], ingests: [], incidents: [] }).grades7, null, 'sin ofertas leídas: — y no ceros');
+});
+step('incidencias: se pasan ordenadas; sin tabla es un hueco declarado; una revisión vencida es una anomalía', () => {
+  const inc = { id: '1', source: 'apify-linkedin', state: 'INVESTIGATING', cause: 'SEARCH_SCOPE_FAILURE', evidence: '0 de 241', next_step: 'Leer salida', review_on: '2026-11-27', opened_at: '2026-11-26T00:00:00Z', closed_at: null };
+  const m = computeMission({ now, offers: [], news: [], runs: [], actors: [], ingests: [], incidents: [inc] });
+  assert.equal(m.incidents?.open.length, 1); assert.equal(m.incidents?.overdue.length, 1);
+  assert.ok(m.anomalies.some(a => a.id === 'incidencias_vencidas'), 'revisión vencida = anomalía con su cifra');
+  const missing = computeMission({ now, offers: [], news: [], runs: [], actors: [], ingests: [], incidents: null });
+  assert.equal(missing.incidents, null); assert.ok(missing.gaps.some(g => /incidencias/.test(g)));
 });
 step('remoto se reconoce con y sin acentos y online/teletrabajo; «remotely» no cuenta como oficina', () => {
   assert.ok(isRemoteText({ title: 'Cerrador online', location: null, description: null }));
