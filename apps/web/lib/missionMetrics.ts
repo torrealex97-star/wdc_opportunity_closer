@@ -11,6 +11,7 @@
 //   4. Frescura: publicada hace menos de 10 días. Sin fecha de publicación NO se da por válida: se cuenta como «sin fecha».
 //   5. Cualificación: aprobada o publicada (ya pasó reglas, riesgo y revisión).
 import { languageOf, remoteOf } from './derivedFields';
+import { asksForSpanish, marketFor } from './market';
 import { parseSerpapiCost } from './sourceCost';
 
 export const FRESH_DAYS = 10;
@@ -38,13 +39,21 @@ export const isRemoteText = (o: Pick<MOffer, 'title' | 'location' | 'description
 export const isSpanishText = (o: Pick<MOffer, 'title' | 'description'> & { language?: string | null }): boolean =>
   o.language ? o.language === 'es' : languageOf(`${o.title ?? ''} ${o.description ?? ''}`) === 'es';
 
+// Inglés que vale (orden del propietario, 2026-11-29; misma regla que la puerta `ingles_sin_espanol` de `judgeOffer`): pide español, es
+// bilingüe o va a público hispano, o su UBICACIÓN es de España o LatAm. Cobrar en euros o en dólares no basta.
+export const englishAllowed = (o: Pick<MOffer, 'title' | 'location' | 'description'>): boolean => {
+  if (asksForSpanish(`${o.title ?? ''} ${o.description ?? ''} ${o.location ?? ''}`)) return true;
+  const basis = marketFor({ title: o.title, location: o.location }).basis;
+  return basis === 'ubicacion_espana' || basis === 'ubicacion_latam';
+};
+
 export type Verdict = { valid: boolean; fails: Array<'rol' | 'remoto' | 'espanol' | 'fecha' | 'sin_fecha' | 'estado'> };
 export function validity(o: MOffer, now: Date): Verdict {
   const fails: Verdict['fails'] = [];
   if (!MISSION_ROLES.includes(o.role as typeof MISSION_ROLES[number])) fails.push('rol');
   if (o.editorial_status !== 'approved' && o.editorial_status !== 'published') fails.push('estado');
   if (!isRemoteText(o)) fails.push('remoto');
-  if (!isSpanishText(o)) fails.push('espanol');
+  if (!isSpanishText(o) && !englishAllowed(o)) fails.push('espanol');
   if (!o.posted_at) fails.push('sin_fecha');
   else if (now.getTime() - Date.parse(o.posted_at) >= FRESH_DAYS * DAY) fails.push('fecha');
   return { valid: fails.length === 0, fails };

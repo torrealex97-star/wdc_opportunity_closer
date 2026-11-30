@@ -170,6 +170,29 @@ export function measuredSince(runs: Array<{ started_at: string }>): string | nul
   const times = runs.map(r => Date.parse(r.started_at)).filter(Number.isFinite);
   return times.length ? new Date(Math.min(...times)).toISOString() : null;
 }
+/**
+ * Lanza tareas EN PARALELO (como mucho `concurrency` a la vez) mientras quede reloj, y devuelve los resultados en el orden de entrada
+ * (el del plan: primero las rutas con más aprobadas por dólar). Lo que no llega a empezar por falta de reloj se declara con `onSkip`; un
+ * fallo de una tarea no tumba a las demás (`onError`). Medido el 2026-11-30: en serie solo arrancaba 1 de 15 portales en los 11 s reservados.
+ */
+export async function launchInParallel<T, R>(items: T[], run: (item: T) => Promise<R>, opts: { concurrency: number; deadline?: number; minMs: number; onSkip: (item: T) => R; onError?: (item: T, error: Error) => R }): Promise<R[]> {
+  const results = new Array<R>(items.length); let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++, item = items[i];
+      if (timeLeft(opts.deadline) < opts.minMs) { results[i] = opts.onSkip(item); continue; }
+      try { results[i] = await run(item); } catch (error) {
+        if (!opts.onError) throw error;
+        results[i] = opts.onError(item, error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.concurrency, items.length)) }, worker));
+  return results;
+}
+/** Portales de Apify que el cron lanza a la vez: suficientes para usar la reserva de tiempo sin saturar Supabase ni Apify. */
+export const PARALLEL_PORTALS = 5;
+
 export async function dailyAuto(publicBase: string, opts: { start?: boolean; deadline?: number } = {}) {
   const [actors, runs] = [await listActors() ?? [], await listRuns(80) ?? []]; const started: Array<{ actor: string; ok: boolean; error?: string; waiting?: boolean }> = []; const now = Date.now();
   // Primero se retiran los buscadores que llevan fallando (reversible desde el panel): así la búsqueda de hoy ya no
@@ -205,12 +228,17 @@ export async function dailyAuto(publicBase: string, opts: { start?: boolean; dea
       const mine = runs.filter(r => ids.has(r.actor_id));
       return { code: p.id, qualified_per_usd: approvedPerUsd(mine, approved ? approved[p.source] ?? 0 : null), expected_usd: expectedRunCost(mine) };
     }) });
-    for (const code of plan.order) {
-      const portal = pending.find(p => p.id === code); if (!portal) continue;
-      if (timeLeft(opts.deadline) < MIN_STEP_MS * 2) { started.push({ actor: portal.recipes[0].actor, ok: false, error: 'Sin tiempo en el presupuesto del cron: se lanzará en la próxima ejecución.' }); continue; }
-      const r = await searchPortal(portal, { by: 'cron', publicBase, now, maxChargeUsd: plan.caps[code] });
-      started.push({ actor: r.ok ? r.actor : portal.recipes[0].actor, ok: r.ok, ...(r.ok ? {} : { error: r.error, ...(r.waiting ? { waiting: true } : {}) }) });
-    }
+    // En paralelo (2026-11-30): en serie, cada portal esperaba al anterior y solo cabía 1 de 15 en la reserva del cron. El orden del plan se
+    // conserva (los primeros en arrancar son los de más aprobadas por dólar) y el tope de gasto de cada ejecución (`plan.caps`) no cambia.
+    const queue = plan.order.map(code => pending.find(p => p.id === code)).filter((p): p is Portal => Boolean(p));
+    started.push(...await launchInParallel(queue, async portal => {
+      const r = await searchPortal(portal, { by: 'cron', publicBase, now, maxChargeUsd: plan.caps[portal.id] });
+      return { actor: r.ok ? r.actor : portal.recipes[0].actor, ok: r.ok, ...(r.ok ? {} : { error: r.error, ...(r.waiting ? { waiting: true } : {}) }) };
+    }, {
+      concurrency: PARALLEL_PORTALS, deadline: opts.deadline, minMs: MIN_STEP_MS * 2,
+      onSkip: portal => ({ actor: portal.recipes[0].actor, ok: false, error: 'Sin tiempo en el presupuesto del cron: se lanzará en la próxima ejecución.' }),
+      onError: (portal, error) => ({ actor: portal.recipes[0].actor, ok: false, error: `No se pudo lanzar: ${error.message}` }),
+    }));
     for (const d of plan.deferred) {
       const portal = portalById(d.code); if (!portal) continue;
       started.push({ actor: portal.recipes[0].actor, ok: false, error: `Aplazada: ${d.reason}. Si quieres más cada día, súbelo en Apify → «Límite de gasto del mes».` });

@@ -1,0 +1,34 @@
+# Registro de fuentes (memoria persistente de SOFIA)
+
+Una fila por fuente. **Estado** §8.5 del prompt (RECOVERED · IMPROVED · NO_DEMAND · BLOCKED · TECHNICAL_BLOCKER · REPLACED ·
+INVESTIGATING; ACTIVE = funciona y se optimiza) · **Causa** §8.3 · **Válidas** = aprobadas de closer/setter/cold caller
+(`external_offers`) · **Coste**: Apify desde `apify_runs`; el resto desde `coste_usd=` de `external_ingest_runs` (anotado solo desde el
+22-24 nov: el CPOV de 30 días de esas rutas está **sobrestimado a la baja en coste**, se da con 14 días). Cada ciclo actualiza las filas
+que cambian, con fecha y cifra; nada se borra (si una fuente se retira, pasa a REPLACED/NO_DEMAND con su motivo).
+
+Medido el **2026-11-30** (*verified*, base real, solo lectura). Ventanas: 30 d (desde ~12-nov, el historial no llega a más), 7 d y 7 d previos.
+
+## Ranking (30 días)
+
+| Fuente | Válidas 30 d | 7 d (previos) | Coste | CPOV aprox. | Estado | Causa / evidencia | Siguiente paso · revisión |
+|---|---|---|---|---|---|---|---|
+| google-jobs (SerpApi + Bright Data) | **280** | 51 (43) | ~0,28 USD desde 24-nov | ~0,003 USD | ACTIVE · crece | 59 % de todas las válidas del mes | Escalar: más países/términos dentro de `provider_budget.serpapi` (4 USD) · 02-dic |
+| jooble (API gratuita, ES) | 85 | 33 (**52**) | 0 | 0 | IMPROVED (en prueba) | KEYWORD_FAILURE: «closer remoto» 16 → 0 de perfil (empareja cualquier remoto); cae un 37 % semana a semana | 30-nov: «closer remoto» → «appointment setter»; medir por `raw.query` · 03-dic |
+| rapidapi-jsearch | 63 | 63 (0) | ~0,06 USD | ~0,001 USD | ACTIVE · crece | La más barata por válida; 1 búsqueda por pasada | Escalar búsquedas dentro de `provider_budget.jsearch` (5 USD) · 02-dic |
+| brightdata-linkedin (feed) | 18 | 18 (0) | ~0,32 USD | ~0,02 USD | ACTIVE | — | Mantener · 07-dic |
+| apify-indeed | 10 (47 con comercial) | 10 (0) | 1,09 USD | ~0,11 USD | BLOCKED → recuperable | Presupuesto del mes agotado (9,35/10) el 30-nov | Tope subido a 15 USD (orden del propietario); comprobar arranque el 01-dic |
+| apify-infojobs | 6 (46 con comercial) | 3 (3) | 0,55 USD | ~0,09 USD | INVESTIGATING | Sin tiempo en el cron (1 de 15 arrancaba) | Lanzamiento en paralelo (30-nov); medir arranques · 01-dic |
+| apify-trabajos | 4 | 4 (0) | 0,16 USD | ~0,04 USD | ACTIVE · bajo | 79 nuevas el 30-nov y 0 de perfil («closer high ticket») | Revisar sus términos (KEYWORD_FAILURE probable) · 03-dic |
+| apify-milanuncios | 4 de 10 | 4 (0) | 0,08 USD | ~0,02 USD | ACTIVE · sin programa diario | Mejor tasa de validez de Apify (40 %) y no está en el cron diario | **Experimento propuesto:** programarla a diario · 01-dic |
+| apify-linkedin | **0 de 241** | 0 (0) | 0,62 USD | ∞ | INVESTIGATING | SEARCH_SCOPE_FAILURE: la receta con filtro de español (Fantastic.jobs) devuelve 0 y el respaldo «Buscador A» (`curious_coder`, sin esquema leído) trae EE. UU. en inglés (puntuación media 9) | 30-nov: «Buscador A» retirado (`inactive`). Pendiente: por qué Fantastic.jobs da 0 (leer su salida) · 02-dic |
+| apify-upwork | 0 de 120 | 0 | 0,32 USD | ∞ | INVESTIGATING | CLASSIFICATION/SEARCH_SCOPE: encargos en inglés de clientes no hispanos (puntuación 0) | Probar términos en español o retirar · 03-dic |
+| apify-company (Greenhouse) | 0 de 100 | 0 | 0,18 USD | ∞ | REPLACED | Duplica el colector gratuito de tableros ATS (`boards_collect`); 100 % `sin_perfil` | 30-nov: fuera del programa diario |
+| apify-jooble | 0 de 20 | 0 | 0,05 USD | ∞ | REPLACED | Duplica la API gratuita de Jooble | 30-nov: fuera del programa diario |
+| apify-simplyhired | 0 de 10 | 0 | 0,11 USD | ∞ | NO_DEMAND | Mercado EE. UU. en inglés, fuera del criterio de idioma | 30-nov: fuera del programa diario |
+| apify-elempleo | 0 de 30 | 0 | 0,20 USD | ∞ | INVESTIGATING | EXTRACTION_FAILURE probable (motivo dominante `no_es_oferta`) | Leer una muestra cruda · 04-dic |
+| apify-facebook / apify-skool / apify-telegram | 0 | 0 | 0,55 / 0,05 / — | ∞ | TECHNICAL_BLOCKER | Necesitan direcciones de grupos/canales que solo tiene el propietario | Propietario: añadir direcciones en Fuentes |
+| apify-eures, chiletrabajos, laborum, talent, tecnoempleo, infoempleo | 0-1 | 0-1 | ≤ 0,24 USD c/u | alto | INVESTIGATING | Volumen bajo o `sin_perfil`; sin diagnóstico por capa aún | Uno por ciclo, el de más gasto primero (eures) |
+| Motor gratuito (`closer-engine`: FreeHire, JobToday, Workable…) | — | — | 0 | — | UNKNOWN (no medido) | El proxy de la nube bloquea `/api/funnel`; la copia de Tavily es del 24-nov | Medir desde el panel del propietario o permitir el host · pendiente |
+
+**Lectura del mes (hecho, no hipótesis):** tres rutas casi gratuitas (Google Jobs, Jooble, JSearch) dan el **90 %** de las válidas (428 de
+~478). Apify dio ~27 válidas por ~4,6 USD (≈ 0,17 USD/válida), unas 50 veces más cara por oferta que Google Jobs.
