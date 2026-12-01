@@ -117,6 +117,9 @@ export function adaptInput(schema: { properties: Record<string, Prop>; required:
   return { input, missing };
 }
 
+/** Países de la búsqueda de LinkedIn A (una URL por país); `{{max_items_per_geo}}` reparte el tope entre ellos: mismo coste. */
+const LINKEDIN_GEO_COUNT = 4;
+
 export function fillTemplate(template: unknown, vars: Vars): unknown {
   if (typeof template === 'string') {
     // Direcciones a vigilar: lista de objetos {url} (startUrls de Apify), de textos o sus nombres cortos; vacía si no hay.
@@ -125,12 +128,12 @@ export function fillTemplate(template: unknown, vars: Vars): unknown {
     if (template === '{{target_names}}') return vars.target_names ?? [];
     const derived = (k: string): string | number | string[] | undefined => {
       const iso = isoOf(vars.country ?? 'Spain');
-      return k === 'country_slug' ? (COUNTRY_NAMES[iso] ?? String(vars.country)).toLowerCase() : k === 'country_lc' ? iso.toLowerCase() : k === 'country_iso' ? iso : k === 'country_name' ? COUNTRY_NAMES[iso] ?? String(vars.country) : k === 'linkedin_window' ? (Number(vars.hours_old) === 24 ? 'r86400' : 'r604800') : k === 'query_url' ? encodeURIComponent(String(vars.query ?? '')) : vars[k as keyof Vars];
+      return k === 'country_slug' ? (COUNTRY_NAMES[iso] ?? String(vars.country)).toLowerCase() : k === 'country_lc' ? iso.toLowerCase() : k === 'country_iso' ? iso : k === 'country_name' ? COUNTRY_NAMES[iso] ?? String(vars.country) : k === 'linkedin_window' ? (Number(vars.hours_old) === 24 ? 'r86400' : 'r604800') : k === 'query_url' ? encodeURIComponent(String(vars.query ?? '')) : k === 'max_items_per_geo' ? Math.max(1, Math.ceil(Number(vars.max_items) / LINKEDIN_GEO_COUNT)) : vars[k as keyof Vars];
     };
-    const whole = /^\{\{(query|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old|linkedin_window|sites)\}\}$/.exec(template);
+    const whole = /^\{\{(max_items_per_geo|query|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old|linkedin_window|sites)\}\}$/.exec(template);
     if (whole) return derived(whole[1]);
     // `{{query_url}}`: el término codificado para ir dentro de una URL de búsqueda (LinkedIn A); un «&» no se come los filtros.
-    return template.replace(/\{\{(query|query_url|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old|linkedin_window)\}\}/g, (_, k: string) => String(derived(k)));
+    return template.replace(/\{\{(max_items_per_geo|query|query_url|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old|linkedin_window)\}\}/g, (_, k: string) => String(derived(k)));
   }
   if (Array.isArray(template)) return template.map(t => fillTemplate(t, vars));
   if (template && typeof template === 'object') return Object.fromEntries(Object.entries(template).map(([k, v]) => [k, fillTemplate(v, vars)]));

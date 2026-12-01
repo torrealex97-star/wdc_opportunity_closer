@@ -27,6 +27,9 @@ step('LinkedIn y Workana rotan por términos canónicos del motor', () => {
       assert.ok(canonical.has(term), `${portal.id}: «${term}» no está en el vocabulario canónico`);
     }
   }
+  // 2026-12-01: «closer digital» dio ofertas válidas en LinkedIn (búsqueda del propietario); «closer remoto» sobra con el filtro
+  // de remoto en la URL (y en Jooble trajo 0 de perfil).
+  assert.ok(linkedin.queries.includes('closer digital') && !linkedin.queries.includes('closer remoto'), 'LinkedIn: «closer digital» sustituye a «closer remoto»');
   // Los dos portales no buscan lo mismo: LinkedIn es empleo (inglés incluido), Workana proyectos.
   assert.ok(linkedin.queries.includes('high ticket closer'), 'LinkedIn cubre la variante inglesa');
   assert.ok(workana.queries.includes('cierre de ventas'), 'Workana cubre el cierre como servicio');
@@ -150,8 +153,15 @@ const linkedinA = linkedin.recipes.find(r => r.name === 'Buscador de LinkedIn A'
 step('LinkedIn A busca con una URL de LinkedIn España (geoId 105646813), remoto, última semana, término codificado', () => {
   assert.ok(linkedinA.inputTemplate, 'A ya no corre sin plantilla (sin ella LinkedIn devolvía EE. UU.)');
   const input = fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 50 }, { query: 'closer de ventas' }));
-  assert.equal(input.limitPerSource, 50, 'el tope de resultados del actor es el de la app');
-  assert.ok(Array.isArray(input.urls) && input.urls.length === 1, 'una sola búsqueda por pasada: mismo coste');
+  // 2026-12-01: el propietario encontró ofertas válidas de «closer de ventas» también en México, Colombia y EE. UU. Una URL por
+  // país, y el tope total se reparte entre ellas: la pasada sigue pidiendo como mucho `max_items` resultados (mismo coste).
+  assert.ok(Array.isArray(input.urls) && input.urls.length === 4, 'España, México, Colombia y EE. UU.');
+  const geos = input.urls.map(u => new URL(u).searchParams.get('geoId'));
+  assert.deepEqual(geos, ['105646813', '103323778', '100876405', '103644278'], 'los geoId de las búsquedas del propietario');
+  assert.ok(input.limitPerSource * input.urls.length <= 52, `el total no pasa de max_items (+redondeo): ${input.limitPerSource}×${input.urls.length}`);
+  assert.equal(fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 100 }, { query: 'x' })).limitPerSource, 25, '100 → 25 por país');
+  assert.equal(fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 10 }, { query: 'x' })).limitPerSource, 3, 'prueba de 10 → 3 por país, nunca 0');
+  for (const u of input.urls) assert.equal(new URL(u).searchParams.get('keywords'), 'closer de ventas', 'mismo término en todos los países');
   const url = new URL(input.urls[0]);
   assert.equal(url.origin + url.pathname, 'https://www.linkedin.com/jobs/search/');
   assert.equal(url.searchParams.get('keywords'), 'closer de ventas', 'el término viaja codificado y se lee igual');

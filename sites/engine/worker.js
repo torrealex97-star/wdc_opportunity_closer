@@ -2796,7 +2796,7 @@ const ROLE_KEYWORDS = {
   closer: [
     'closer', 'closer de ventas', 'closer comercial', 'closer high ticket',
     'high ticket closer', 'high-ticket closer', 'closer high-ticket', 'closer de alto ticket', 'closer senior', 'closer b2c',
-    'closer b2b', 'closer remoto', 'closser', 'clouser', 'sales closer',
+    'closer b2b', 'closer remoto', 'closer digital', 'closser', 'clouser', 'sales closer',
     'especialista en cierre', 'experto en cierre de ventas', 'cerrador de ventas',
     'cerrador comercial', 'cerrador high ticket', 'cerrador de ventas inmobiliarias',
     'cerradora de ventas', 'cerrador online', 'cerrador remoto', 'cerrador digital', 'cerradora online', 'cerradora remota', 'cerradora digital', 'comercial closer', 'vendedor consultivo',
