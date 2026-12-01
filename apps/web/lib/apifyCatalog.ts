@@ -73,7 +73,7 @@ const CURATED: Portal[] = [
     // devolvía 404 en la API pública el 2026-11-22 y se sustituye por el candidato auditado
     // `cheap_scraper/linkedin-job-scraper` (campo `keyword` y `maxItems`, que la app sabe rellenar).
     id: 'linkedin', source: 'apify-linkedin', name: 'LinkedIn', maxItems: 100, testItems: 10, query: 'closer de ventas',
-    queries: ['closer de ventas', 'high ticket closer', 'sales closer', 'setter de ventas', 'appointment setter', 'cold caller', 'closer remoto'],
+    queries: ['closer de ventas', 'high ticket closer', 'sales closer', 'setter de ventas', 'appointment setter', 'cold caller', 'closer digital'],
     plain: 'Ofertas públicas de LinkedIn (sin cuentas personales ni datos de contacto).',
     caution: 'LinkedIn limita el uso automático en sus condiciones. Se busca poco volumen y es una decisión tuya (ADR-011). Viene apagado.',
     countries: ['ES', 'MX', 'CO', 'AR', 'CL', 'PE', 'US'],
@@ -85,9 +85,11 @@ const CURATED: Portal[] = [
         inputTemplate: { titleSearch: ['{{query}}'], locationSearch: ['{{country_name}}'], timeRange: '7d', limit: '{{max_items}}', removeAgency: true, descriptionType: 'text', aiLanguageFilter: ['Spanish'] } },
       // A: esquema leído el 2026-12-01 (`urls[]` de búsqueda de LinkedIn + `limitPerSource`). Sin plantilla LinkedIn le devolvía
       // EE. UU. en inglés (14 d: 320 ofertas, 0 de España). Ahora busca como el propietario: `geoId` 105646813 = España,
-      // `f_WT=2` remoto y `f_TPR` la ventana de la pasada (semana o 24 h). Una URL por pasada: mismo coste (~1 US$ por 1.000).
+      // `f_WT=2` remoto y `f_TPR` la ventana de la pasada (semana o 24 h). 01-dic: el propietario encontró ofertas válidas también
+      // en México (103323778), Colombia (100876405) y EE. UU. (103644278): una URL por país y el tope repartido
+      // (`{{max_items_per_geo}}` = max_items / 4), así la pasada pide los mismos resultados que antes (~1 US$ por 1.000).
       { actor: 'curious_coder/linkedin-jobs-scraper', name: 'Buscador de LinkedIn A',
-        inputTemplate: { urls: ['https://www.linkedin.com/jobs/search/?keywords={{query_url}}&geoId=105646813&f_WT=2&f_TPR={{linkedin_window}}'], limitPerSource: '{{max_items}}' } },
+        inputTemplate: { urls: ['105646813', '103323778', '100876405', '103644278'].map(geo => `https://www.linkedin.com/jobs/search/?keywords={{query_url}}&geoId=${geo}&f_WT=2&f_TPR={{linkedin_window}}`), limitPerSource: '{{max_items_per_geo}}' } },
       // Esquemas leídos en la página pública de entrada (2026-11-23). B: `keyword` y `locations` son listas (una búsqueda por
       // término y ubicación: España, LatAm y EE. UU., los tres mercados del producto, para que no mande solo EE. UU.);
       // `publishedAt` r604800 = última semana; sin agencias de reclutamiento ni prácticas/recepción/conductor; únicos para no pagar duplicados. C: `keywords` obligatorio y `location` por defecto
