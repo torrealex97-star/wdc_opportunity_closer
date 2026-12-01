@@ -28,6 +28,10 @@ jobs:
             echo "::warning::Faltan los secretos WEB_URL y/o CRON_SECRET: no se lanza la recogida."
             exit 0
           fi
+          # Diagnóstico sin datos sensibles: el dominio de destino y la huella (12 primeros caracteres del SHA-256) del secreto, para
+          # comprobar que coincide con el de la app sin mostrarlo.
+          host=$(printf %s "$WEB_URL" | sed -E 's#^https?://##; s#/.*$##')
+          echo "Destino: $host · huella del secreto: $(printf %s "$CRON_SECRET" | sha256sum | cut -c1-12) · longitud: ${#CRON_SECRET}"
           code=$(curl -sS -o out.json -w '%{http_code}' --max-time 90 \
             -H "Authorization: Bearer $CRON_SECRET" "${WEB_URL%/}/api/cron/collect" || echo 000)
           echo "HTTP $code"; head -c 1500 out.json || true
