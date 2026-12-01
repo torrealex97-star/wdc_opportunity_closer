@@ -157,7 +157,8 @@ assert.equal(row.raw.provider, 'jooble', 'sin perder lo que ya guardaba');
 // comercial» (11 aprobadas) frente a closer/setter/cold caller (34 de 40 aprobadas). Los términos genéricos se sustituyen por variantes
 // de closer remoto en español.
 assert.ok(!C.QUERIES.includes('asesor comercial') && !C.QUERIES.includes('ejecutivo comercial'), 'fuera los términos de comercial genérico');
-assert.ok(C.QUERIES.includes('cerrador de ventas') && C.QUERIES.includes('appointment setter'), 'variantes de closer y setter');
+assert.ok(C.QUERIES.includes('cerrador de ventas') && C.QUERIES.includes('venta telefónica'), 'variantes de closer y de televenta');
+assert.ok(!C.QUERIES.includes('appointment setter'), '2026-12-01: «appointment setter» trajo 40 ofertas y 1 de perfil en Jooble España');
 assert.ok(!C.QUERIES.includes('closer remoto'), '2026-11-30: «closer remoto» trajo 16 ofertas y 0 de perfil (Jooble empareja «remoto» con cualquier empleo)');
 assert.ok(C.QUERIES.length <= 7, 'mismo número de consultas: no se gasta más reloj del cron');
 

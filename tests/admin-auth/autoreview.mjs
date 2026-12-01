@@ -52,7 +52,7 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-key';
 process.env.SUPABASE_PUBLISHABLE_KEY = 'anon-key';
 process.env.AI_REVIEW_MODE = 'shadow';
 
-const { judgeOffer, runAutoReview, reviewWindow, OLDEST_SHARE, MIN_SCORE, DAILY_CAP } = await import('../../apps/web/lib/autoReview.ts');
+const { judgeOffer, runAutoReview, reviewWindow, OLDEST_SHARE, MIN_SCORE, DAILY_CAP, REVIEW_WINDOW } = await import('../../apps/web/lib/autoReview.ts');
 
 const uuid = (n) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`;
 const offer = (n, extra = {}) => ({
@@ -341,5 +341,18 @@ const fair = await run({ cap: 5 });
 assert.equal(face(200).editorial_status, 'withdrawn', JSON.stringify(fair));
 assert.equal(face(200).auto_review.why, 'score_bajo', 'el borrador antiguo y flojo SÍ llegó a juzgarse (antes se quedaba sin mirar)');
 console.log('PASS  un borrador antiguo y de poca puntuación se juzga aunque el frente de la ventana esté lleno');
+
+// 5) La ventana de revisión no depende del cupo de APROBACIONES (2026-12-01): retirar no gasta cupo. Medido: entran ~514 borradores al día y
+// se juzgaban ≤ 120 por pasada (cupo + 20), así que la cola llegó a 944 borradores. Con poco cupo, la pasada juzga igual toda la ventana:
+// aprueba solo lo que cabe y retira lo que no vale.
+rows.clear(); patches.length = 0;
+for (let n = 300; n < 550; n++) rows.set(uuid(n), offer(n, { score: 30 }));        // 250 flojas: se retiran
+for (let n = 600; n < 610; n++) rows.set(uuid(n), offer(n, { score: 90 }));        // 10 buenas
+const wide = await run({ cap: 5 });
+assert.equal(wide.checked, 260, `se juzgan las 260, no solo «cupo + 20» (miradas: ${wide.checked})`);
+assert.equal(wide.approved, 5, 'el tope de aprobaciones sigue mandando');
+assert.equal(wide.withdrawn, 250, 'las flojas salen de la cola aunque no haya cupo de aprobación');
+assert.ok(REVIEW_WINDOW >= 260 && REVIEW_WINDOW <= 500, `ventana acotada (${REVIEW_WINDOW})`);
+console.log('PASS  la ventana de revisión no depende del cupo de aprobaciones: la cola se vacía de lo que no vale');
 
 server.close();

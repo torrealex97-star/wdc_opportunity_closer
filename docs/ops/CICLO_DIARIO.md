@@ -2,6 +2,55 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-01 · ciclo 3 (tarea programada, 07:23 UTC)
+
+Formato §19 de SOFIA v3. Real = *verified* (base, solo lectura salvo lo indicado); hipótesis marcadas. Fase 0: Supabase y Tavily cargados, repo con push.
+
+**1. KPIs (24 h).** Detectadas 785 recibidas · nuevas 514 · **válidas nuevas 23** (closer/setter/cold caller vistas y aprobadas hoy) · aprobadas
+hoy de perfil 33 (incluye cola) · A/B/C de esas 33 (aprox. SQL de `gradeOffer`): **6 · 26 · 1** · repetidas recibidas 35 % (ayer 59 %) ·
+coste **≈ 0,86 USD** (Apify 0,62 · resto 0,23) · **CPOV ≈ 0,037 USD** (23 válidas nuevas). Cola: **944 borradores** (172 de perfil, 231 con
+puntuación ≥ 55).
+
+**2. Ranking del día (nuevas → de perfil → aprobadas de perfil):** JSearch 17 → 17 → **13** · Jooble 82 → 11 → 7 · Google Jobs 17 → 17 → 3 (resto en
+cola) · Indeed 59 → 18 → 0 (16 ≥ 55, en cola) · LinkedIn Apify 100 → 25 → 0 · Talent 39 → 5 → 0 · **InfoJobs 199 → 0 → 0 (0,46 USD)** · Milanuncios 1 → 1.
+
+**3. Fuentes recuperadas / mejoradas**
+- *Cron de Apify* — **IMPROVED (cerrada).** Hipótesis de ayer comprobada: con el lanzamiento en paralelo arrancaron **6 de 13** portales a las
+  06:01 (antes 1 de 15). Decisión del experimento: **KEEP**. El límite ahora es el ritmo diario de gasto (0,48 USD/día con 15 USD/mes).
+- *Indeed* — arrancó con el presupuesto nuevo: 18 de perfil, 16 ≥ 55, pendientes de revisión. Sigue INVESTIGATING hasta ver las aprobadas (02-dic).
+
+**4. Fuentes optimizadas (cambios de hoy, *tested* rojo → verde)**
+- *Revisión automática* — juzgaba ≤ 120 borradores por pasada (cupo de aprobaciones + 20) con ~514 entradas al día: la cola llegó a 944 y lo
+  flojo nunca se juzgaba. Ahora `REVIEW_WINDOW` = 300 por pasada, desacoplado del cupo (el tope de 100 aprobaciones diarias no cambia).
+  `autoreview.mjs` (paso nuevo: 260 juzgadas con cupo 5; antes 25).
+- *InfoJobs (Apify)* — «comercial a distancia»: 199 ofertas, 0 de perfil, **0,46 USD = 74 % del gasto de Apify**; agotó el ritmo diario y aplazó 5
+  portales a las 06:43. Término fuera de InfoJobs e Infoempleo («cerrador de ventas» en su lugar) y tope de InfoJobs de 200 a 100 resultados
+  (catálogo y fila `apify_actors.max_items`, cambio de datos reversible). `apify-queries.mjs` (paso nuevo).
+- *Jooble* — «appointment setter» 40 → 1 de perfil (empareja cualquier «setter»): sustituido por «venta telefónica». `api-shapes.mjs`.
+
+**5. Keywords (48 h, `raw.query` de Jooble):** ganadoras «televenta» (15 → 6 de perfil, 3 aprobadas), «closer de ventas» (16 → 3, 4 aprobadas),
+«cold caller» (10 → 2, 2). Ineficaces: «appointment setter» (40 → 1, sustituida), «closer high ticket» (8 → 0, 2.º día), «cerrador de ventas» (5 → 0, poco volumen).
+
+**6. Puntos ciegos**
+1. *Hecho:* la revisión automática era el cuello oculto: más recogida (Apify en paralelo) sin más capacidad de juicio = más cola, no más ofertas.
+2. *Hecho:* un solo término genérico en un portal caro puede agotar el presupuesto del día (InfoJobs). Falta una alarma «gasto sin perfil» por ejecución.
+3. *Hipótesis:* LinkedIn por Apify trae perfiles reales (25 de perfil hoy) pero de EE. UU. sin español; con la regla del inglés no se aprobarán.
+- *Oportunidades:* pasadas extra (pendientes de los secretos de GitHub); subir la prioridad de Indeed y JSearch en el reparto; anomalía por ejecución cara sin perfil.
+
+**7. Experimento:** *ventana de revisión 300.* Hipótesis: la cola de borradores baja de 944 a < 500 en 2 días y las aprobadas de perfil suben a ≥ 40/día
+(hay 231 ≥ 55 esperando), sin tocar `MIN_SCORE` ni `DAILY_CAP`. Medir el 02 y 03-dic. KEEP si baja; si el tope de 100 pasa a ser el límite, se
+informa al propietario (decisión suya).
+
+**8. Incidencias:** actualizadas en `source_incidents` (11 abiertas, 4 resueltas): cron de Apify cerrada (IMPROVED); nuevas InfoJobs (KEYWORD_FAILURE)
+y auto-review (capacidad de juicio); Jooble e Indeed actualizadas. LinkedIn: Fantastic.jobs volvió a dar 0 (con «cold caller»); revisión 02-dic.
+
+**9. Plan de mañana:** 1) cola de borradores y aprobadas de perfil tras la ventana nueva; 2) Indeed: ¿se aprueban sus 16?; 3) InfoJobs: coste y perfil con los términos nuevos.
+
+**10. Estado general.** Funciona: JSearch (13 aprobadas hoy por céntimos), Jooble con términos de televenta, Apify en paralelo. Limita: la cola de
+revisión y el ritmo de gasto diario mal aprovechado. Riesgo: más recogida sin juicio llena la cola. Mejora esperada: +15-20 aprobadas de perfil/día al vaciarla.
+
+**No medido:** motor gratuito (proxy); pasadas extra (no corrieron: faltan `WEB_URL` y `CRON_SECRET` en GitHub).
+
 ## 2026-11-30 · ciclo 2 (3.ª parte): escalar lo barato — más pasadas, rotación por franja, JSearch en LatAm y Milanuncios a diario
 
 **Diagnóstico (*verified*):** el objetivo diario es 150 cualificadas (`waterfall_settings`) y se consiguen ~30, así que las rutas de pago baratas

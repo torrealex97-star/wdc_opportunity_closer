@@ -8,9 +8,9 @@ import { enrich } from './offerScore';
 // (ver abajo), que pagina, filtra y pide ficha solo de las ofertas que ya puntúan alto.
 // Términos de las APIs oficiales. 2026-11-29: «asesor comercial» y «ejecutivo comercial» salen (en Jooble, 7 días: 74 de 180 sin perfil y
 // 57 comerciales genéricos con 11 aprobadas, frente a 34 de 40 de closer/setter/cold caller) y entran dos variantes de closer remoto.
-// 2026-11-30: «closer remoto» sale (1.er día con `raw.query`: 16 ofertas, 0 de closer/setter/cold caller; Jooble empareja «remoto» con
-// cualquier empleo remoto: abogados, seguros) y entra «appointment setter» (en Jooble los términos de setter dieron 17 de 21 aprobadas en 7 días).
-export const QUERIES = ['closer de ventas', 'closer high ticket', 'appointment setter', 'cerrador de ventas', 'setter de ventas', 'televenta', 'cold caller'];
+// 2026-11-30: «closer remoto» sale (16 ofertas, 0 de perfil: Jooble empareja «remoto» con cualquier empleo remoto). 2026-12-01: su sustituto
+// «appointment setter» tampoco sirve (40 ofertas, 1 de perfil) y entra «venta telefónica», de la familia de «televenta» (6 de perfil de 15).
+export const QUERIES = ['closer de ventas', 'closer high ticket', 'venta telefónica', 'cerrador de ventas', 'setter de ventas', 'televenta', 'cold caller'];
 export const API_PROVIDERS = ['infojobs', 'adzuna', 'jooble'] as const;
 export type ApiProvider = (typeof API_PROVIDERS)[number];
 
