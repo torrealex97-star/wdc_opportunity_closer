@@ -59,7 +59,8 @@ step('cada buscador de LinkedIn recibe su campo real de búsqueda', () => {
   const vars = { query: 'high ticket closer', location: 'España', country: 'Spain', max_items: 10, hours_old: 240, sites: [] };
   // Esquemas leídos de la API pública de Apify el 2026-11-22.
   const schemas = {
-    'curious_coder/linkedin-jobs-scraper': { properties: { keywords: { type: 'string' }, location: { type: 'string' }, urls: { type: 'array' } }, required: [] },
+    // 2026-12-01: su ejemplo oficial de API usa `urls` (búsquedas de LinkedIn) y `limitPerSource`.
+    'curious_coder/linkedin-jobs-scraper': { properties: { urls: { type: 'array' }, limitPerSource: { type: 'integer' } }, required: [] },
     'cheap_scraper/linkedin-job-scraper': { properties: { keyword: { type: 'array' }, locations: { type: 'array' }, maxItems: { type: 'integer' } }, required: [] },
     'gopalakrishnan/linkedin-jobs': { properties: { keywords: { type: 'string' }, location: { type: 'string' }, maxResults: { type: 'integer' } }, required: ['keywords'] },
     'harvestapi/linkedin-job-search': { properties: { jobTitles: { type: 'array' }, locations: { type: 'array' }, maxItems: { type: 'integer' } }, required: [] },
@@ -71,7 +72,7 @@ step('cada buscador de LinkedIn recibe su campo real de búsqueda', () => {
     assert.ok(schema, `sin esquema leído para ${recipe.actor}`);
     const { input, missing } = recipe.inputTemplate ? { input: fillTemplate(recipe.inputTemplate, vars), missing: [] } : adaptInput(schema, vars);
     assert.deepEqual(missing, [], `${recipe.actor}: la app no puede rellenar ${missing.join(', ')}`);
-    const sent = JSON.stringify(input);
+    const sent = decodeURIComponent(JSON.stringify(input)); // A lo lleva codificado dentro de su URL de búsqueda
     assert.ok(sent.includes('high ticket closer'), `${recipe.actor}: no recibe la búsqueda del día`);
   }
 });
@@ -137,10 +138,36 @@ step('con la ventana de 24 h LinkedIn B pide r86400; con 72 h (sin formato verif
   assert.equal(fillTemplate(linkedinB.inputTemplate, varsFor({ max_items: 50 }, { hours_old: 72 })).publishedAt, 'r604800');
 });
 step('los actores sin hueco de fecha no declaran ventanas (no se inventan)', () => {
-  const others = PORTALS.flatMap(p => p.recipes).filter(r => r !== linkedinB);
+  const others = PORTALS.flatMap(p => p.recipes).filter(r => r !== linkedinB && r.name !== 'Buscador de LinkedIn A');
   for (const r of others) assert.deepEqual(windowsFor(r.inputTemplate), [], r.name);
   assert.deepEqual(windowsFor(null), []);
   assert.ok([linkedinB.inputTemplate, { x: '{{hours_old}}' }].every(t => windowsFor(t).every(h => h < 240)), 'ninguna ventana llega a 10 días');
+});
+// 2026-12-01 (ciclo SOFIA, medido 14 d): apify-linkedin 341 ofertas, 0 de España. «A» corría SIN plantilla y LinkedIn le devolvía
+// EE. UU. en inglés; Fantastic.jobs con filtro de español daba 0. El propietario mandó una búsqueda de LinkedIn España
+// (`keywords=Closer de Ventas&geoId=105646813`): A acepta justo eso (`urls` + `limitPerSource`, esquema leído el 01-dic).
+const linkedinA = linkedin.recipes.find(r => r.name === 'Buscador de LinkedIn A');
+step('LinkedIn A busca con una URL de LinkedIn España (geoId 105646813), remoto, última semana, término codificado', () => {
+  assert.ok(linkedinA.inputTemplate, 'A ya no corre sin plantilla (sin ella LinkedIn devolvía EE. UU.)');
+  const input = fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 50 }, { query: 'closer de ventas' }));
+  assert.equal(input.limitPerSource, 50, 'el tope de resultados del actor es el de la app');
+  assert.ok(Array.isArray(input.urls) && input.urls.length === 1, 'una sola búsqueda por pasada: mismo coste');
+  const url = new URL(input.urls[0]);
+  assert.equal(url.origin + url.pathname, 'https://www.linkedin.com/jobs/search/');
+  assert.equal(url.searchParams.get('keywords'), 'closer de ventas', 'el término viaja codificado y se lee igual');
+  assert.ok(!input.urls[0].includes(' '), 'sin espacios crudos en la URL');
+  assert.equal(url.searchParams.get('geoId'), '105646813', 'España: el mismo geoId de la búsqueda del propietario');
+  assert.equal(url.searchParams.get('f_WT'), '2', 'solo remoto: el producto es closer en remoto');
+  assert.equal(url.searchParams.get('f_TPR'), 'r604800', 'última semana por defecto');
+  const day = fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 50 }, { query: 'high ticket closer', hours_old: 24 }));
+  assert.equal(new URL(day.urls[0]).searchParams.get('f_TPR'), 'r86400', 'la ventana de 24 h también llega a la URL');
+  assert.equal(new URL(day.urls[0]).searchParams.get('keywords'), 'high ticket closer');
+  assert.deepEqual(windowsFor(linkedinA.inputTemplate), [168, 24]);
+});
+step('un término con caracteres especiales no rompe la URL de LinkedIn A', () => {
+  const input = fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 10 }, { query: 'venta telefónica & cierre' }));
+  assert.equal(new URL(input.urls[0]).searchParams.get('keywords'), 'venta telefónica & cierre');
+  assert.equal(new URL(input.urls[0]).searchParams.get('geoId'), '105646813', 'el «&» del término no se come el resto de filtros');
 });
 step('la regla elige sobre la lista real de LinkedIn: término del día, y si está vacío en esa fecha, otra fecha del mismo término', () => {
   const terms = queriesFor(linkedin), now = Date.parse('2026-11-29T12:00:00Z');

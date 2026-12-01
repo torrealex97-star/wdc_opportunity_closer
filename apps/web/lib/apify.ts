@@ -125,11 +125,12 @@ export function fillTemplate(template: unknown, vars: Vars): unknown {
     if (template === '{{target_names}}') return vars.target_names ?? [];
     const derived = (k: string): string | number | string[] | undefined => {
       const iso = isoOf(vars.country ?? 'Spain');
-      return k === 'country_slug' ? (COUNTRY_NAMES[iso] ?? String(vars.country)).toLowerCase() : k === 'country_lc' ? iso.toLowerCase() : k === 'country_iso' ? iso : k === 'country_name' ? COUNTRY_NAMES[iso] ?? String(vars.country) : k === 'linkedin_window' ? (Number(vars.hours_old) === 24 ? 'r86400' : 'r604800') : vars[k as keyof Vars];
+      return k === 'country_slug' ? (COUNTRY_NAMES[iso] ?? String(vars.country)).toLowerCase() : k === 'country_lc' ? iso.toLowerCase() : k === 'country_iso' ? iso : k === 'country_name' ? COUNTRY_NAMES[iso] ?? String(vars.country) : k === 'linkedin_window' ? (Number(vars.hours_old) === 24 ? 'r86400' : 'r604800') : k === 'query_url' ? encodeURIComponent(String(vars.query ?? '')) : vars[k as keyof Vars];
     };
     const whole = /^\{\{(query|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old|linkedin_window|sites)\}\}$/.exec(template);
     if (whole) return derived(whole[1]);
-    return template.replace(/\{\{(query|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old|linkedin_window)\}\}/g, (_, k: string) => String(derived(k)));
+    // `{{query_url}}`: el término codificado para ir dentro de una URL de búsqueda (LinkedIn A); un «&» no se come los filtros.
+    return template.replace(/\{\{(query|query_url|location|country|country_lc|country_iso|country_name|country_slug|max_items|hours_old|linkedin_window)\}\}/g, (_, k: string) => String(derived(k)));
   }
   if (Array.isArray(template)) return template.map(t => fillTemplate(t, vars));
   if (template && typeof template === 'object') return Object.fromEntries(Object.entries(template).map(([k, v]) => [k, fillTemplate(v, vars)]));
