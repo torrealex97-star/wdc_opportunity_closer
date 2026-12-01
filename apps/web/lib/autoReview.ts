@@ -20,6 +20,12 @@ export const MIN_SCORE = 55;
 export const MIN_DESCRIPTION = 40;
 /** Parte de la ventana de revisión que se reserva a los borradores MÁS ANTIGUOS, para que ninguna fuente quede sin juzgar por puntuar menos. */
 export const OLDEST_SHARE = 1 / 3;
+/**
+ * Borradores que se juzgan por pasada (2026-12-01). Antes era «cupo de aprobaciones + 20» (≤ 120), pero retirar no gasta cupo: con ~514
+ * borradores nuevos al día y ≤ 240 juzgados, la cola llegó a 944 y lo flojo nunca se juzgaba. Juzgar es determinista y las escrituras van
+ * en lotes de 100; el tope de APROBACIONES (`DAILY_CAP`) sigue mandando igual.
+ */
+export const REVIEW_WINDOW = 300;
 /** Días desde la publicación a partir de los cuales una oferta ya no se aprueba (criterio de frescura del propietario, 2026-11-29). */
 export const FRESH_DAYS = 10;
 
@@ -152,7 +158,7 @@ export async function runAutoReview(deps: AutoDeps = {}): Promise<AutoSummary> {
 
   const now = new Date().toISOString();
   // Solo borradores vivos, por puntuación: si hay más que tope, entran las mejores y el resto espera a mañana.
-  const limit = Math.min(remaining + 20, 120);
+  const limit = REVIEW_WINDOW;
   const base = `external_offers?org_id=eq.${ORG}&editorial_status=eq.draft&expires_at=gt.${encodeURIComponent(now)}&select=id,title,company,description,location,salary,role,score,spain,verified_result,market,market_basis,red_flags,url,posted_at`;
   const [response, oldestResponse] = await Promise.all([
     serviceRest(`${base}&order=score.desc&limit=${limit}`),

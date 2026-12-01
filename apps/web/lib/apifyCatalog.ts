@@ -59,8 +59,10 @@ const CURATED: Portal[] = [
   {
     // El esquema de `haketa/infojobs-scraper` no se pudo leer entero en su página pública (2026-11-23): se mantiene la
     // entrada genérica de la app y se rota el término (una búsqueda al día) para cubrir closer, setter y televenta.
-    id: 'infojobs', source: 'apify-infojobs', name: 'InfoJobs', maxItems: 200, testItems: 10, query: 'closer ventas',
-    queries: ['closer ventas', 'setter ventas', 'televenta', 'comercial a distancia', 'cold calling'],
+    // 2026-12-01: «comercial a distancia» trajo 199 ofertas y 0 de perfil por 0,46 USD (74 % del gasto de Apify del día): sale y entra «cerrador
+    // de ventas». El tope baja de 200 a 100 resultados: la mitad de coste por ejecución con el mismo término.
+    id: 'infojobs', source: 'apify-infojobs', name: 'InfoJobs', maxItems: 100, testItems: 10, query: 'closer ventas',
+    queries: ['closer ventas', 'setter ventas', 'televenta', 'cerrador de ventas', 'cold calling'],
     plain: 'El portal de empleo más usado en España. Si ya tienes la clave oficial de InfoJobs en la pestaña APIs, esa vía es gratuita y preferible.',
     recipes: [{ actor: 'haketa/infojobs-scraper', name: 'Buscador de InfoJobs' }],
   },
@@ -131,7 +133,7 @@ const CURATED: Portal[] = [
   },
   {
     id: 'infoempleo', source: 'apify-infoempleo', name: 'Infoempleo', maxItems: 100, testItems: 10, query: 'closer de ventas',
-    queries: ['closer de ventas', 'setter de ventas', 'televenta', 'comercial a distancia'],
+    queries: ['closer de ventas', 'setter de ventas', 'televenta', 'cerrador de ventas'],
     plain: 'Portal de empleo en España: ofertas comerciales y de televenta.',
     recipes: [
       { actor: 'bibian/infoempleo-jobs-scraper', name: 'Buscador de Infoempleo',

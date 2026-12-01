@@ -118,6 +118,10 @@ step('LinkedIn B/C e InfoJobs: la plantilla de cada actor se rellena con su camp
   const infojobs = portalById('infojobs');
   assert.ok(infojobs.queries.length >= 5 && infojobs.queries[0] === infojobs.query, 'InfoJobs rota términos');
   for (const term of infojobs.queries) assert.ok(typeof term === 'string' && term.length > 3);
+  // 2026-12-01 (ciclo SOFIA, medido): «comercial a distancia» trajo 199 ofertas en InfoJobs y 0 de closer/setter/cold caller por 0,46 USD
+  // (el 74 % del gasto de Apify del día). Fuera de los portales de pago y tope de resultados de InfoJobs en 100.
+  for (const id of ['infojobs', 'infoempleo']) assert.ok(!portalById(id).queries.includes('comercial a distancia'), `${id} sin «comercial a distancia»`);
+  assert.ok(infojobs.maxItems <= 100, `InfoJobs pide como mucho 100 resultados (pide ${infojobs.maxItems})`);
 });
 
 // Ventana de fechas variable (2026-11-29): solo donde la plantilla declara el hueco; el resto de actores no cambia.
