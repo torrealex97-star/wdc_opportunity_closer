@@ -83,7 +83,11 @@ const CURATED: Portal[] = [
       // `aiLanguageFilter[]` («Spanish»: así EE. UU. solo trae ofertas en español).
       { actor: 'fantastic-jobs/advanced-linkedin-job-search-api', name: 'Base LinkedIn (Fantastic.jobs)',
         inputTemplate: { titleSearch: ['{{query}}'], locationSearch: ['{{country_name}}'], timeRange: '7d', limit: '{{max_items}}', removeAgency: true, descriptionType: 'text', aiLanguageFilter: ['Spanish'] } },
-      { actor: 'curious_coder/linkedin-jobs-scraper', name: 'Buscador de LinkedIn A' },
+      // A: esquema leído el 2026-12-01 (`urls[]` de búsqueda de LinkedIn + `limitPerSource`). Sin plantilla LinkedIn le devolvía
+      // EE. UU. en inglés (14 d: 320 ofertas, 0 de España). Ahora busca como el propietario: `geoId` 105646813 = España,
+      // `f_WT=2` remoto y `f_TPR` la ventana de la pasada (semana o 24 h). Una URL por pasada: mismo coste (~1 US$ por 1.000).
+      { actor: 'curious_coder/linkedin-jobs-scraper', name: 'Buscador de LinkedIn A',
+        inputTemplate: { urls: ['https://www.linkedin.com/jobs/search/?keywords={{query_url}}&geoId=105646813&f_WT=2&f_TPR={{linkedin_window}}'], limitPerSource: '{{max_items}}' } },
       // Esquemas leídos en la página pública de entrada (2026-11-23). B: `keyword` y `locations` son listas (una búsqueda por
       // término y ubicación: España, LatAm y EE. UU., los tres mercados del producto, para que no mande solo EE. UU.);
       // `publishedAt` r604800 = última semana; sin agencias de reclutamiento ni prácticas/recepción/conductor; únicos para no pagar duplicados. C: `keywords` obligatorio y `location` por defecto
