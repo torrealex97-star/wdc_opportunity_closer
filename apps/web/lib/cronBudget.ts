@@ -4,6 +4,14 @@
 // la siguiente ejecución continúa. El total interno debe quedar MUY por debajo de `maxDuration` (arranque en frío, middleware).
 export const DEFAULT_TOTAL_MS = 40_000;
 export const MIN_STEP_MS = 3_000;
+// Tiempo del cron que se guarda para Apify cuando va a poder lanzar: sus 9 s de techo más margen. Sin esto las etapas anteriores (techos que suman más que el
+// total) se lo comían y Apify anotaba «0 de N arrancó · sin tiempo en el presupuesto» cada día (2026-11-27 y 2026-11-28).
+export const APIFY_RESERVE_MS = 11_000;
+// Tiempo guardado para la revisión automática, la etapa que convierte lo recogido en publicado. Va al final y el 2026-12-02 no llegó a correr
+// (726 recibidas a las 06:00, 0 juzgadas; cola de 944 a 1.191). Juzgar es rápido (2 lecturas y escrituras por lotes): 6 s bastan para cientos.
+export const REVIEW_RESERVE_MS = 6_000;
+/** Reserva escalonada: al empezar se guardan Apify (si va a lanzar) y la revisión; en el turno de Apify solo la revisión; antes de juzgar, nada. */
+export const reservePlan = (apify: boolean) => ({ start: (apify ? APIFY_RESERVE_MS : 0) + REVIEW_RESERVE_MS, atApify: REVIEW_RESERVE_MS });
 
 export type Budget = {
   end: number; remaining(): number; expired(): boolean;

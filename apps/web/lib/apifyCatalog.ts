@@ -44,8 +44,9 @@ const CURATED: Portal[] = [
     // Indeed: las tres recetas están auditadas (`apps/api/career/source_audit.json`) y su esquema se leyó en la página pública de
     // entrada de cada actor (2026-11-23). Las anteriores (boncross, chuckling_hemp, ayeeyee) no estaban auditadas y fallaban con
     // «No se pudo leer el esquema». Cada una lleva su plantilla: los campos y el formato del país NO coinciden entre ellas.
+    // 2026-12-02: «asesor comercial» → «cerrador de ventas» (83 ofertas, 0 de perfil, 0,50 USD en una pasada).
     id: 'indeed', source: 'apify-indeed', name: 'Indeed (España)', maxItems: 200, testItems: 10, query: 'closer de ventas',
-    queries: ['closer de ventas', 'setter de ventas', 'cold caller', 'televenta', 'closer high ticket', 'asesor comercial'],
+    queries: ['closer de ventas', 'setter de ventas', 'cold caller', 'televenta', 'closer high ticket', 'cerrador de ventas'],
     plain: 'Uno de los portales con más ofertas comerciales en España.',
     recipes: [
       { actor: 'misceres/indeed-scraper', name: 'Buscador de Indeed A',
