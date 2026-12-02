@@ -765,7 +765,7 @@ await step('Apify sencillo: portales con buscadores de repuesto (arranque fallid
   let r = await post({ action: 'search_now', portal: 'indeed', test: true }); assert.equal(r.status, 202, JSON.stringify(r.json));
   assert.equal(r.json.fallback, true); assert.equal(r.json.recipe, 'Buscador de Indeed B'); assert.match(r.json.message, /Prueba lanzada en Indeed/);
   const c = state.apifyCalls.at(-1); assert.equal(c.actor, 'kaix~indeed-scraper'); assert.equal(state.apifyCalls.length, calls + 1);
-  assert.equal(c.query.maxItems, '10', 'la prueba pide solo 10 elementos'); assert.equal(c.query.maxTotalChargeUsd, '0.5', 'tope duro de gasto por prueba'); assert.ok(['closer de ventas', 'setter de ventas', 'cold caller', 'televenta', 'closer high ticket', 'asesor comercial'].includes(c.input.keyword), `plantilla propia de kaix: keyword con el término del día (${c.input.keyword})`); assert.equal(c.input.country, 'ES'); assert.ok(!('cookies' in c.input), 'sin credenciales');
+  assert.equal(c.query.maxItems, '10', 'la prueba pide solo 10 elementos'); assert.equal(c.query.maxTotalChargeUsd, '0.5', 'tope duro de gasto por prueba'); assert.ok(['closer de ventas', 'setter de ventas', 'cold caller', 'televenta', 'closer high ticket', 'cerrador de ventas'].includes(c.input.keyword), `plantilla propia de kaix: keyword con el término del día (${c.input.keyword})`); assert.equal(c.input.country, 'ES'); assert.ok(!('cookies' in c.input), 'sin credenciales');
   const failedStart = state.apifyRuns.find(x => x.status === 'FAILED' && /noarranco/.test(x.run_id)); assert.ok(failedStart && failedStart.error, 'el intento fallido queda en el historial');
   assert.equal((await post({ action: 'search_now', portal: 'indeed' })).status, 409, 'ya hay una búsqueda en curso'); assert.match((await post({ action: 'search_now', portal: 'indeed' })).json.detail, /en curso/);
   // 2) esa ejecución termina FALLIDA → al recoger, se lanza sola el siguiente buscador
@@ -1073,7 +1073,10 @@ await step('Waterfall: el cron para al cumplir el objetivo y lo declara; con hue
   assert.equal(stopped.status, 200);
   assert.equal(stopped.json.waterfall.target, 0); assert.equal(stopped.json.waterfall.gap_before, 0);
   // «unlocker» (páginas de empleo de empresas) lee gratis aunque el objetivo esté cumplido; lo que no puede hacer es pagar.
-  const paidStages = stopped.json.waterfall.stages.filter(s => s.id !== 'unlocker');
+  // «auto_review» (2026-12-02) es la revisión por reglas: no gasta y corre siempre que haya reloj; no es una etapa de pago.
+  const paidStages = stopped.json.waterfall.stages.filter(s => s.id !== 'unlocker' && s.id !== 'auto_review');
+  const review = stopped.json.waterfall.stages.find(s => s.id === 'auto_review');
+  assert.ok(review && /juzgada\(s\)/.test(review.why), `la revisión deja su etapa en el registro del cron: ${JSON.stringify(review)}`);
   assert.ok(paidStages.length >= 3, 'constan las etapas de pago');
   assert.ok(paidStages.every(s => s.ran === false || /\[mínimo diario\]/.test(s.why)), 'lo que corre con el objetivo cumplido es solo el mínimo diario y lo dice');
   assert.ok(paidStages.every(s => /\[mínimo diario\]/.test(s.why)), `cada etapa de pago declara que fue por el mínimo y qué pasó (sin clave, desactivada, sin resultado…): ${JSON.stringify(paidStages)}`);

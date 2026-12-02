@@ -23,15 +23,12 @@ import { CRON_LOG_SOURCE, ORG, recordSpend, refreshVigencia } from '../../../../
 import { FLOOR_LIMITS, apifyStageWhy, floorDue, lastRanByStage, stageNote, type StageRow } from '../../../../lib/spendFloor';
 import { pagedRest } from '../../../../lib/supabaseAuth';
 import { checkEngine } from '../../../../lib/engineAlert';
-import { createBudget, MIN_STEP_MS, totalFromEnv } from '../../../../lib/cronBudget';
+import { APIFY_RESERVE_MS, createBudget, MIN_STEP_MS, reservePlan, totalFromEnv } from '../../../../lib/cronBudget';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-// Tiempo del cron que se guarda para Apify cuando va a poder lanzar: sus 9 s de techo más margen. Sin esto las etapas anteriores (techos que suman más que el
-// total) se lo comían y Apify anotaba «0 de N arrancó · sin tiempo en el presupuesto» cada día (2026-11-27 y 2026-11-28).
-const APIFY_RESERVE_MS = 11_000;
 
 // Un paso que falla no tumba el cron, pero deja rastro en los logs de Vercel (antes parecía «truncado» o «sin motor»).
 const failed = <T,>(step: string, fallback: T) => (error: unknown): T => {
@@ -76,8 +73,11 @@ export async function GET(request: NextRequest) {
     : null;
   const floorOf = (id: string) => !canSpend() && floorDue(id, stageHistory);
   // Solo se reserva si Apify puede lanzar de verdad (hay hueco de objetivo o le toca su mínimo diario): si no, las demás etapas conservan todo el reloj.
-  if (canSpend() || floorOf('apify')) budget.reserve(APIFY_RESERVE_MS);
-  const apifyReserved = budget.reserved();
+  // La revisión automática también tiene su reserva (2026-12-02): sin ella, la pasada recogía cientos de ofertas y no juzgaba ninguna.
+  const willLaunchApify = canSpend() || floorOf('apify');
+  const reserve = reservePlan(willLaunchApify);
+  budget.reserve(reserve.start);
+  const apifyReserved = willLaunchApify ? APIFY_RESERVE_MS : 0;
   // Tras cada etapa se RECUENTA lo cualificado y pendiente (no se estima con `accepted`, que incluye ofertas ya vistas
   // que solo se actualizaron). Sin tiempo para recontar se mantiene el hueco; si el recuento falla, es desconocido y no se gasta.
   const recount = async (current: number | null): Promise<number | null> => {
@@ -190,7 +190,7 @@ export async function GET(request: NextRequest) {
   // Nivel de pago opt-in: con APIFY_SKIP_IF_GOOD_PER_DAY, si las fuentes gratuitas ya cubren el objetivo no se lanza gasto nuevo
   // (lo ya lanzado sí se recoge). Sin esa variable, comportamiento de siempre. El waterfall añade su propio freno:
   // sin hueco de objetivo no se lanza ningún actor nuevo.
-  budget.release(); // lo reservado vuelve a estar disponible: ahora le toca a Apify
+  budget.reserve(reserve.atApify); // la parte de Apify vuelve a estar disponible; la de la revisión sigue guardada
   const paid = budget.remaining() >= MIN_STEP_MS ? skipPaidTier(await loadMetrics().catch(() => null)) : { skip: true as const };
   const apifyFloor = floorOf('apify');
   // Apify gasta por ejecución y no pasa por el medidor: antes de lanzar se comprueba el tope global del mes con una ejecución de reserva (1 US$).
@@ -209,10 +209,13 @@ export async function GET(request: NextRequest) {
   if (detail?.truncated) budget.cut('detail');
   // Cualificación automática al final: primero aprueba por reglas lo que cumple hechos comprobables y,
   // si queda hueco de tope y la IA está en vivo, le pasa solo las dudosas. Un fallo no tumba el resto.
+  budget.release(); // ahora sí: todo lo que queda es para juzgar
   const auto = budget.remaining() >= MIN_STEP_MS
     ? await runAutoReview({ deadline: budget.end }).catch(failed('auto_review', { checked: 0, approved: 0, exceptions: 0, used_before: null, cap: 0, by_reason: {}, ai: null, truncated: true }))
     : (budget.cut('auto'), { checked: 0, approved: 0, exceptions: 0, used_before: null, cap: 0, by_reason: {}, ai: null, truncated: true });
   if (auto.truncated) budget.cut('auto');
+  // Rastro de la revisión en el registro de etapas: el 2026-12-02 no había forma de ver que no había corrido.
+  stages.push({ id: 'auto_review', ran: auto.checked > 0, why: `${auto.checked} juzgada(s): ${auto.approved} aprobada(s), ${'withdrawn' in auto ? auto.withdrawn ?? 0 : 0} retirada(s), ${auto.exceptions} a revisión humana${auto.truncated ? ' (cortada por tiempo)' : ''}.` });
   // Pool del motor cloud (catálogo de la superficie de alumna): el mismo criterio, al final del
   // presupuesto. Clasifica con reglas, verifica el enlace y publica lo abierto; lo que no encaja se
   // retira con su motivo en vez de esperar a una persona. Sin motor configurado devuelve null y el

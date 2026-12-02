@@ -126,6 +126,10 @@ step('LinkedIn B/C e InfoJobs: la plantilla de cada actor se rellena con su camp
   // (el 74 % del gasto de Apify del día). Fuera de los portales de pago y tope de resultados de InfoJobs en 100.
   for (const id of ['infojobs', 'infoempleo']) assert.ok(!portalById(id).queries.includes('comercial a distancia'), `${id} sin «comercial a distancia»`);
   assert.ok(infojobs.maxItems <= 100, `InfoJobs pide como mucho 100 resultados (pide ${infojobs.maxItems})`);
+  // 2026-12-02 (ciclo SOFIA, medido): «asesor comercial» en Indeed trajo 83 ofertas, 17 nuevas y 0 de closer/setter/cold caller por 0,50 USD
+  // (el 49 % del gasto de Apify del día). Mismo patrón que InfoJobs: fuera el comercial genérico de los portales de pago.
+  for (const portal of PORTALS.filter(p => p.queries)) assert.ok(!portal.queries.includes('asesor comercial'), `${portal.id} sin «asesor comercial»`);
+  assert.ok(portalById('indeed').queries.includes('cerrador de ventas'), 'Indeed busca «cerrador de ventas» en su lugar');
 });
 
 // Ventana de fechas variable (2026-11-29): solo donde la plantilla declara el hueco; el resto de actores no cambia.

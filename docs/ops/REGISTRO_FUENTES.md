@@ -1,7 +1,7 @@
 # Registro de fuentes (memoria persistente de SOFIA)
 
 **Desde el 30-nov las incidencias viven en Supabase (`source_incidents`) y se ven en el panel «Misión»**; este fichero guarda el ranking
-y la lectura del mes. 01-dic: 11 abiertas y 4 resueltas (cron de Apify cerrada como IMPROVED; nuevas InfoJobs y auto-review). Sembradas el 30-nov: 9 abiertas (LinkedIn, Jooble, cron de Apify, Indeed, Trabajos, Upwork, Elempleo, Facebook,
+y la lectura del mes. 02-dic: 11 abiertas y 3 resueltas; actualizadas auto-review (sin reloj en el cron), Indeed (término genérico) y LinkedIn (primera pasada con búsqueda por país). 01-dic: 11 abiertas y 4 resueltas (cron de Apify cerrada como IMPROVED; nuevas InfoJobs y auto-review). Sembradas el 30-nov: 9 abiertas (LinkedIn, Jooble, cron de Apify, Indeed, Trabajos, Upwork, Elempleo, Facebook,
 motor gratuito) y 3 resueltas (Company y Jooble de Apify sustituidas, SimplyHired sin demanda).
 
 Una fila por fuente. **Estado** §8.5 del prompt (RECOVERED · IMPROVED · NO_DEMAND · BLOCKED · TECHNICAL_BLOCKER · REPLACED ·
@@ -20,11 +20,11 @@ Medido el **2026-11-30** (*verified*, base real, solo lectura). Ventanas: 30 d (
 | jooble (API gratuita, ES) | 85 | 33 (**52**) | 0 | 0 | IMPROVED (en prueba) | KEYWORD_FAILURE: «closer remoto» 16 → 0 de perfil (empareja cualquier remoto); cae un 37 % semana a semana | 30-nov: «closer remoto» → «appointment setter»; medir por `raw.query` · 03-dic |
 | rapidapi-jsearch | 63 | 63 (0) | ~0,06 USD | ~0,001 USD | ACTIVE · crece | La más barata por válida; 1 búsqueda por pasada | Escalar búsquedas dentro de `provider_budget.jsearch` (5 USD) · 02-dic |
 | brightdata-linkedin (feed) | 18 | 18 (0) | ~0,32 USD | ~0,02 USD | ACTIVE | — | Mantener · 07-dic |
-| apify-indeed | 10 (47 con comercial) | 10 (0) | 1,09 USD | ~0,11 USD | BLOCKED → recuperable | Presupuesto del mes agotado (9,35/10) el 30-nov | Tope subido a 15 USD (orden del propietario); comprobar arranque el 01-dic |
+| apify-indeed | 10 (47 con comercial) | 10 (0) | 1,09 USD + 0,56 USD (01-02 dic) | ~0,11 USD | INVESTIGATING | 01-dic: 18 de perfil → 8 aprobadas, 10 sin juzgar (cron sin reloj para la revisión). 02-dic: KEYWORD_FAILURE «asesor comercial» 83 ofertas, 0 de perfil, 0,50 USD (49 % del gasto de Apify) | 02-dic: «asesor comercial» → «cerrador de ventas» · 04-dic |
 | apify-infojobs | 6 (46 con comercial) | 3 (3) | 0,55 USD | ~0,09 USD | INVESTIGATING | Sin tiempo en el cron (1 de 15 arrancaba) | Lanzamiento en paralelo (30-nov); medir arranques · 01-dic |
 | apify-trabajos | 4 | 4 (0) | 0,16 USD | ~0,04 USD | ACTIVE · bajo | 79 nuevas el 30-nov y 0 de perfil («closer high ticket») | Revisar sus términos (KEYWORD_FAILURE probable) · 03-dic |
 | apify-milanuncios | 4 de 10 | 4 (0) | 0,08 USD | ~0,02 USD | ACTIVE · sin programa diario | Mejor tasa de validez de Apify (40 %) y no está en el cron diario | **Experimento propuesto:** programarla a diario · 01-dic |
-| apify-linkedin | **0 de 241** | 0 (0) | 0,62 USD | ∞ | INVESTIGATING | SEARCH_SCOPE_FAILURE: la receta con filtro de español (Fantastic.jobs) devuelve 0 y el respaldo «Buscador A» (`curious_coder`, sin esquema leído) trae EE. UU. en inglés (puntuación media 9) | 30-nov: «Buscador A» retirado (`inactive`). Pendiente: por qué Fantastic.jobs da 0 (leer su salida) · 02-dic |
+| apify-linkedin | **0 de 241** → 02-dic: 28 de España de 93 nuevas | 0 (0) | 0,62 USD + 0,20 USD (02-dic) | ∞ → medir | IMPROVED | SEARCH_SCOPE_FAILURE resuelto en parte: el Buscador A corría sin plantilla (EE. UU.). 01-dic: URL de LinkedIn por país (ES/MX/CO/EE. UU., remoto, PR #221/#222). 1.ª pasada («closer digital»): 98 resultados, 93 nuevas, 28 de España, 4 de perfil (3 ≥ 55 en cola). Coste 0,20 USD: ~2 USD/1.000, el doble de lo estimado | Medir aprobadas por país y término; si el CPOV no baja de ~0,05 USD, bajar `limitPerSource` · 03-dic |
 | apify-upwork | 0 de 120 | 0 | 0,32 USD | ∞ | INVESTIGATING | CLASSIFICATION/SEARCH_SCOPE: encargos en inglés de clientes no hispanos (puntuación 0) | Probar términos en español o retirar · 03-dic |
 | apify-company (Greenhouse) | 0 de 100 | 0 | 0,18 USD | ∞ | REPLACED | Duplica el colector gratuito de tableros ATS (`boards_collect`); 100 % `sin_perfil` | 30-nov: fuera del programa diario |
 | apify-jooble | 0 de 20 | 0 | 0,05 USD | ∞ | REPLACED | Duplica la API gratuita de Jooble | 30-nov: fuera del programa diario |
@@ -36,3 +36,10 @@ Medido el **2026-11-30** (*verified*, base real, solo lectura). Ventanas: 30 d (
 
 **Lectura del mes (hecho, no hipótesis):** tres rutas casi gratuitas (Google Jobs, Jooble, JSearch) dan el **90 %** de las válidas (428 de
 ~478). Apify dio ~27 válidas por ~4,6 USD (≈ 0,17 USD/válida), unas 50 veces más cara por oferta que Google Jobs.
+
+**02-dic (ciclo 4):** el cuello de botella no es la recogida sino el juicio. La pasada de las 06:00 recibió 726 ofertas y la revisión automática
+**no juzgó ninguna** (última, 16:33 del 01-dic): va al final del cron y Apify, vigencia y descripciones agotaban los 40 s. La cola de borradores
+subió de 944 a 1.191 (251 con puntuación ≥ 55). Arreglo: reserva de 6 s para la revisión (`reservePlan`) y su etapa en el registro del cron.
+Las pasadas extra de GitHub Actions no son fiables: la de las 12:37 corrió a las 16:33 y las de 18:37 y 00:37 no corrieron (GitHub retrasa o
+descarta los programados con carga).
+

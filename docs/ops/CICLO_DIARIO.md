@@ -2,6 +2,55 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-02 · ciclo 4 (tarea programada, 07:24 UTC)
+
+Formato §19 de SOFIA v3. Real = *verified* (base, solo lectura salvo lo indicado); hipótesis marcadas. Fase 0: Supabase y Tavily cargados, repo con push.
+
+**1. KPIs (24 h).** Recibidas 778 · nuevas 478 · de perfil nuevas 108 · **válidas nuevas 19** · aprobadas de perfil **41** (ayer 33) · aprobadas
+totales 64 · retiradas 166 · coste **≈ 1,31 USD** (Apify 1,01 · Google Jobs 0,20 · Bright Data 0,08 · JSearch 0,02) · **CPOV ≈ 0,069 USD** (ayer
+0,037). Cola: **1.191 borradores** (ayer 944; 201 de perfil, 251 ≥ 55) · 11 en `needs_review`.
+
+**2. Ranking del día (nuevas → de perfil → aprobadas de perfil):** Google Jobs 40 → 40 → **12** · JSearch 19 → 19 → **7** · Trabajos 87 → 20 → 0 (19 ≥ 55
+en cola) · Talent 42 → 13 → 0 · Jooble 67 → 6 → 0 · Milanuncios 13 → 4 → 0 · **LinkedIn Apify 93 → 4 → 0 (28 de España)** · Computrabajo 100 → 2 → 0
+(0,30 USD) · **Indeed 17 → 0 → 0 (0,50 USD)**. Las aprobadas de hoy salen de la pasada de las 16:33 de ayer: la de hoy no juzgó (punto 3).
+
+**3. Fuentes recuperadas / mejoradas**
+- *Revisión automática* — **causa encontrada.** La pasada de las 06:00 recibió 726 ofertas y la revisión **no juzgó ninguna** (última a las 16:33 del
+  01-dic). Va al final del cron y Apify (reserva de 11 s), vigencia (5 s) y descripciones (8 s) agotaban los 40 s. El experimento de ayer (ventana
+  300) no podía funcionar sin reloj: la cola subió de 944 a 1.191. **Arreglo:** reserva de 6 s solo para juzgar (`reservePlan`: al empezar
+  Apify + revisión; en el turno de Apify solo la revisión; se libera justo antes de juzgar) y la etapa `auto_review` queda en el registro del cron
+  (antes no había forma de ver que no corría). `cronbudget.mjs` (paso nuevo, rojo → verde).
+- *LinkedIn (Apify)* — primera pasada con búsqueda por país (PR #221/#222): 98 resultados, 93 nuevos, **28 de España (antes 0 en 14 días)**, 4 de
+  perfil con «closer digital» (3 ≥ 55, en cola). Coste 0,20 USD, el doble de lo estimado (~2 USD/1.000). IMPROVED; se mide el 03-dic.
+- *Indeed* — de las 18 de perfil del 01-dic: 8 aprobadas y 10 siguen sin juzgar (mismo cuello).
+
+**4. Fuentes optimizadas (cambios de hoy, *tested* rojo → verde)**
+- *Indeed (Apify)* — «asesor comercial»: 83 ofertas, 17 nuevas y **0 de perfil por 0,50 USD = 49 % del gasto de Apify del día**. Mismo patrón que
+  InfoJobs ayer. Sustituido por «cerrador de ventas»; el test exige que ningún portal de pago rote «asesor comercial». `apify-queries.mjs`.
+
+**5. Keywords:** ganadoras «televenta» en Trabajos (87 nuevas → 20 de perfil) y Talent (42 → 13); «closer digital» en LinkedIn (93 → 4, 28 de España).
+Ineficaces: «asesor comercial» en Indeed (sustituida), «appointment setter» en Computrabajo (100 → 2, 0,30 USD el 01-dic, LatAm).
+
+**6. Puntos ciegos**
+1. *Hecho:* el cron no dejaba rastro de la revisión; dos días de «la cola no baja» sin ver que la etapa no corría. Corregido (etapa en el registro).
+2. *Hecho:* las pasadas extra de GitHub Actions no son fiables: la de las 12:37 corrió a las 16:33; las de 18:37 y 00:37 no corrieron.
+3. *Hecho:* InfoJobs no corrió hoy con sus términos nuevos: Indeed se comió el ritmo diario de gasto a las 06:01 y a las 06:43 todo quedó aplazado.
+4. *Hipótesis:* el término por defecto de los actores sin rotación (`QUERIES` de `apify.ts`) aún incluye «asesor comercial» y «ejecutivo comercial».
+
+**7. Experimento:** *reserva de la revisión.* Hipótesis: con 6 s garantizados, cada pasada juzga ≥ 200 borradores; la cola baja de 1.191 a < 800 en 2
+días y las aprobadas de perfil suben a ≥ 50/día, sin tocar `MIN_SCORE` ni `DAILY_CAP`. Medir con la etapa `auto_review` del registro el 03 y 04-dic.
+Riesgo: las etapas gratuitas pierden 6 s; si sus nuevas de perfil caen > 20 %, se baja a 4 s.
+
+**8. Incidencias:** actualizadas en `source_incidents`: auto-review (causa: sin reloj en el cron), Indeed (KEYWORD_FAILURE) y LinkedIn (1.ª medida).
+
+**9. Plan de mañana:** 1) etapa `auto_review`: ¿cuántas juzga cada pasada y baja la cola?; 2) LinkedIn: aprobadas por país y coste por válida;
+3) InfoJobs e Indeed con sus términos nuevos (si el ritmo de gasto los deja correr).
+
+**10. Estado general.** Funciona: Google Jobs y JSearch (19 aprobadas de perfil hoy por ~0,22 USD), LinkedIn ya trae España. Limita: la revisión sin
+reloj (arreglada hoy) y el gasto de Apify en términos genéricos. Riesgo: pasadas extra que no corren. Mejora esperada: +10-20 aprobadas de perfil/día.
+
+**No medido:** motor gratuito (proxy).
+
 ## 2026-12-01 · ciclo 3 (tarea programada, 07:23 UTC)
 
 Formato §19 de SOFIA v3. Real = *verified* (base, solo lectura salvo lo indicado); hipótesis marcadas. Fase 0: Supabase y Tavily cargados, repo con push.
