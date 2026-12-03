@@ -182,6 +182,14 @@ export async function listRuns(limit = 15): Promise<RunRow[] | null> {
 
 export type StartResult = { ok: true; run_id: string } | { ok: false; error: string };
 // Tope duro de gasto por ejecución que se le pide a Apify (`maxTotalChargeUsd`): vale para actores de pago por evento/resultado.
+/** Opciones fijas por actor que la entrada adaptada no deduce del esquema. Talent: sin `includeDetails` devuelve una referencia en vez de la
+ *  descripción (154 de 154 ofertas vacías, 2026-12-03) y todas acababan en revisión humana por `sin_descripcion`. Cobra por resultado
+ *  (0,0015 US$/oferta, página pública leída el 2026-12-03), así que leer el detalle no sube el coste; `daysOld` evita pagar ofertas de > 10 días. */
+const INPUT_EXTRAS: Record<string, Record<string, unknown>> = {
+  'blackfalcondata/talent-com-jobs-scraper': { includeDetails: true, daysOld: 10 },
+};
+export const inputExtrasFor = (actor: string): Record<string, unknown> => ({ ...(INPUT_EXTRAS[actor.toLowerCase()] ?? {}) });
+
 export const RUN_CAP_USD = 2, TEST_CAP_USD = 0.5;
 export async function startRun(actor: ActorRow, by: string, publicBase: string, opts: { maxChargeUsd?: number; vars?: Partial<Vars>; /** Ventana de fechas pedida (h); solo se registra si la plantilla del actor la admite. */ window?: number } = {}): Promise<StartResult> {
   const token = await apifyToken(); if (!token) return { ok: false, error: 'Guarda antes la clave de Apify en la pestaña APIs.' };
@@ -203,6 +211,7 @@ export async function startRun(actor: ActorRow, by: string, publicBase: string, 
     if (adapted.missing.length) return { ok: false, error: `El actor exige campos que no sé rellenar (${adapted.missing.join(', ')}). Pega una plantilla de entrada con ellos.` };
     input = adapted.input;
   }
+  input = { ...input, ...inputExtrasFor(actor.actor) };
   const params = new URLSearchParams({ memory: String(actor.memory_mb), timeout: String(actor.timeout_s), maxItems: String(actor.max_items), maxTotalChargeUsd: String(opts.maxChargeUsd ?? RUN_CAP_USD) });
   const hook = webhookToken() ? Buffer.from(JSON.stringify([{ eventTypes: ['ACTOR.RUN.SUCCEEDED', 'ACTOR.RUN.FAILED', 'ACTOR.RUN.TIMED_OUT', 'ACTOR.RUN.ABORTED'], requestUrl: `${publicBase}/api/apify/webhook?t=${webhookToken()}` }])).toString('base64') : '';
   if (hook) params.set('webhooks', hook);

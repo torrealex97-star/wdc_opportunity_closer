@@ -1,7 +1,7 @@
 # Registro de fuentes (memoria persistente de SOFIA)
 
 **Desde el 30-nov las incidencias viven en Supabase (`source_incidents`) y se ven en el panel «Misión»**; este fichero guarda el ranking
-y la lectura del mes. 02-dic: 11 abiertas y 3 resueltas; actualizadas auto-review (sin reloj en el cron), Indeed (término genérico) y LinkedIn (primera pasada con búsqueda por país). 01-dic: 11 abiertas y 4 resueltas (cron de Apify cerrada como IMPROVED; nuevas InfoJobs y auto-review). Sembradas el 30-nov: 9 abiertas (LinkedIn, Jooble, cron de Apify, Indeed, Trabajos, Upwork, Elempleo, Facebook,
+y la lectura del mes. 03-dic: auto-review RECOVERED (cola 1.191 → 520); Talent con causa (descripción vacía sin `includeDetails`, arreglado). 02-dic: 11 abiertas y 3 resueltas; actualizadas auto-review (sin reloj en el cron), Indeed (término genérico) y LinkedIn (primera pasada con búsqueda por país). 01-dic: 11 abiertas y 4 resueltas (cron de Apify cerrada como IMPROVED; nuevas InfoJobs y auto-review). Sembradas el 30-nov: 9 abiertas (LinkedIn, Jooble, cron de Apify, Indeed, Trabajos, Upwork, Elempleo, Facebook,
 motor gratuito) y 3 resueltas (Company y Jooble de Apify sustituidas, SimplyHired sin demanda).
 
 Una fila por fuente. **Estado** §8.5 del prompt (RECOVERED · IMPROVED · NO_DEMAND · BLOCKED · TECHNICAL_BLOCKER · REPLACED ·
@@ -31,7 +31,8 @@ Medido el **2026-11-30** (*verified*, base real, solo lectura). Ventanas: 30 d (
 | apify-simplyhired | 0 de 10 | 0 | 0,11 USD | ∞ | NO_DEMAND | Mercado EE. UU. en inglés, fuera del criterio de idioma | 30-nov: fuera del programa diario |
 | apify-elempleo | 0 de 30 | 0 | 0,20 USD | ∞ | INVESTIGATING | EXTRACTION_FAILURE probable (motivo dominante `no_es_oferta`) | Leer una muestra cruda · 04-dic |
 | apify-facebook / apify-skool / apify-telegram | 0 | 0 | 0,55 / 0,05 / — | ∞ | TECHNICAL_BLOCKER | Necesitan direcciones de grupos/canales que solo tiene el propietario | Propietario: añadir direcciones en Fuentes |
-| apify-eures, chiletrabajos, laborum, talent, tecnoempleo, infoempleo | 0-1 | 0-1 | ≤ 0,24 USD c/u | alto | INVESTIGATING | Volumen bajo o `sin_perfil`; sin diagnóstico por capa aún | Uno por ciclo, el de más gasto primero (eures) |
+| apify-talent | 73 nuevas · 45 de perfil (03-dic) | 3 (03-dic) | 0,0015 USD/oferta | alto | INVESTIGATING | 154/154 sin descripción: el actor solo la trae con `includeDetails` → `sin_descripcion` a humano | Activado `includeDetails` + `daysOld: 10` (03-dic); medir % con descripción el 04-dic |
+| apify-eures, chiletrabajos, laborum, tecnoempleo, infoempleo | 0-1 | 0-1 | ≤ 0,24 USD c/u | alto | INVESTIGATING | Volumen bajo o `sin_perfil`; sin diagnóstico por capa aún | Uno por ciclo, el de más gasto primero (eures) |
 | Motor gratuito (`closer-engine`: FreeHire, JobToday, Workable…) | — | — | 0 | — | UNKNOWN (no medido) | El proxy de la nube bloquea `/api/funnel`; la copia de Tavily es del 24-nov | Medir desde el panel del propietario o permitir el host · pendiente |
 
 **Lectura del mes (hecho, no hipótesis):** tres rutas casi gratuitas (Google Jobs, Jooble, JSearch) dan el **90 %** de las válidas (428 de

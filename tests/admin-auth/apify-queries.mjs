@@ -4,7 +4,8 @@
 // Uso: node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/apify-queries.mjs
 import assert from 'node:assert/strict';
 import { PORTALS, portalById, queryForDay, dayIndex } from '../../apps/web/lib/apifyCatalog.ts';
-import { adaptInput, fillTemplate, windowsFor, varsFor } from '../../apps/web/lib/apify.ts';
+import { adaptInput, fillTemplate, windowsFor, varsFor, inputExtrasFor } from '../../apps/web/lib/apify.ts';
+import { readFileSync } from 'node:fs';
 import { pickSearch } from '../../apps/web/lib/searchRules.ts';
 import { queriesFor } from '../../apps/web/lib/apifyCatalog.ts';
 import { ROLE_KEYWORDS, roleFromTitle } from '../../apps/web/lib/vocabulary.ts';
@@ -190,6 +191,16 @@ step('la regla elige sobre la lista real de LinkedIn: término del día, y si es
   const empty = { query: first.query, window_hours: 168, started_at: new Date(now - 30 * 3_600_000).toISOString(), status: 'SUCCEEDED', items_new: 0 };
   const next = pickSearch(terms, [empty], { now, windows: [168, 24], startIndex: dayIndex(now) });
   assert.deepEqual([next.query, next.window_hours, next.rule], [first.query, 24, 'otra_fecha']);
+});
+
+step('Talent pide la descripción completa (`includeDetails`) y solo ofertas de ≤ 10 días; cobra por resultado, así que no sube el coste', () => {
+  // Sin `includeDetails` el actor devuelve una referencia en vez de la descripción: 154 de 154 ofertas de Talent llegaron vacías (2026-12-03).
+  const extras = inputExtrasFor('blackfalcondata/talent-com-jobs-scraper');
+  assert.equal(extras.includeDetails, true); assert.equal(extras.daysOld, 10);
+  assert.deepEqual(inputExtrasFor('BlackFalconData/Talent-Com-Jobs-Scraper'), extras, 'el nombre del actor no distingue mayúsculas');
+  assert.deepEqual(inputExtrasFor('misceres/indeed-scraper'), {}, 'otros actores no cambian');
+  const src = readFileSync(new URL('../../apps/web/lib/apify.ts', import.meta.url), 'utf8');
+  assert.match(src, /input = \{ \.\.\.input, \.\.\.inputExtrasFor\(actor\.actor\) \}/, 'startRun añade los extras a la entrada, con plantilla o adaptada');
 });
 
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);
