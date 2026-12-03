@@ -2,7 +2,8 @@
 
 Qué lee (todo público, sin token y sin gastar crédito):
 
-- `apps/web/lib/apifyPortals.ts` → portales, primer buscador y repuestos, tope de elementos y plantilla.
+- `apps/web/lib/apifyCatalog.ts` ejecutado en Node → portales, buscadores y repuestos tal como los ve el panel (incluye los
+  curados y los `OVERRIDES`, que el módulo generado no tiene). Si Node no está, cae a `apifyPortals.ts` y lo dice.
 - La API pública de Apify → ficha del actor (precio por evento y por resultado) y esquema de entrada
   (`/v2/acts/<actor>` y `/v2/acts/<actor>/builds/default`).
 
@@ -18,6 +19,8 @@ import asyncio
 import json
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import httpx
@@ -48,8 +51,30 @@ def norm(value: str) -> str:
     return re.sub(r'[^a-z0-9]', '', value.lower())
 
 
-def portals(path: Path = PORTALS_TS) -> list[dict]:
-    """Lee los portales generados. El módulo es generado con forma fija; se comprueba el recuento para detectar deriva."""
+def panel_portals(items: int) -> list[dict] | None:
+    """Los portales que ve el panel: `PORTALS` de `lib/apifyCatalog.ts` volcado por `tests/apify-portals.mjs`. Sin red.
+
+    Con `items`, cada receta trae `input` ya rellenado por `fillTemplate` (la misma función que usa `startRun`).
+    """
+    try:
+        run = subprocess.run(['node', '--experimental-strip-types', '--no-warnings', '--import', './tests/admin-auth/ts-resolve.mjs',
+                              'tests/apify-portals.mjs'], cwd=ROOT, capture_output=True, text=True, timeout=60, check=True,
+                             env={**os.environ, 'APIFY_FILL_ITEMS': str(items)})
+        data = json.loads(run.stdout)
+        return data if isinstance(data, list) and data else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def portals(items: int, path: Path = PORTALS_TS) -> list[dict]:
+    """Los portales del catálogo real (curados + generados + `OVERRIDES`). Sin Node, el módulo generado y un aviso.
+
+    Antes leía solo `apifyPortals.ts`, así que la prueba en seco no veía los repuestos escritos a mano en `apifyCatalog.ts`.
+    """
+    panel = panel_portals(items)
+    if panel:
+        return panel
+    print('Aviso: no se pudo ejecutar el catálogo en Node; se lee el módulo generado (sin curados ni OVERRIDES).', file=sys.stderr)
     text = path.read_text(encoding='utf-8')
     out = []
     for block in re.finditer(r"id: '([^']+)', source: '([^']+)', name: '([^']+)',\n\s+plain: '.*?', maxItems: (\d+), testItems: (\d+),(.*?)recipes: \[(.*?)\n    \]", text, re.S):
@@ -124,7 +149,15 @@ async def plan(portal: dict, items: int) -> dict:
         for recipe in portal['recipes']:
             data = await act(client, recipe['actor'])
             price = events(data['meta'].get('pricingInfos') or [])
-            adapted = adapt_input(data['schema'], items)
+            # La app MANDA con la plantilla del buscador cuando existe (`startRun`); la entrada adaptada es el respaldo.
+            # El relleno lo hace `fillTemplate` de la app en el volcado del catálogo (`APIFY_FILL_ITEMS`): aquí no se copia.
+            template = recipe.get('inputTemplate')
+            required = [k for k in (data['schema'].get('required') or [])]
+            filled = recipe.get('input')
+            if template and isinstance(filled, dict):
+                adapted = {'input': filled, 'missing': [k for k in required if k not in filled]}
+            else:
+                adapted = adapt_input(data['schema'], items)
             estimate = (price['start'] or 0) + (price['item'] or 0) * items
             query_keys = {norm(k) for k in adapted['input']} & set(SYNONYMS['query'])
             # Sin palabra clave en la entrada, el buscador devolvería lo que traiga por defecto: se avisa antes de gastar.
@@ -132,8 +165,8 @@ async def plan(portal: dict, items: int) -> dict:
                 'actor': recipe['actor'], 'name': recipe['name'],
                 'build': data['build'].get('status'), 'deprecated': bool(data['meta'].get('isDeprecated')),
                 'pricing': price, 'items': items, 'estimate_usd': round(estimate, 4),
-                'input': adapted['input'], 'missing_required': adapted['missing'],
-                'query_aware': bool(query_keys) or bool(portal.get('inputTemplate')),
+                'input': adapted['input'], 'missing_required': adapted['missing'], 'template': bool(template),
+                'query_aware': bool(query_keys) or (bool(template) and '{{query}}' in json.dumps(template)),
                 'schema_fields': list((data['schema'].get('properties') or {}).keys())[:10],
             })
     return {'portal': portal['id'], 'name': portal['name'], 'source': portal['source'], 'items': items,
@@ -172,13 +205,15 @@ def main() -> None:
     parser.add_argument('--items', type=int, default=None)
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args()
-    found = {p['id']: p for p in portals()}
+    found = {p['id']: p for p in portals(0)}
     if args.portal not in found:
         raise SystemExit(f"Portal desconocido: {args.portal}. Hay {len(found)}: {', '.join(sorted(found))}")
     portal = found[args.portal]
     items = args.items or portal['testItems']
+    # Segunda lectura con el tope de ESTA prueba: las plantillas llegan ya rellenadas por `fillTemplate`.
+    portal = next((p for p in (portals(items) or []) if p['id'] == args.portal), portal)
     row = asyncio.run(plan(portal, items))
-    if portal['inputTemplate']:
+    if portal.get('inputTemplate'):
         row['input_template'] = portal['inputTemplate']
     print(json.dumps(row, ensure_ascii=False, indent=2) if args.json else launch_card(row))
 

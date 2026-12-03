@@ -752,7 +752,7 @@ await step('Apify sencillo: portales con buscadores de repuesto (arranque fallid
   assert.equal(new Set(ids).size, ids.length, 'ningún portal repetido');
   assert.ok(view.every(p => p.recipes.length > 0), 'todo portal tiene al menos un buscador');
   for (const code of ['jooble', 'computrabajo', 'eures']) assert.ok(ids.includes(code), `${code} sin portal de Apify`);
-  const ind0 = view.find(p => p.id === 'indeed'); assert.equal(ind0.state, 'off'); assert.match(ind0.headline, /Sin probar/); assert.equal(ind0.daily, false); assert.equal(ind0.recipes.length, 3);
+  const ind0 = view.find(p => p.id === 'indeed'); assert.equal(ind0.state, 'off'); assert.match(ind0.headline, /Sin probar/); assert.equal(ind0.daily, false); assert.equal(ind0.recipes.length, 4, 'tres buscadores y el repuesto añadido el 2026-12-03');
   // El reparto se explica por aprobadas por dólar (o declara que no hay recuento): nunca un puesto sin motivo.
   assert.equal(view.every(p => p.priority && /aprobadas|Sin recuento/.test(p.priority.note)), true);
   assert.equal(ind0.priority.rank, null, 'sin búsqueda diaria no se finge un puesto en el reparto');
@@ -776,8 +776,8 @@ await step('Apify sencillo: portales con buscadores de repuesto (arranque fallid
   state.apifyStatus = 'SUCCEEDED'; state.apifyItems = []; calls = state.apifyCalls.length;
   const h2 = await post({ action: 'harvest' }); assert.ok(h2.json.results.some(x => x.recovery?.ok === true), JSON.stringify(h2.json)); assert.equal(state.apifyCalls.length, calls + 1); assert.notEqual(state.apifyCalls.at(-1).actor, 'aakash19~jobspy', 'JobSpy ya no es repuesto de Indeed');
   // 4) todos fallan → mensaje llano, sin éxito falso, y la vista dice «ningún buscador funciona»
-  settle(); state.apifyFailActors = new Set(['misceres~indeed-scraper', 'kaix~indeed-scraper', 'borderline~indeed-scraper', 'aakash19~jobspy']);
-  r = await post({ action: 'search_now', portal: 'indeed' }); assert.equal(r.status, 409); assert.match(r.json.detail, /Ningún buscador/); assert.ok(r.json.attempts.length >= 3);
+  settle(); state.apifyFailActors = new Set(['misceres~indeed-scraper', 'kaix~indeed-scraper', 'borderline~indeed-scraper', 'valig~indeed-jobs-scraper', 'aakash19~jobspy']);
+  r = await post({ action: 'search_now', portal: 'indeed' }); assert.equal(r.status, 409); assert.match(r.json.detail, /Ningún buscador/); assert.equal(r.json.attempts.length, 3, 'tope de 3 intentos por búsqueda: los repuestos del final entran en la siguiente, cuando los fallidos pasan al final');
   assert.ok(!/HTTP|esquema|actor/i.test(r.json.attempts.map(a => a.error).join(' ')), 'errores en lenguaje llano');
   const down = (await call('/api/admin/apify')).json.portals.find(p => p.id === 'indeed'); assert.equal(down.state, 'down'); assert.match(down.headline, /ningún buscador funciona/i);
   // 5) búsqueda diaria: el interruptor activa todos los buscadores del portal; el cron hace UNA búsqueda al día aunque haya repuestos
@@ -806,7 +806,8 @@ await step('Apify: buscadores de repuesto desde la tienda — se validan con met
   };
   try {
     const view = (await call('/api/admin/apify')).json.portals.find(p => p.id === 'infojobs');
-    assert.equal(view.needs_more, true, 'InfoJobs tiene un solo buscador: el panel avisa de que no hay repuesto');
+    assert.equal(view.needs_more, false, 'InfoJobs ya tiene repuesto desde el 2026-12-03: el aviso de «sin repuesto» desaparece');
+    assert.equal(view.recipes.length, 2);
     const found = await call('/api/admin/apify', { method: 'POST', body: { action: 'find_replacements', portal: 'infojobs' } });
     assert.equal(found.status, 200);
     const byActor = Object.fromEntries(found.json.candidates.map(c => [c.actor, c.verdict]));
@@ -850,10 +851,12 @@ await step('Apify: buscadores de repuesto desde la tienda — se validan con met
     assert.ok(!gone.recipes.some(r => r.actor === 'store-a/infojobs-pro'), 'retirado: fuera de la cascada');
     assert.ok(gone.retired.some(r => r.actor === 'store-a/infojobs-pro'), 'y visible para reactivarlo');
     assert.equal((await post({ action: 'retire', id: row.id })).status, 409, 'retirar dos veces: ya estaba retirado');
-    // Con el añadido retirado, el del catálogo es el último activo: la API no deja a un portal sin buscadores.
+    // InfoJobs tiene DOS buscadores de catálogo desde el 2026-12-03: retirar la fila de `haketa` deja `igolaizola`, así que la API lo
+    // permite. La regla «siempre queda uno» sigue en el servidor; su condición (`recipesOf` < 2) se prueba en `apify-store.mjs`, porque
+    // aquí ya no hay ningún portal con un solo buscador.
     const last = await post({ action: 'retire', id: catalogRow.id });
-    assert.equal(last.status, 409, 'la regla «siempre queda uno» vive en el servidor, no solo en el botón'); assert.match(last.json.detail, /último buscador/);
-    assert.ok(!isInactive(catalogRow.id), 'y no se tocó su estado');
+    assert.equal(last.status, 200, 'con un repuesto de catálogo el portal no se queda sin buscadores');
+    assert.equal((await call('/api/admin/apify')).json.portals.find(p => p.id === 'infojobs').recipes.length, 1, 'queda el repuesto');
     assert.equal((await call('/api/admin/apify', { method: 'POST', body: { action: 'reactivate', id: row.id } })).status, 200);
     assert.ok((await call('/api/admin/apify')).json.portals.find(p => p.id === 'infojobs').recipes.some(r => r.actor === 'store-a/infojobs-pro'));
     assert.equal((await call('/api/admin/apify', { method: 'POST', body: { action: 'retire', id: 'no-es-un-id' } })).status, 422);

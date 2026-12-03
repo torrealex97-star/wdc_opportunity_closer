@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 process.env.SUPABASE_URL = 'http://127.0.0.1:1'; process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-key'; process.env.SUPABASE_PUBLISHABLE_KEY = 'anon';
 process.env.ADMIN_SECRETS_KEY = 'test-root'; process.env.APIFY_API_BASE = 'https://apify.test';
 
-const { storeItemsFrom, verdictOf, checkActor, findReplacements, queriesFor, compatibilityOf, normalizeActor } = await import('../../apps/web/lib/apifyStore.ts');
+const { storeItemsFrom, verdictOf, checkActor, findReplacements, queriesFor, compatibilityOf, normalizeActor, mentionsPortal } = await import('../../apps/web/lib/apifyStore.ts');
 const { recipesOf, orderRecipes, retirementCandidates, portalViews, isRetired, RETIRE_AFTER } = await import('../../apps/web/lib/apifyAuto.ts');
 const { portalById } = await import('../../apps/web/lib/apifyCatalog.ts');
 
@@ -46,16 +46,31 @@ const routes = {
   '/v2/acts/ana~noschema': { data: { isDeprecated: false } },
   '/v2/acts/ana~noschema/builds/default': { data: { status: 'SUCCEEDED', inputSchema: null } },
 };
+// Los mismos metadatos con nombre de portal: lo que la tienda devuelve de verdad (`haketa/infojobs-scraper`).
+for (const n of ['ok', 'old', 'nofield', 'failed', 'noschema']) {
+  routes[`/v2/acts/ana~infojobs-${n}`] = routes[`/v2/acts/ana~${n}`];
+  routes[`/v2/acts/ana~infojobs-${n}/builds/default`] = routes[`/v2/acts/ana~${n}/builds/default`];
+}
 const calls = [];
 const fakeFetch = async target => {
   const path = new URL(String(target)).pathname; calls.push(String(target));
   if (path === '/v2/store') {
     const term = new URL(String(target)).searchParams.get('search') ?? '';
-    return term.startsWith('caida') ? json(503) : json(200, { data: { items: [
-      { username: 'ana', name: 'ok', title: 'OK', stats: { totalUsers: 10 } }, { username: 'ana', name: 'old', title: 'Old', stats: { totalUsers: 999 } },
-      { username: 'ana', name: 'nofield', title: 'Sin campo' }, { username: 'ana', name: 'failed' }, { username: 'ana', name: 'noschema' },
-      { username: 'ana', name: 'ghost' }, { username: 'ana', name: 'conocido' },
-    ] } });
+    if (term.startsWith('caida')) return json(503);
+    const infojobs = [
+      { username: 'ana', name: 'infojobs-ok', title: 'InfoJobs Scraper', stats: { totalUsers: 10 } },
+      { username: 'ana', name: 'infojobs-old', title: 'InfoJobs (obsoleto)', stats: { totalUsers: 999 } },
+      { username: 'ana', name: 'infojobs-nofield', title: 'InfoJobs sin campo' },
+      { username: 'ana', name: 'infojobs-failed', title: 'InfoJobs caído' },
+      { username: 'ana', name: 'infojobs-noschema', title: 'InfoJobs sin esquema' },
+      { username: 'ana', name: 'infojobs-ghost', title: 'InfoJobs fantasma' },
+      { username: 'ana', name: 'infojobs-conocido', title: 'InfoJobs ya añadido' },
+    ];
+    // «… jobs scraper» OR-ea los términos en la tienda: además del portal devuelve LinkedIn e Indeed (fallo real
+    // del 2026-12-03: el panel los proponía y los marcaba válidos como repuesto de InfoJobs).
+    return json(200, { data: { items: term.endsWith('jobs scraper') ? [...infojobs,
+      { username: 'ana', name: 'linkedin-jobs', title: 'LinkedIn Jobs Scraper', stats: { totalUsers: 9000 } },
+      { username: 'ana', name: 'indeed-jobs', title: 'Indeed Jobs Scraper', stats: { totalUsers: 8000 } }] : infojobs } });
   }
   return routes[path] ? json(200, routes[path]) : json(404);
 };
@@ -73,17 +88,31 @@ assert.ok(down.reasons.length);
 assert.ok(calls.every(url => url.startsWith('https://apify.test/')), 'solo llama a la API configurada');
 
 // ---- findReplacements: excluye los conocidos, valida y ordena ----
-assert.deepEqual(queriesFor({ name: 'InfoJobs' }), ['InfoJobs jobs scraper', 'InfoJobs']);
-assert.deepEqual(queriesFor({ name: 'Indeed (España)' }), ['Indeed jobs scraper', 'Indeed']);
+// Primero el nombre EXACTO (la variante «jobs scraper» es la que arrastra otros portales) y sin la aclaración del paréntesis.
+assert.deepEqual(queriesFor({ name: 'InfoJobs' }), ['InfoJobs', 'InfoJobs jobs scraper']);
+assert.deepEqual(queriesFor({ name: 'Indeed (España)' }), ['Indeed', 'Indeed jobs scraper']);
+assert.equal(mentionsPortal({ actor: 'haketa/infojobs-scraper', title: 'InfoJobs Scraper', description: null }, 'InfoJobs'), true);
+assert.equal(mentionsPortal({ actor: 'valig/linkedin-jobs-scraper', title: 'LinkedIn Jobs Scraper', description: null }, 'InfoJobs'), false, 'un actor de LinkedIn no es repuesto de InfoJobs');
+assert.equal(mentionsPortal({ actor: 'bibian/trabajos-jobs-scraper', title: 'Trabajos', description: null }, 'Trabajos.com'), true, 'el dominio sin «.com» también cuenta');
+assert.equal(mentionsPortal({ actor: 'brightdata/linkedin-jobs', title: 'LinkedIn', description: null }, 'Bright Data — LinkedIn'), true, 'el nombre se compara sin el guion');
 calls.length = 0;
-const found = await findReplacements({ name: 'InfoJobs' }, new Set(['ana/conocido']), { fetchImpl: fakeFetch, maxChecks: 6 });
-assert.ok(!found.candidates.some(c => c.actor === 'ana/conocido'), 'los que ya están no se proponen');
+const found = await findReplacements({ name: 'InfoJobs' }, new Set(['ana/infojobs-conocido']), { fetchImpl: fakeFetch, maxChecks: 6 });
+assert.ok(!found.candidates.some(c => c.actor === 'ana/infojobs-conocido'), 'los que ya están no se proponen');
 assert.equal(found.candidates[0].verdict, 'valid', 'los validados primero');
-assert.equal(found.candidates[0].actor, 'ana/ok');
+assert.equal(found.candidates[0].actor, 'ana/infojobs-ok');
 assert.ok(found.candidates.at(-1).verdict !== 'valid');
 assert.equal(found.truncated, false);
+const storeSearches = calls.filter(url => new URL(url).pathname === '/v2/store').map(url => new URL(url).searchParams.get('search'));
+assert.equal(storeSearches[0], 'InfoJobs', 'la primera búsqueda es el nombre exacto del portal');
+for (const off of ['ana/linkedin-jobs', 'ana/indeed-jobs']) {
+  const c = found.candidates.find(x => x.actor === off);
+  assert.ok(c, `${off} se enseña como descartado, no desaparece`);
+  assert.equal(c.verdict, 'invalid', `${off} no puede ser repuesto de InfoJobs`);
+  assert.match(c.reasons.join(' '), /No menciona «InfoJobs»/);
+  assert.ok(!calls.some(url => url.includes(off.replace('/', '~'))), `${off} no gasta una validación`);
+}
 const few = await findReplacements({ name: 'InfoJobs' }, new Set(), { fetchImpl: fakeFetch, maxChecks: 2 });
-assert.equal(few.candidates.length, 2, 'la validación está acotada');
+assert.equal(few.candidates.filter(c => c.check.exists !== null).length, 2, 'la validación está acotada');
 assert.equal(few.truncated, true, 'y se declara que quedaron sin comprobar');
 const noStore = await findReplacements({ name: 'caida' }, new Set(), { fetchImpl: fakeFetch });
 assert.equal(noStore.candidates.length, 0);
@@ -126,7 +155,9 @@ assert.deepEqual(retirementCandidates(indeed, catalogRows, allFailed, now), [], 
 const two = [row(indeed.recipes[0].actor), row(indeed.recipes[1].actor)];
 const twoRetired = retirementCandidates({ ...indeed, recipes: indeed.recipes.slice(0, 2) }, two, [...failedRuns, run(indeed.recipes[1].actor, 'SUCCEEDED', 2, { harvested: 9 })], now);
 assert.deepEqual(twoRetired.map(a => a.actor), [first]);
-const single = portalById('infojobs');
+// Portal sintético con un solo buscador: desde el 2026-12-03 ningún portal real tiene uno (todos ganaron repuesto).
+const one = portalById('infojobs');
+const single = { ...one, recipes: one.recipes.slice(0, 1) };
 assert.deepEqual(retirementCandidates(single, [{ ...row(single.recipes[0].actor), source: single.source }], [run(single.recipes[0].actor, 'FAILED', 1), run(single.recipes[0].actor, 'FAILED', 30), run(single.recipes[0].actor, 'FAILED', 60)], now), [], 'un portal con un solo buscador no retira nada');
 
 // ---- la vista del panel ----
@@ -138,12 +169,16 @@ const retiredView = portalViews(withRetired, [], now, null).find(p => p.id === '
 assert.equal(retiredView.retired.length, 1, 'el retirado se enseña para poder reactivarlo');
 assert.equal(retiredView.recipes.length, indeed.recipes.length - 1);
 const infojobsView = views.find(p => p.id === 'infojobs');
-assert.equal(infojobsView.needs_more, true, 'un portal con un solo buscador avisa de que no hay repuesto');
+assert.equal(infojobsView.needs_more, false, 'InfoJobs ya tiene repuesto desde el 2026-12-03: ya no avisa de que no hay ninguno');
 assert.equal(views.find(p => p.id === 'multi').needs_more, false, 'el multi-portal es un solo buscador por diseño');
 
 // ---- `a/b` y `a~b` son el mismo actor; el esquema tiene que encajar con el portal ----
 assert.equal(normalizeActor('Ana~Infojobs-Pro'), 'ana/infojobs-pro');
 assert.equal(normalizeActor(' ana/infojobs-pro '), 'ana/infojobs-pro');
+// La regla «siempre queda uno» del panel se apoya en `recipesOf`: con dos recetas de catálogo no dispara; con una sola, sí.
+const ijPortal = portalById('infojobs');
+assert.ok(recipesOf(ijPortal, []).length >= 2, 'InfoJobs tiene repuesto de catálogo desde el 2026-12-03');
+assert.equal(recipesOf({ ...ijPortal, recipes: ijPortal.recipes.slice(0, 1) }, []).length, 1, 'con un solo buscador devuelve 1 y la API rechaza retirarlo');
 const tilde = recipesOf(indeed, [row('Misceres~Indeed-Scraper'), ...indeed.recipes.slice(1).map(r => row(r.actor))]);
 assert.equal(tilde.length, indeed.recipes.length, 'un actor del catálogo guardado con ~ y otras mayúsculas no se duplica como «añadido»');
 const fitOk = compatibilityOf({ schema: { properties: { searchTerm: { type: 'string' }, maxItems: { type: 'integer' } }, required: ['searchTerm'] } }, { maxItems: 100, query: 'closer' });
@@ -157,7 +192,7 @@ assert.deepEqual(compatibilityOf({ schema: { properties: { query: {} }, required
 // ---- la búsqueda en la tienda: reloj compartido, fallo parcial y encaje ----
 const slowFetch = async target => { await new Promise(r => setTimeout(r, 30)); return fakeFetch(target); };
 const rushed = await findReplacements({ name: 'InfoJobs', maxItems: 100 }, new Set(), { fetchImpl: slowFetch, deadline: Date.now() + 500 });
-assert.equal(rushed.candidates.length, 0, 'con el reloj casi agotado no se valida nada');
+assert.equal(rushed.candidates.filter(c => c.check.exists !== null).length, 0, 'con el reloj casi agotado no se valida nada');
 assert.equal(rushed.truncated, true, 'y se declara el corte');
 assert.equal(rushed.allFailed, false, 'un corte por tiempo no es «la tienda no responde»');
 const partialFetch = async target => {
@@ -169,12 +204,12 @@ assert.equal(partial.allFailed, false, 'una de dos consultas respondió: no es u
 assert.match(partial.error ?? '', /HTTP 503/, 'el fallo parcial se declara como aviso');
 assert.ok(partial.candidates.length > 0, 'y se enseña lo encontrado');
 assert.equal(noStore.allFailed, true, 'si TODAS las consultas fallan, sí es un fallo total');
-const tildeKnown = await findReplacements({ name: 'InfoJobs', maxItems: 100 }, new Set(['ANA~ok']), { fetchImpl: fakeFetch });
-assert.ok(!tildeKnown.candidates.some(c => c.actor === 'ana/ok'), '`ANA~ok` ya conocido excluye a `ana/ok`');
+const tildeKnown = await findReplacements({ name: 'InfoJobs', maxItems: 100 }, new Set(['ANA~infojobs-ok']), { fetchImpl: fakeFetch });
+assert.ok(!tildeKnown.candidates.some(c => c.actor === 'ana/infojobs-ok'), '`ANA~infojobs-ok` ya conocido excluye a `ana/infojobs-ok`');
 const incompat = await findReplacements({ name: 'InfoJobs', maxItems: 100 }, new Set(), { fetchImpl: async target => {
   const path = new URL(String(target)).pathname;
-  if (path === '/v2/store') return json(200, { data: { items: [{ username: 'ana', name: 'urls-only', title: 'Solo URLs' }] } });
-  if (path === '/v2/acts/ana~urls-only') return json(200, { data: { isDeprecated: false } });
+  if (path === '/v2/store') return json(200, { data: { items: [{ username: 'ana', name: 'infojobs-urls-only', title: 'InfoJobs solo URLs' }] } });
+  if (path === '/v2/acts/ana~infojobs-urls-only') return json(200, { data: { isDeprecated: false } });
   return json(200, { data: { status: 'SUCCEEDED', inputSchema: JSON.stringify({ properties: { startUrls: { type: 'array' } }, required: ['startUrls'] }) } });
 } });
 assert.equal(incompat.candidates[0].verdict, 'invalid', 'un actor sano que pide URLs no encaja con una búsqueda por texto');

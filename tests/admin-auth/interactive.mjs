@@ -147,15 +147,16 @@ try {
     }
   });
 
-  await step('Apify: un portal con un solo buscador avisa, propone repuestos validados y el propietario añade, retira y reactiva uno', async () => {
+  await step('Apify: el panel lista los buscadores y sus repuestos, propone repuestos validados y el propietario añade, retira y reactiva uno', async () => {
     state.storeActors = { 'store-a~infojobs-pro': { users: 500, title: 'InfoJobs Pro' }, 'store-b~infojobs-old': { deprecated: true, title: 'InfoJobs Old' }, 'store-d~infojobs-nofield': { hideDeprecated: true, title: 'InfoJobs Sin Campo' } };
     await page.reload();
     await openTab(page, 'apify');
     const card = page.getByTestId('portal-infojobs'); await card.waitFor();
     const ensureOpen = async () => { if (!(await card.locator('details').evaluate(el => el.open))) await card.locator('summary').click(); };
     await ensureOpen();
-    await card.getByTestId('needs-more-infojobs').waitFor();
-    assert.match(await card.getByTestId('needs-more-infojobs').innerText(), /Solo hay un buscador/);
+    // InfoJobs tiene dos buscadores de catálogo desde el 2026-12-03: el aviso de «Solo hay un buscador» ya no corresponde.
+    assert.equal(await card.getByTestId('needs-more-infojobs').count(), 0, 'con repuesto en el catálogo, el panel no avisa de que no hay ninguno');
+    assert.match(await card.locator('summary').first().innerText(), /Buscadores \(2\)/);
     await card.getByRole('button', { name: 'Buscar repuestos en la tienda' }).click();
     const list = card.getByTestId('replacements-infojobs'); await list.waitFor({ timeout: 15000 });
     const text = await list.innerText();

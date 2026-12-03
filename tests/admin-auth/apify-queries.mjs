@@ -51,10 +51,11 @@ step('la rotación es determinista por día UTC y vuelve a empezar', () => {
   assert.equal(queryForDay({}, day), undefined);
 });
 
-step('LinkedIn ya no ofrece el buscador que devolvía 404 y conserva cinco (la base de Fantastic.jobs va delante)', () => {
+step('LinkedIn ya no ofrece el buscador que devolvía 404 y conserva seis (la base de Fantastic.jobs va delante)', () => {
   const actors = linkedin.recipes.map(r => r.actor);
-  assert.equal(actors.length, 5);
+  assert.equal(actors.length, 6, 'cinco de siempre y el repuesto del 2026-12-03');
   assert.equal(actors[0], 'fantastic-jobs/advanced-linkedin-job-search-api');
+  assert.deepEqual(actors.slice(-1), ['valig/linkedin-jobs-scraper'], 'el repuesto va al final de la cascada');
   assert.ok(!actors.includes('crawlworks/linkedin-job-scraper'), 'crawlworks daba 404 en la API pública (2026-11-22)');
   assert.ok(actors.includes('cheap_scraper/linkedin-job-scraper'), 'entra el candidato auditado');
 });
@@ -70,6 +71,8 @@ step('cada buscador de LinkedIn recibe su campo real de búsqueda', () => {
     'harvestapi/linkedin-job-search': { properties: { jobTitles: { type: 'array' }, locations: { type: 'array' }, maxItems: { type: 'integer' } }, required: [] },
     // Esquema leído el 2026-11-24 (página pública de entrada): `limit` mínimo 10, sin campos obligatorios.
     'fantastic-jobs/advanced-linkedin-job-search-api': { properties: { titleSearch: { type: 'array' }, locationSearch: { type: 'array' }, limit: { type: 'integer' } }, required: [] },
+    // Esquema leído el 2026-12-03 (API pública de Apify) del repuesto nuevo.
+    'valig/linkedin-jobs-scraper': { properties: { keywords: { type: 'string' }, location: { type: 'string' }, datePosted: { type: 'string' }, limit: { type: 'integer' } }, required: [] },
   };
   for (const recipe of linkedin.recipes) {
     const schema = schemas[recipe.actor];
@@ -146,10 +149,46 @@ step('con la ventana de 24 h LinkedIn B pide r86400; con 72 h (sin formato verif
   assert.equal(fillTemplate(linkedinB.inputTemplate, varsFor({ max_items: 50 }, { hours_old: 72 })).publishedAt, 'r604800');
 });
 step('los actores sin hueco de fecha no declaran ventanas (no se inventan)', () => {
-  const others = PORTALS.flatMap(p => p.recipes).filter(r => r !== linkedinB && r.name !== 'Buscador de LinkedIn A');
-  for (const r of others) assert.deepEqual(windowsFor(r.inputTemplate), [], r.name);
+  // Solo declaran ventana los que llevan el hueco en su plantilla; el resto no la admite y no se le supone.
+  const declares = PORTALS.flatMap(p => p.recipes).filter(r => windowsFor(r.inputTemplate).length);
+  assert.deepEqual(declares.map(r => r.actor).sort(), [
+    'cheap_scraper/linkedin-job-scraper', 'khadinakbar/jobs-scraper', 'openclawai/job-board-scraper', 'valig/linkedin-jobs-scraper',
+  ], 'los cuatro con hueco de fecha, y ninguno más');
+  for (const r of PORTALS.flatMap(p => p.recipes).filter(r => !declares.includes(r))) assert.deepEqual(windowsFor(r.inputTemplate), [], r.name);
+step('Talent pide la descripción completa (`includeDetails`) y solo ofertas de ≤ 10 días; cobra por resultado, así que no sube el coste', () => {
+  // Sin `includeDetails` el actor devuelve una referencia en vez de la descripción: 154 de 154 ofertas de Talent llegaron vacías (2026-12-03).
+  const extras = inputExtrasFor('blackfalcondata/talent-com-jobs-scraper');
+  assert.equal(extras.includeDetails, true); assert.equal(extras.daysOld, 10);
+  assert.deepEqual(inputExtrasFor('BlackFalconData/Talent-Com-Jobs-Scraper'), extras, 'el nombre del actor no distingue mayúsculas');
+  assert.deepEqual(inputExtrasFor('misceres/indeed-scraper'), {}, 'otros actores no cambian');
+  const src = readFileSync(new URL('../../apps/web/lib/apify.ts', import.meta.url), 'utf8');
+  assert.match(src, /input = \{ \.\.\.input, \.\.\.inputExtrasFor\(actor\.actor\) \}/, 'startRun añade los extras a la entrada, con plantilla o adaptada');
+
+step('repuestos añadidos el 2026-12-03: van al final de su cascada y reciben el campo que pide su esquema', () => {
+  const vars = varsFor({ max_items: 10 }, { query: 'closer de ventas' });
+  const input = (id, actor) => fillTemplate(portalById(id).recipes.find(r => r.actor === actor).inputTemplate, vars);
+  assert.equal(portalById('indeed').recipes.at(-1).actor, 'valig/indeed-jobs-scraper', 'detrás de los tres de siempre');
+  assert.deepEqual(input('indeed', 'valig/indeed-jobs-scraper'), { title: 'closer de ventas', country: 'es', location: 'España', limit: 10, datePosted: '7' }, 'busca por `title` y su país va en minúsculas');
+  assert.deepEqual(input('linkedin', 'valig/linkedin-jobs-scraper'), { keywords: 'closer de ventas', location: 'Spain', datePosted: 'r604800', limit: 10 });
+  assert.equal(portalById('multi').recipes[0].actor, 'aakash19/jobspy', 'JobSpy sigue primero');
+  assert.deepEqual(input('multi', 'openclawai/job-board-scraper'), { searchTerms: ['closer de ventas'], location: 'España', sites: ['indeed', 'linkedin', 'glassdoor', 'google'], countryIndeed: 'spain', hoursOld: 240 }, '`countryIndeed` en minúsculas; sin `maxResults`: manda su defecto (20 por portal) y el tope de la ejecución recorta');
+  for (const actor of ['valig/indeed-jobs-scraper', 'valig/linkedin-jobs-scraper', 'openclawai/job-board-scraper']) {
+    assert.ok(!/cookie|session|password|token/i.test(JSON.stringify(PORTALS.flatMap(p => p.recipes).find(r => r.actor === actor).inputTemplate)), `${actor}: sin credenciales (ADR-011)`);
+  }
+});
+
+step('repuestos del 2026-12-03 (2): cada portal recibe el campo de su esquema y su repuesto va al final', () => {
+  const vars = varsFor({ max_items: 10 }, { query: 'closer de ventas' });
+  const last = (id, actor) => { const r = portalById(id).recipes; assert.equal(r.at(-1).actor, actor, `${id}: el repuesto no va al final`); return fillTemplate(r.at(-1).inputTemplate, vars); };
+  assert.deepEqual(last('infojobs', 'igolaizola/infojobs-scraper'), { query: 'closer de ventas', maxItems: 10, sortBy: 'relevance', sinceDate: 'last-7-days' }, 'pide `query` y `maxItems` (obligatorios) y fecha por enum');
+  assert.deepEqual(last('infoempleo', 'bibian/spain-jobs-scraper'), { keywords: 'closer de ventas', sources: ['infoempleo'], maxItems: 10, publishedWithinDays: 7, includeDescriptions: true });
+  assert.deepEqual(last('trabajos', 'bibian/spain-jobs-scraper'), { keywords: 'closer de ventas', sources: ['trabajos'], maxItems: 10, publishedWithinDays: 7, includeDescriptions: true }, 'el mismo actor, con `sources` del portal de este portal');
+  assert.deepEqual(last('torre', 'oswaldocarabano/torre-jobs-recruiters-scraper'), { roles: ['closer de ventas'], remoteOnly: true, status: 'open', scrapeDetails: true, maxItems: 10 }, 'Torre busca por `roles[]`, no por «query»');
+  assert.deepEqual(last('milanuncios', 'rastriq/milanuncios-scraper'), { keywords: 'closer de ventas', fetchDetails: true, maxItems: 10 });
+  assert.deepEqual(last('skool', 'crustapi/skool-content-scraper'), { startUrls: [], scrapePosts: true, scrapeMembers: false, scrapeComments: false, scrapeClassroom: false, maxPosts: 10 }, 'Skool exige `startUrls` en TEXTOS (direcciones de Fuentes) y `maxPosts` FIJO en 10: cobra por publicación y el tope del portal (100) costaría 3,5 USD');
+  assert.deepEqual(last('multi', 'khadinakbar/jobs-scraper'), { queries: ['closer de ventas'], locations: ['España'], platforms: ['indeed', 'linkedin', 'glassdoor', 'google'], country: 'ES', isRemote: true, hoursOld: 240, maxResults: 10 }, '`country` en ISO y listas donde el esquema pide listas');
   assert.deepEqual(windowsFor(null), []);
-  assert.ok([linkedinB.inputTemplate, { x: '{{hours_old}}' }].every(t => windowsFor(t).every(h => h < 240)), 'ninguna ventana llega a 10 días');
+  assert.ok([...declares.map(r => r.inputTemplate), { x: '{{hours_old}}' }].every(t => windowsFor(t).every(h => h < 240)), 'ninguna ventana llega a 10 días');
 });
 // 2026-12-01 (ciclo SOFIA, medido 14 d): apify-linkedin 341 ofertas, 0 de España. «A» corría SIN plantilla y LinkedIn le devolvía
 // EE. UU. en inglés; Fantastic.jobs con filtro de español daba 0. El propietario mandó una búsqueda de LinkedIn España
@@ -193,14 +232,6 @@ step('la regla elige sobre la lista real de LinkedIn: término del día, y si es
   assert.deepEqual([next.query, next.window_hours, next.rule], [first.query, 24, 'otra_fecha']);
 });
 
-step('Talent pide la descripción completa (`includeDetails`) y solo ofertas de ≤ 10 días; cobra por resultado, así que no sube el coste', () => {
-  // Sin `includeDetails` el actor devuelve una referencia en vez de la descripción: 154 de 154 ofertas de Talent llegaron vacías (2026-12-03).
-  const extras = inputExtrasFor('blackfalcondata/talent-com-jobs-scraper');
-  assert.equal(extras.includeDetails, true); assert.equal(extras.daysOld, 10);
-  assert.deepEqual(inputExtrasFor('BlackFalconData/Talent-Com-Jobs-Scraper'), extras, 'el nombre del actor no distingue mayúsculas');
-  assert.deepEqual(inputExtrasFor('misceres/indeed-scraper'), {}, 'otros actores no cambian');
-  const src = readFileSync(new URL('../../apps/web/lib/apify.ts', import.meta.url), 'utf8');
-  assert.match(src, /input = \{ \.\.\.input, \.\.\.inputExtrasFor\(actor\.actor\) \}/, 'startRun añade los extras a la entrada, con plantilla o adaptada');
 });
 
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);

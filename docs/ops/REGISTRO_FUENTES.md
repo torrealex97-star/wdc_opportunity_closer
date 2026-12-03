@@ -45,3 +45,68 @@ subió de 944 a 1.191 (251 con puntuación ≥ 55). Arreglo: reserva de 6 s para
 Las pasadas extra de GitHub Actions no son fiables: la de las 12:37 corrió a las 16:33 y las de 18:37 y 00:37 no corrieron (GitHub retrasa o
 descarta los programados con carga).
 
+
+## Lectura del 2026-12-03 (7 días, ~12:10 UTC)
+
+Embudo por fuente (nuevas / con perfil / aprobadas / % sobre perfil), con los borradores aún sin juzgar aparte:
+**un borrador no es una pérdida**.
+
+| Fuente | Nuevas | Perfil | Aprobadas | % | Borradores | Pérdida dominante | Estado | Decisión |
+|---|---|---|---|---|---|---|---|---|
+| apify-linkedin | 284 | 231 | 10 | 4 % | 130 | `comercial_sin_claridad` 51 · `score_bajo` 22 · `caducada` 18 | IMPROVED | KEEP: la regla acierta; el techo es el idioma/mercado, no el filtro |
+| apify-infojobs | 199 | 191 | 65 | 34 % | 10 | `comercial_sin_claridad` 115 (190 `account_executive`, 25 con salario) | INVESTIGATING | KEEP actor: CPOV ≈ 0,007 USD, el mejor del sistema. Techo estructural: el actor no trae campo de salario |
+| jooble | 303 | 161 | 38 | 24 % | — | `comercial_sin_claridad` 42 · `score_bajo` 40 · `caducada` 38 | INVESTIGATING | MODIFY términos (ver abajo) |
+| google-jobs | 142 | 139 | 97 | 70 % | — | `score_bajo` | activa | SCALE: mejor tasa con coste 0 |
+| apify-talent | 154 | 87 | 3 | 3 % | — | `sin_descripcion` | INVESTIGATING | includeDetails activado el 03-dic: medir el 04-dic |
+| rapidapi-jsearch | 83 | 81 | 70 | 86 % | — | — | activa | SCALE |
+| apify-indeed | 82 | 70 | 48 | 69 % | — | `comercial_sin_claridad` | INVESTIGATING | KEEP: 63 % con salario |
+| brightdata-linkedin | 87 | 65 | 27 | 42 % | — | `comercial_sin_claridad` | activa | KEEP |
+| apify-trabajos | 219 | 62 | 33 | 53 % | — | `caducada` | INVESTIGATING | MODIFY: «closer high ticket» 79 → 0 de perfil |
+| apify-milanuncios | 32 | 13 | 0 | 0 % | — | `comercial_sin_claridad` | NO_DEMAND | candidata a retirar del programa diario |
+| apify-facebook | 13 | 6 | 0 | 0 % | — | sin descripción útil | TECHNICAL_BLOCKER | falta que el propietario añada direcciones de grupos |
+| apify-computrabajo | 100 | 2 | 0 | 0 % | — | sin perfil | INVESTIGATING | revisar entrada (solo 2 de 100 con perfil) |
+| apify-skool | 10 | 2 | 0 | 0 % | — | sin perfil | — | candidata a retirar |
+| apify-elempleo | 10 | 1 | 0 | 0 % | — | `no_es_oferta` | INVESTIGATING | leer muestra cruda |
+| apify-upwork | — | — | 0 (30 d) | — | — | encargos en inglés | INVESTIGATING | probar términos en español o retirar |
+
+## Coste y CPOV (2026-12-03)
+
+- Apify hoy: 9 ejecuciones lanzadas, **0,0159 USD** de coste cerrado. Mensual aprobado: **15,00 USD** (orden del propietario del 30-nov).
+- Mejor CPOV medido: **InfoJobs ≈ 0,007 USD/aprobada** (0,46 USD → 65). Le sigue Talent (0,0057 USD/73 nuevas, aprobadas pendientes de medir con detalle).
+- Peor relación: Upwork (0,32 USD/30 días → 0 válidas) y Facebook/Telegram (≈ 1 USD → 0 válidas).
+
+## Términos por plataforma (7 días)
+
+- **Jooble** (gratis): «closer de ventas» 54/47/7 aprob · «cold caller» 31/18/7 · «venta telefónica» 41/33/3 (20 caducadas) ·
+  «televenta» 25/17/3 · «appointment setter» 40/1/0 · «closer remoto» 16/1/0 · «closer high ticket» 16/0/0 ·
+  «cerrador de ventas» 10/7/0.
+- **Apify**: hasta el 03-dic no había cruce término → aprobadas (`apify_runs.query` se guardaba, la oferta no). Desde el
+  03-dic cada oferta de Apify guarda `raw.query` (change agent `lib/apify.ts`), así que el 04-dic ya se mide por término.
+
+**Rentas mensuales fuera del tope (medido el 2026-12-03):** `cheap_scraper/linkedin-job-scraper` (LinkedIn B) y `aakash19/jobspy` (multi) ya
+cobran **5 USD/mes** cada una, y `curious_coder` (20) y `bebity` (15) se descartaron por lo mismo. El precio por mes **no entra en
+`apify_runs.cost_usd`**, así que `monthSpent()` no lo ve: el tope de 15 USD del panel no cubre esas rentas. Decisión pendiente del
+propietario: o se aceptan como coste fijo declarado, o se sustituyen por actores de pago por resultado.
+
+## Fuentes nuevas exploradas (B5)
+
+| Dominio | Prueba | Resultado | Decisión |
+|---|---|---|---|
+| es.trabajo.org | extract sin login, 03-dic | 200, lista ofertas reales de perfil del día (Genda Job «setter y closer freelance 100 % remoto», Conquista Tu Maternidad «closer high ticket fijo+variable», Bastida&Farina «closer internacional») | candidata: falta medir duplicidad contra `external_offers` antes de darla de alta |
+| join.com | página de empresa (SARIADNA) | 200, pero las vacantes se pintan por JS: el texto extraído no trae puestos | no apta como página simple; requeriría su API |
+| thenomadaz.com/trabajos · vacantes.com/empleos | extract 03-dic | 404 en las rutas probadas | reintentar con la ruta real antes de descartar |
+| facebook.com/groups/empleocloserdeventas | aparece en las dos búsquedas de Tavily; 7.900 miembros, ofertas de closer/setter LATAM de esta semana | requiere el actor de Facebook, que necesita direcciones que solo tiene el propietario | pedir al propietario la dirección del grupo |
+
+## Candidatas de pago preparadas (B6)
+
+| Portal | Actor | Usuarios | Coste prueba 10 | Esquema leído | Decisión |
+|---|---|---|---|---|---|
+| InfoJobs | `igolaizola/infojobs-scraper` | 324 | 0,011 USD | `query`, `maxItems`, `sinceDate`, `teleworking`, `salaryMin` | **añadido como repuesto (2026-12-03)**: va al final, no sustituye a `haketa` (CPOV 0,007 USD) |
+| InfoJobs | `memo23/infojobs-scraper` | 123 | 0,009 USD | — | reserva |
+| Infoempleo + Trabajos.com | `bibian/spain-jobs-scraper` | 2 | 0,0145 USD | `keywords`, `sources[]`, `publishedWithinDays`, `includeDescriptions` | **añadido en los dos portales (2026-12-03)** como repuesto final, con `sources: ['infoempleo']` / `['trabajos']` |
+| Milanuncios | `rastriq/milanuncios-scraper` | 138 | 0,02 USD | `keywords`, `fetchDetails`, `maxItems` | **añadido como repuesto (2026-12-03)**; el portal sigue sin dar aprobadas: vigilar CPOV |
+| Torre | `oswaldocarabano/torre-jobs-recruiters-scraper` | 9 | 0,03 USD | `roles[]`, `remoteOnly`, `status`, `scrapeDetails` | **añadido como repuesto (2026-12-03)** (busca por título, no por «query») |
+| Skool | `crustapi/skool-content-scraper` | 167 | 0,35 USD (10 ítems) | `startUrls` (textos), `scrapePosts`, `maxPosts` | **añadido como repuesto (2026-12-03)**: sin direcciones en Fuentes la ejecución se corta con aviso, no sale a ciegas. Es el más caro del catálogo: 0,035 USD/oferta |
+| Multi | `khadinakbar/jobs-scraper` | 491 | 0,0401 USD | `queries[]`, `locations[]`, `platforms`, `country` (ISO), `hoursOld`, `maxResults` | **añadido como repuesto (2026-12-03)**, detrás de JobSpy y openclawai |
+| Indeed | `curious_coder/indeed-scraper` | 5.668 | **20 USD/mes** | `query`, `country`, `postedWithinDays`, `count` | **descartado 03-dic:** es renta mensual, no precio por oferta; una cascada automática no puede abrir una suscripción sola |
+| LinkedIn | `bebity/linkedin-jobs-scraper` | 50.869 | **15 USD/mes** | `titles`, `locations`, `publishedAt`, `rows` | **descartado 03-dic:** misma causa (renta mensual) |

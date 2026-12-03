@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 
-const state = { columns: true, actors: [], runs: [], offersNew: 3, posts: [], patches: [] };
+const state = { columns: true, actors: [], runs: [], offersNew: 3, posts: [], patches: [], dataset: [], rows: [] };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x'); let body = '';
   req.on('data', c => body += c);
@@ -30,10 +30,12 @@ const server = http.createServer((req, res) => {
       }
       return send(200, state.runs);
     }
+    if (path.endsWith('/source_settings')) return send(200, []);
+    if (path.includes('/rpc/external_upsert')) { const p = JSON.parse(body || '{}'); state.rows.push(...(p.p_rows ?? [])); return send(200, (p.p_rows ?? []).length); }
     if (path.endsWith('/external_offers')) return send(200, [], { 'content-range': `0-0/${state.offersNew}` });
     if (path.startsWith('/v2/acts/') && req.method === 'POST') return send(201, { data: { id: `run${state.posts.length + 1}`, defaultDatasetId: 'ds1' } });
     if (path.startsWith('/v2/actor-runs/')) return send(200, { data: { status: 'SUCCEEDED', usageTotalUsd: 0.2, defaultDatasetId: 'ds1' } });
-    if (path.startsWith('/v2/datasets/')) return send(200, []);
+    if (path.startsWith('/v2/datasets/')) return send(200, state.dataset);
     send(200, {});
   });
 });
@@ -50,7 +52,7 @@ const step = async (name, fn) => { try { await fn(); results.push(['PASS', name]
 const LINKEDIN_B = { id: 'a-li', actor: 'cheap_scraper/linkedin-job-scraper', source: 'apify-linkedin', max_items: 50, memory_mb: 512, timeout_s: 300,
   input_template: { keyword: ['{{query}}'], publishedAt: '{{linkedin_window}}', maxItems: '{{max_items}}' } };
 const PLAIN = { id: 'a-pl', actor: 'x/plain', source: 'apify-indeed', max_items: 50, memory_mb: 512, timeout_s: 300, input_template: { position: '{{query}}', maxRows: '{{max_items}}' } };
-const reset = (columns = true) => { Object.assign(state, { columns, runs: [], posts: [], patches: [], offersNew: 3, actors: [LINKEDIN_B, PLAIN] }); };
+const reset = (columns = true) => { Object.assign(state, { columns, runs: [], posts: [], patches: [], offersNew: 3, actors: [LINKEDIN_B, PLAIN], dataset: [], rows: [] }); };
 
 await step('startRun guarda término y ventana cuando la plantilla admite ventana', async () => {
   reset(); const r = await startRun(LINKEDIN_B, 'cron', 'https://app.test', { vars: { query: 'closer online' }, window: 24 });
@@ -81,6 +83,19 @@ await step('si otra ejecución de la misma fuente se solapó, items_new queda si
   state.runs = [{ actor_id: 'a-li2', run_id: 'otra', status: 'SUCCEEDED', started_at: new Date(Date.now() - 300_000).toISOString(), harvested: 5 }];
   const out = await harvestRun(RUN, LINKEDIN_B); assert.equal(out.done, true);
   assert.ok(!state.patches.some(p => 'items_new' in p), 'no debe anotar items_new con solape');
+});
+
+await step('cada oferta guarda el término de su ejecución (raw.query): base para retirar términos con datos, no a ciegas', async () => {
+  reset(); state.dataset = [{ title: 'Closer de ventas', url: 'https://x.test/1', company: 'ACME', description: 'Cierre de ventas high ticket, remoto y en español.' }];
+  const out = await harvestRun({ ...RUN, run_id: 'runq', query: 'closer digital' }, LINKEDIN_B);
+  assert.equal(out.done, true, JSON.stringify(out));
+  assert.equal(state.rows.length, 1, 'una oferta guardada');
+  assert.equal(state.rows[0].raw.query, 'closer digital');
+});
+await step('sin término en la ejecución no se inventa uno', async () => {
+  reset(); state.dataset = [{ title: 'Closer de ventas', url: 'https://x.test/2', company: 'ACME', description: 'Cierre de ventas high ticket, remoto y en español.' }];
+  await harvestRun({ ...RUN, run_id: 'runnq', query: null }, LINKEDIN_B);
+  assert.equal(state.rows.length, 1); assert.ok(!('query' in state.rows[0].raw));
 });
 
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);

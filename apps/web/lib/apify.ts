@@ -295,7 +295,11 @@ export async function harvestRun(run: RunRow, actor: ActorRow, budgetMs = 40000)
     if (!page.ok) return { status, harvested, done: false, error: `Dataset HTTP ${page.status}` };
     const items = await page.json().catch(() => []) as Array<Record<string, unknown>>;
     if (!Array.isArray(items) || !items.length) { finished = true; break; }
-    const mapped = items.map(mapItem).filter((c): c is Candidate => c !== null);
+    // El término de la ejecución se copia a cada oferta (`raw.query`): es lo que permite, días después, decidir qué término
+    // trae aprobadas y cuál retirar. Sin esto, en Apify no hay cruce término → aprobadas y el ciclo diario (B4) sale «—».
+    // `external_upsert` no sobrescribe `raw` al volver a ver la oferta: queda el término que la trajo.
+    const mapped = items.map(mapItem).filter((c): c is Candidate => c !== null)
+      .map(c => run.query ? { ...c, raw: { ...(c.raw ?? {}), query: run.query } } : c);
     kept += mapped.length; if (!sampleKeys && items[0] && typeof items[0] === 'object') sampleKeys = Object.keys(items[0]).slice(0, 14).join(', ');
     await ingest(actor.source, 'apify', mapped, `Apify ${actor.actor} · ${run.run_id}`);
     offset += items.length; harvested += items.length;

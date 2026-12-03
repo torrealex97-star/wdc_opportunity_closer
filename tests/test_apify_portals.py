@@ -32,7 +32,16 @@ CURATED_IDS = ['indeed', 'infojobs', 'linkedin', 'workana', 'upwork', 'infoemple
 # Actores añadidos a mano delante del catálogo generado (2026-11-24, *inspected*): existen, su ficha pública y su página de entrada se
 # leyeron (campos y precios) y su plantilla está en `OVERRIDES` de apifyCatalog.ts. La auditoría automática (`audit_sources.py`) necesita
 # la red de la tienda de Apify, que este entorno no alcanza, así que no los lista; la prueba real de 10 resultados los valida.
-ADDED = {'abotapi/computrabajo-jobs-scraper', 'reventadata/computrabajo-scraper', 'bibian/latam-jobs-bumeran-scraper', 'unfenced-group/occ-com-mx-scraper'}
+ADDED = {'abotapi/computrabajo-jobs-scraper', 'reventadata/computrabajo-scraper', 'bibian/latam-jobs-bumeran-scraper', 'unfenced-group/occ-com-mx-scraper',
+         # Repuestos añadidos al FINAL de portales generados el 2026-12-03 (*inspected*: build `SUCCEEDED`, no deprecado, esquema leído).
+         # No están en `source_audit.json` (ese barrido solo lista candidatos de la tienda) y su plantilla vive en `OVERRIDES.last`.
+         'bibian/spain-jobs-scraper', 'oswaldocarabano/torre-jobs-recruiters-scraper', 'rastriq/milanuncios-scraper', 'crustapi/skool-content-scraper'}
+# Repuestos añadidos a mano a los portales curados el 2026-12-03 (*inspected*: ficha, build `SUCCEEDED`, no deprecado y esquema de entrada
+# leído en la API pública de Apify). No están en `source_audit.json` porque ese fichero lo genera el barrido de la tienda y solo lista los
+# portales generados; su plantilla está en `apifyCatalog.ts` y la prueba real de 10 ofertas es la que los valida en ejecución.
+# Solo los que de verdad pasan por el bucle de `test_reconnected_portals...`; los demás viven en `ADDED` o en portales que esa prueba
+# no recorre (LinkedIn, InfoJobs, multi).
+ADDED_CURATED = {'valig/indeed-jobs-scraper', 'bibian/spain-jobs-scraper'}
 SOCIAL = {'facebook', 'telegram', 'reddit', 'skool', 'linkedin-posts'}
 
 
@@ -82,7 +91,7 @@ def test_curated_portals_lead_in_their_order_with_their_own_recipes():
     assert [p['id'] for p in portals[:len(CURATED_IDS)]] == CURATED_IDS
     curated = {p['id']: p for p in portals[:len(CURATED_IDS)]}
     # Los buscadores escritos a mano no cambian por generar el resto de portales.
-    assert [len(curated[i]['recipes']) for i in CURATED_IDS] == [3, 1, 5, 3, 2, 1, 2, 2, 1]
+    assert [len(curated[i]['recipes']) for i in CURATED_IDS] == [4, 2, 6, 3, 2, 2, 2, 2, 3]
     assert curated['indeed']['source'] == 'apify-indeed' and curated['multi']['source'] == 'apify-jobspy'
     assert curated['workana']['query'] == 'closer de ventas' and curated['workana']['inputTemplate']['locale'] == 'es'
     # Búsquedas por término: cubrir sinónimos sin multiplicar ejecuciones (una al día, rotando).
@@ -107,12 +116,14 @@ def test_reconnected_portals_use_only_audited_actors_with_their_own_templates_an
     for code in ('indeed', 'upwork', 'infoempleo', 'simplyhired', 'jooble'):
         known = {c['actor'] for c in audited[code]['candidates']}
         for recipe in portals[code]['recipes']:
-            assert recipe['actor'] in known, f'{code}: {recipe["actor"]} no está auditado'
+            added = recipe['actor'] in ADDED_CURATED
+            if not added:
+                assert recipe['actor'] in known, f'{code}: {recipe["actor"]} no está auditado'
             template = recipe.get('inputTemplate')
             assert template, f'{code}: {recipe["actor"]} sin plantilla propia'
             assert '{{query}}' in json.dumps(template), f'{code}: {recipe["actor"]} no rellena la búsqueda'
             assert not {'cookies', 'sessionToken'} & set(template), f'{code}: credenciales de cuentas en la plantilla'
-    assert {r['actor'] for r in portals['indeed']['recipes']} == {'misceres/indeed-scraper', 'kaix/indeed-scraper', 'borderline/indeed-scraper'}
+    assert {r['actor'] for r in portals['indeed']['recipes']} == {'misceres/indeed-scraper', 'kaix/indeed-scraper', 'borderline/indeed-scraper', 'valig/indeed-jobs-scraper'}
     # Freelancer sigue sin proveedor verificado: no se inventa.
     assert audited['freelancer']['candidates'] == [] and 'freelancer' not in portals
 
@@ -131,7 +142,8 @@ def test_fallbacks_exist_whenever_the_store_offered_them():
 
 
 def test_templates_only_go_where_the_actor_accepts_them():
-    # Los curados escriben la suya a mano (Workana); aquí se vigilan las que genera la auditoría.
+    # Los curados escriben la suya a mano (Workana); aquí se vigilan las que genera la auditoría (a nivel de portal). Los repuestos
+    # `ADDED` traen plantilla POR RECETA (`OVERRIDES.last`), no la del portal, y no salen de `TEMPLATES`.
     with_template = {p['id'] for p in generated() if p.get('inputTemplate')}
     assert with_template == set(TEMPLATES), f'plantillas inesperadas: {sorted(with_template ^ set(TEMPLATES))}'
     for code, template in TEMPLATES.items():

@@ -64,6 +64,73 @@ bloqueado: no se programa sin ver la respuesta real); coste final de 5 ejecucion
 **Te toca a ti:** aprobar (o no) la prueba de `valig/linkedin-jobs-scraper` ≤ 0,50 USD como sustituto del actor de LinkedIn; decidir si se
 permite `search.torre.co`/`torre.ai` para el conector gratuito; `DAILY_CAP` sigue siendo decisión tuya.
 
+## 2026-12-03 · ciclo 6: el «sin motivo» de LinkedIn eran borradores, y el techo de InfoJobs es el salario
+
+Plan del día según Anexo B. Cifras leídas en `external_offers`, `apify_runs`, `apify_actors`, `source_incidents` y `paid_budget` el 2026-12-03 ~12:10 UTC.
+
+**B1 — Cerrar lo de ayer.**
+- **Experimento del 02-dic (ventana de revisión desacoplada del cupo) → SCALE.** 24 h: 176 aprobadas de perfil y cola 1.191 → 520; las 300 por pasada se juzgan con la reserva de 6 s. La incidencia `auto-review` se cerró el 03-dic 11:27. El límite ya no es la revisión: es `DAILY_CAP` (decisión del propietario, no se toca).
+- **«Plan de mañana» del último bloque:** el bloque más reciente de este registro es el del 29-nov, así que no hay plan de ayer que medir. Los ciclos 2-5 no dejaron bloque: es un hueco de memoria, no una caída del sistema.
+- **Incidencias con `review_on <= hoy` actualizadas:** InfoJobs, Jooble, Upwork, Trabajos, LinkedIn (evidencia de hoy y siguiente fecha).
+- **Ejecuciones RUNNING del ciclo anterior:** 5 sin estado final — `scrapers_lat/torre` desde el 24-nov (216 h) y cuatro del 03-dic 06:43 (5,5 h). Coste e `items_new` finales: **«—»**, causa: el token de Apify vive cifrado en `integration_connections` y esta sesión no tiene clave para descifrarlo. Cada RUNNING reserva 1 USD del tope (`monthSpent`), así que el gasto del mes aparece 5 USD por encima de lo cerrado (15 USD aprobados).
+
+**B2 — Embudo por fuente (7 días).** 1.718 nuevas, 391 aprobadas; 24 h: 183 nuevas, 26 aprobadas, 22 en revisión.
+
+| Fuente | Nuevas | Perfil | Aprob | % | Borradores | Pérdida top |
+|---|---|---|---|---|---|---|
+| apify-linkedin | 284 | 231 | 10 | 4 % | **130** | `comercial_sin_claridad` 51 · `score_bajo` 22 · `caducada` 18 |
+| apify-infojobs | 199 | 191 | 65 | 34 % | 10 | `comercial_sin_claridad` 115 |
+| jooble | 303 | 161 | 38 | 24 % | — | `comercial_sin_claridad` 42 · `score_bajo` 40 · `caducada` 38 |
+| google-jobs | 142 | 139 | 97 | 70 % | — | `score_bajo` |
+| apify-talent | 154 | 87 | 3 | 3 % | — | `sin_descripcion` |
+| rapidapi-jsearch | 83 | 81 | 70 | 86 % | — | — |
+| apify-indeed | 82 | 70 | 48 | 69 % | — | `comercial_sin_claridad` |
+| brightdata-linkedin | 87 | 65 | 27 | 42 % | — | `comercial_sin_claridad` |
+| apify-trabajos | 219 | 62 | 33 | 53 % | — | `caducada` |
+| milanuncios 32/13/0 · facebook 13/6/0 · computrabajo 100/2/0 · skool 10/2/0 · elempleo 10/1/0 | | | | | | |
+
+- **El «(sin motivo)» de LinkedIn (130) no era pérdida: eran borradores** sin `auto_review`, es decir, la cola que aún no había pasado por el cron. La pérdida decidida de LinkedIn es **91** (51 `comercial_sin_claridad`, 22 `score_bajo`, 18 `caducada`), y de 101 decididas se aprueban 10 (10 %). Medido: `editorial_status` = approved 10 · draft 130 · withdrawn 91.
+- **InfoJobs: la regla acierta, el actor tiene techo.** Los 115 `comercial_sin_claridad` son 190 `account_executive` y **solo 25 de las 191 traen salario**. `raw->>'item_keys'` del actor `haketa/infojobs-scraper`: `id,url,title,company,companyUrl,companyLogo,city,province,contractType,workday,teleworking,isExecutive,publishedAt,description,scrapedAt` — **no hay campo de salario**, así que ese tramo no pasa la puerta nunca con este actor. Su esquema (`startUrls`, `keywords`, `onlyTeleworking`, `maxItems`, `proxy`) tampoco tiene opción de detalle. Y sus 199 nuevas vienen del término «comercial a distancia», **retirado el 01-dic**: es la cola de esa ejecución, no una pérdida viva. **No se toca `MIN_SCORE` ni `DAILY_CAP`.**
+- **`comercial_sin_claridad` en LinkedIn y InfoJobs = `account_executive` sin salario publicado.** Es la regla del propietario funcionando (comercial genérico solo con salario y ubicación), no un falso negativo.
+
+**B3 — Cobertura mercado × perfil (7 días).** Huecos (< 5 aprobadas): `LATAM` setter 20/1, cold_caller 3/0, sdr 25/0, account_executive 92/2 · `US_LATINO` setter 53/0, sdr 27/0, account_executive 17/0 (closer 21/14) · mercado «—» closer 18/0, setter 17/0. El hueco de más demanda: **setter LATAM** (20 de perfil, 1 aprobada); es donde apunta B5.
+
+**B4 — Experimento de búsqueda.**
+- **Faltaba el cruce término → aprobadas en Apify** (en los portales gratuitos sí estaba). Por eso el informe sale «—» para Apify y no se puede retirar un término con datos.
+- **Cambio (*tested*, rojo → verde):** `harvestRun` copia el término de la ejecución a cada oferta (`raw.query`, ya admitido en `RAW_KEYS`); `apify-memory.mjs` gana dos pasos (con término y sin él, para no inventarlo). Desde el 04-dic el rendimiento por término de Apify se mide con la cifra pegada.
+- **Hipótesis para el 04-dic:** en Jooble, «appointment setter» (40 nuevas → 1 de perfil) no encuentra setters en España; sustituirlo por **«setter de ventas remoto»** debe dar ≥ 3 de perfil por pasada. Métrica: perfil y aprobadas de ese término en 7 días (hoy el término no existe en la rotación). No se retira «closer high ticket» todavía: 16 nuevas, por debajo del umbral de 20 que exige el Anexo.
+
+**B5 — Fuente nueva gratuita (probada, no solo nombrada).** Dos búsquedas de Tavily (ES y LATAM).
+- **`es.trabajo.org`**: responde sin login ni CAPTCHA y lista ofertas reales de perfil del día — «Comercial B2B – Setter y Closer freelance 100 % remoto» (Genda Job, agencia de colocación autorizada por el SEPE), «Closer de ventas remoto high ticket fijo+variable» (Conquista Tu Maternidad), «Closer de ventas internacional remoto» (Bastida&Farina). Coste 0. **Decisión: candidata**, falta medir duplicidad contra `external_offers` antes de darla de alta (probable espejo de portales que ya tenemos).
+- **`join.com`** (ATS, página de empresa): 200 pero las vacantes se pintan por JS; el texto no trae puestos. No apta como página simple.
+- **`thenomadaz.com/trabajos` y `vacantes.com/empleos`**: 404 en las rutas probadas; se reintenta con la ruta real.
+- **Grupo «Closer de Ventas & Trabajo Remoto — Vacantes Diarias»** (`facebook.com/groups/empleocloserdeventas`, 7.900 miembros) sale en las dos búsquedas con ofertas de setter/closer LATAM de esta semana: encaja con el hueco de B3, pero el actor de Facebook necesita direcciones que solo tiene el propietario.
+
+**B6 — Candidata de pago (preparada, no lanzada).** `igolaizola/infojobs-scraper` (324 usuarios, 0,001 USD/oferta, esquema con `query`, `maxItems`, `sinceDate`, `teleworking`, `salaryMin`) sustituiría a `haketa` y sí trae descripción con salario. **No se lanza:** `haketa` da hoy 65 aprobadas por 0,46 USD ≈ **0,007 USD por aprobada**, el mejor CPOV del sistema; cambiarlo sin medir el tramo `account_executive` sería gastar para empeorar. Reservas con esquema y coste en `REGISTRO_FUENTES.md`.
+
+**B7 — Recall.** No toca hoy (lunes y jueves).
+
+**B8 — Higiene.** Sin `pkill` pendiente; build y suite se ejecutan sobre este cambio (recuentos abajo).
+
+**5 — Informe (§19).**
+- **KPIs 7 d:** 1.718 nuevas · 391 aprobadas · 24 h: 183 nuevas / 26 aprobadas / 22 en revisión · Apify hoy 0,0159 USD de coste cerrado · presupuesto 15 USD/mes · 5 RUNNING sin cerrar (≈ 5 USD reservados).
+- **Fuentes:** 27 portales / 78 buscadores; hoy 9 ejecuciones de Apify (4 atascadas en RUNNING).
+- **Recuperadas:** `auto-review` (cerrada el 03-dic). En curso: Talent con `includeDetails` (medir 04-dic), LinkedIn por país, InfoJobs (techo de salario), Jooble (términos).
+- **Keywords ganadoras:** Jooble «closer de ventas» (54 → 7 aprobadas) y «cold caller» (31 → 7). Perdedoras: «appointment setter» (40 → 1 de perfil), «closer high ticket» (16 → 0).
+- **Puntos ciegos:** (1) el panel cuenta borradores como pérdida si se lee `perfil − aprobadas` sin separar `draft`; (2) InfoJobs no puede aprobar `account_executive` con este actor y nadie lo había dicho con la cifra; (3) cinco RUNNING inflan el gasto del mes y esconden su coste real.
+- **Experimento:** el de B4 (término por oferta) — implantado; su efecto se mide el 04-dic.
+- **Incidencias:** RUNNING atascadas (sin clave para leer su estado), InfoJobs (techo de extracción), Jooble (término), Upwork (0 válidas en 30 d), Trabajos («closer high ticket» 79 → 0 de perfil).
+- **Plan de mañana:** (1) medir por término en Apify ya con `raw.query` y sustituir «appointment setter» en Jooble; (2) medir Talent con `includeDetails` (% con descripción ≥ 40 y aprobadas); (3) medir duplicidad de `es.trabajo.org` y, si es baja, darla de alta.
+- **Estado general:** el motor gratuito (Google Jobs 70 %, JSearch 86 %) sostiene la calidad; lo que limita son los actores sin descripción ni salario (Talent, InfoJobs, LinkedIn) y el reloj/estado de Apify, no el dinero (0,0159 USD hoy de 15).
+
+**No hecho hoy:**
+- **B7 (recall):** no toca (miércoles).
+- **Estado final de las 5 ejecuciones RUNNING:** sin clave de Apify en esta sesión («—», causa arriba).
+- **Alta de `es.trabajo.org`:** falta medir duplicidad; no se da de alta a ciegas.
+- **Retirar Milanuncios, Skool y Upwork del programa diario:** son cambios de configuración permitidos, pero hoy no se ejecutan sin comprobar antes su coste cerrado del mes.
+- **Direcciones de grupos de Facebook:** las tiene que dar el propietario.
+- **Bloques de los ciclos 2-5:** no existen en este registro; no se inventan.
+
 ## 2026-12-03 · ciclo 5 (tarea programada)
 
 Formato §19 de SOFIA v3. Real = *verified* (base, solo lectura salvo lo indicado); hipótesis marcadas. Fase 0: Supabase y Tavily cargados, repo con push.

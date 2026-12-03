@@ -55,6 +55,14 @@ const CURATED: Portal[] = [
         inputTemplate: { keyword: '{{query}}', country: 'ES', location: 'España', maxItems: '{{max_items}}' } },
       { actor: 'borderline/indeed-scraper', name: 'Buscador de Indeed C',
         inputTemplate: { query: '{{query}}', country: 'es', location: 'España', maxRows: '{{max_items}}' } },
+      // Repuesto añadido el 2026-12-03 (*inspected* en la API pública: ficha, build `SUCCEEDED`, sin deprecar y esquema leído).
+      // Va AL FINAL: solo se usa si los tres de arriba fallan o vuelven sin ofertas. Cobra 0,0001 USD por oferta y hoy lo usan 44.884
+      // personas. Su campo de búsqueda es `title` (no «query»), su `country` es una lista cerrada en minúsculas —`{{country_lc}}` da «es»,
+      // el valor que acepta; si no encajara, buscaría en EE. UU.— y `datePosted: '7'` es su enum de última semana, dentro de la regla de
+      // frescura de 10 días. Descartado `curious_coder/indeed-scraper`: cobra 20 USD AL MES (renta), no por oferta; una renta no entra en
+      // `apify_runs.cost_usd`, así que el tope mensual no la vería, y 20 USD se comen el tope entero (15).
+      { actor: 'valig/indeed-jobs-scraper', name: 'Buscador de Indeed D',
+        inputTemplate: { title: '{{query}}', country: '{{country_lc}}', location: '{{location}}', limit: '{{max_items}}', datePosted: '7' } },
     ],
   },
   {
@@ -65,7 +73,14 @@ const CURATED: Portal[] = [
     id: 'infojobs', source: 'apify-infojobs', name: 'InfoJobs', maxItems: 100, testItems: 10, query: 'closer ventas',
     queries: ['closer ventas', 'setter ventas', 'televenta', 'cerrador de ventas', 'cold calling'],
     plain: 'El portal de empleo más usado en España. Si ya tienes la clave oficial de InfoJobs en la pestaña APIs, esa vía es gratuita y preferible.',
-    recipes: [{ actor: 'haketa/infojobs-scraper', name: 'Buscador de InfoJobs' }],
+    recipes: [
+      { actor: 'haketa/infojobs-scraper', name: 'Buscador de InfoJobs' },
+      // Repuesto añadido el 2026-12-03 (*inspected*: build `SUCCEEDED`, sin deprecar, esquema leído; 324 usuarios, pago por evento sin
+    // precio unitario publicado = «—»). Va AL FINAL: `haketa` da 65 aprobadas por 0,46 USD (0,007 por aprobada) y hoy es el mejor
+    // CPOV del sistema. Pide `query` y `maxItems` (obligatorios) y acepta `sinceDate` con enum: `last-7-days` cabe en la regla de frescura.
+      { actor: 'igolaizola/infojobs-scraper', name: 'Buscador de InfoJobs de repuesto',
+        inputTemplate: { query: '{{query}}', maxItems: '{{max_items}}', sortBy: 'relevance', sinceDate: 'last-7-days' } },
+    ],
   },
   {
     // LinkedIn: un término al día, rotando por el vocabulario canónico del motor (español e inglés).
@@ -101,6 +116,13 @@ const CURATED: Portal[] = [
       { actor: 'gopalakrishnan/linkedin-jobs', name: 'Buscador de LinkedIn C',
         inputTemplate: { keywords: '{{query}}', location: 'España', maxResults: '{{max_items}}' } },
       { actor: 'harvestapi/linkedin-job-search', name: 'Buscador de LinkedIn D' },
+      // Repuesto añadido el 2026-12-03 (*inspected*: ficha, build `SUCCEEDED`, sin deprecar y esquema leído; 48.216 usuarios, 0,0004 USD
+      // por oferta). Al final de la cascada y con su campo real: `keywords` (cadena) y `limit`; su `datePosted` es el enum `r…` de
+      // LinkedIn, así que usa `{{linkedin_window}}` igual que el buscador B (una semana por defecto; 24 h cuando la regla lo pide).
+      // `{{country_name}}` respeta el país del día (España, LatAm o EE. UU.), no fija España como C. Descartado `bebity/linkedin-jobs-scraper`:
+      // renta de 15 USD al mes, fuera de `cost_usd` (el tope mensual no la vería) y por el importe del tope entero.
+      { actor: 'valig/linkedin-jobs-scraper', name: 'Buscador de LinkedIn E',
+        inputTemplate: { keywords: '{{query}}', location: '{{country_name}}', datePosted: '{{linkedin_window}}', limit: '{{max_items}}' } },
     ],
   },
   {
@@ -145,6 +167,11 @@ const CURATED: Portal[] = [
     recipes: [
       { actor: 'bibian/infoempleo-jobs-scraper', name: 'Buscador de Infoempleo',
         inputTemplate: { keywords: '{{query}}', location: 'España', maxItems: '{{max_items}}' } },
+      // Repuesto añadido el 2026-12-03 (*inspected*: build `SUCCEEDED`, sin deprecar, esquema leído; 2 usuarios, pago por evento sin
+      // precio publicado). Cubre Infoempleo, Empléate, Trabajos.com y Ticjob: `sources` elige el portal (`trabajos` en el de Trabajos.com)
+      // y `publishedWithinDays` es su filtro de fecha. Sin `location`: no se le inventa una provincia que el actor no pide.
+      { actor: 'bibian/spain-jobs-scraper', name: 'Buscador de Infoempleo de repuesto',
+        inputTemplate: { keywords: '{{query}}', sources: ['infoempleo'], maxItems: '{{max_items}}', publishedWithinDays: 7, includeDescriptions: true } },
     ],
   },
   {
@@ -173,7 +200,22 @@ const CURATED: Portal[] = [
   {
     id: 'multi', source: 'apify-jobspy', name: 'Varios portales a la vez', maxItems: 650, testItems: 10,
     plain: 'Un solo buscador que mira Indeed, LinkedIn, Glassdoor y Google Jobs en una pasada.',
-    recipes: [{ actor: 'aakash19/jobspy', name: 'Buscador multi-portal' }],
+    // Repuesto añadido el 2026-12-03 (*inspected*: ficha, build `SUCCEEDED`, sin deprecar y esquema leído; 7.817 usuarios). Mira varios
+    // portales en una pasada, como JobSpy, que no declara esquema: si JobSpy falla, el portal se queda sin buscador. Cobra POR EVENTO y
+    // la tienda no publica el precio unitario: el coste por oferta es «—» (no 0), y por eso va ÚLTIMO y sin `maxResults` —manda su
+    // defecto (20 por portal) y el tope de la ejecución (`maxItems`) recorta el total; pedirlo por portal multiplicaría el gasto por cuatro.
+    // `searchTerms` y `sites` son listas; `countryIndeed` es un código en minúsculas («spain»), así que usa `{{country_slug}}` (con
+    // `{{country_name}}` devolvería «Spain» y caería al defecto, EE. UU.). `{{hours_old}}` es la ventana de la app (240 h), no una inventada.
+    recipes: [
+      { actor: 'aakash19/jobspy', name: 'Buscador multi-portal' },
+      { actor: 'openclawai/job-board-scraper', name: 'Buscador multi-portal de repuesto',
+        inputTemplate: { searchTerms: ['{{query}}'], location: '{{location}}', sites: '{{sites}}', countryIndeed: '{{country_slug}}', hoursOld: '{{hours_old}}' } },
+      // Segundo repuesto (2026-12-03, *inspected*: build `SUCCEEDED`, sin deprecar, esquema leído; 491 usuarios, pago por evento sin precio
+      // publicado = «—»). Pide listas (`queries`, `locations`) y `platforms`; `country` va en ISO (`{{country_iso}}` → «ES», su defecto es
+      // «US») y `hoursOld` es la ventana de la app. `maxResults` sí se fija aquí: es su tope por plataforma, no por pasada.
+      { actor: 'khadinakbar/jobs-scraper', name: 'Buscador multi-portal de repuesto 2',
+        inputTemplate: { queries: ['{{query}}'], locations: ['{{location}}'], platforms: '{{sites}}', country: '{{country_iso}}', isRemote: true, hoursOld: '{{hours_old}}', maxResults: '{{max_items}}' } },
+    ],
   },
 ];
 
@@ -191,7 +233,7 @@ const GENERATED: Portal[] = GENERATED_PORTALS
 // Plantillas propias de buscadores generados, leídas de su página pública de entrada (2026-11-24; *inspected*). Antes recibían la
 // entrada genérica con «Spain» y «España» y fallaban con HTTP 400 (país fuera de su lista cerrada) o devolvían 0 (provincia «España»
 // en un portal argentino). Los buscadores sin plantilla aquí siguen con la entrada adaptada a su esquema, que ahora respeta sus listas.
-const OVERRIDES: Record<string, { countries?: string[]; add?: Recipe[]; first?: string[]; recipes: Record<string, Record<string, unknown>> }> = {
+const OVERRIDES: Record<string, { countries?: string[]; add?: Recipe[]; last?: Recipe[]; first?: string[]; recipes?: Record<string, Record<string, unknown>> }> = {
   computrabajo: { countries: ['MX', 'CO', 'AR', 'CL', 'PE'],
     // Buscadores añadidos delante tras la propuesta del propietario (2026-11-24); contrato leído de su página pública de entrada.
     // abotapi: `mode` obligatorio, `searchQueries[]`, `countries[]` en minúsculas; las opiniones de empresas (`fetchReviews`) se apagan: cuestan y no son ofertas.
@@ -224,10 +266,29 @@ const OVERRIDES: Record<string, { countries?: string[]; add?: Recipe[]; first?: 
     'scrapers_lat/elempleo-scraper': { keywords: ['{{query}}'], maxJobs: '{{max_items}}', withDetails: true, sort: 'date' },
   } },
   eures: { recipes: { 'dadhalfdev/eures-jobs-scraper': { keywords: '{{query}}', country: 'es' } } },
+  // Repuestos añadidos AL FINAL de portales generados (2026-12-03, *inspected*: build `SUCCEEDED`, sin deprecar y esquema leído en la API
+  // pública). No salen de `source_audit.json` —ese barrido solo lista candidatos de la tienda— y por eso van en `last`, con su plantilla.
+  // Trabajos.com usa el mismo actor que Infoempleo con `sources: ['trabajos']`; Torre busca por `roles[]` (inventario «software engineer»:
+  // nuestro término es el que pide); Milanuncios por `keywords`; Skool EXIGE `startUrls`, que son las direcciones de Fuentes (sin ninguna,
+  // la ejecución se corta con aviso en vez de salir a ciegas) y recibe textos, no objetos.
+  trabajos: { last: [{ actor: 'bibian/spain-jobs-scraper', name: 'Buscador de Trabajos.com de repuesto',
+    inputTemplate: { keywords: '{{query}}', sources: ['trabajos'], maxItems: '{{max_items}}', publishedWithinDays: 7, includeDescriptions: true } }], recipes: {} },
+  torre: { last: [{ actor: 'oswaldocarabano/torre-jobs-recruiters-scraper', name: 'Buscador de Torre de repuesto',
+    inputTemplate: { roles: ['{{query}}'], remoteOnly: true, status: 'open', scrapeDetails: true, maxItems: '{{max_items}}' } }], recipes: {} },
+  milanuncios: { last: [{ actor: 'rastriq/milanuncios-scraper', name: 'Buscador de Milanuncios de repuesto',
+    inputTemplate: { keywords: '{{query}}', fetchDetails: true, maxItems: '{{max_items}}' } }], recipes: {} },
+  // Skool: `maxPosts` va en 10 A PROPÓSITO, no con `{{max_items}}` (100): cobra ~0,035 USD por publicación, así que 100 serían
+  // 3,5 USD por pasada y solo el tope de 2 USD por ejecución lo cortaría a mitad. 10 publicaciones ≈ 0,35 USD.
+  skool: { last: [{ actor: 'crustapi/skool-content-scraper', name: 'Buscador de Skool de repuesto',
+    inputTemplate: { startUrls: '{{start_urls_text}}', scrapePosts: true, scrapeMembers: false, scrapeComments: false, scrapeClassroom: false, maxPosts: 10 } }], recipes: {} },
 };
 const withOverrides = (p: Portal): Portal => {
   const o = OVERRIDES[p.id]; if (!o) return p;
-  return { ...p, ...(o.countries ? { countries: o.countries } : {}), recipes: [...(o.add ?? []).filter(a => !p.recipes.some(r => r.actor.toLowerCase() === a.actor.toLowerCase())), ...p.recipes].map(r => { const t = o.recipes[r.actor.toLowerCase()]; return t ? { ...r, inputTemplate: t } : r; })
+  // `add` entra DELANTE (propuesta del propietario) y `last` AL FINAL (repuesto: solo si los de siempre fallan); ninguno duplica un actor
+  // que el portal ya tiene.
+  const fresh = (list: Recipe[]) => list.filter(a => !p.recipes.some(r => r.actor.toLowerCase() === a.actor.toLowerCase()));
+  return { ...p, ...(o.countries ? { countries: o.countries } : {}), recipes: [...fresh(o.add ?? []), ...p.recipes, ...fresh(o.last ?? [])]
+    .map(r => { const t = o.recipes?.[r.actor.toLowerCase()]; return t ? { ...r, inputTemplate: t } : r; })
     .sort((a, b) => { const i = (r: Recipe) => { const k = (o.first ?? []).indexOf(r.actor.toLowerCase()); return k < 0 ? 99 : k; }; return i(a) - i(b); }) };
 };
 

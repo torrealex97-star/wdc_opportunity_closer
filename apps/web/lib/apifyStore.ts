@@ -136,11 +136,41 @@ export function compatibilityOf(check: Pick<ActorCheck, 'schema'>, portal: Pick<
   return { ok: missing.length === 0, missing };
 }
 
-/** Búsquedas que se hacen en la tienda para un portal: su nombre, con y sin «jobs scraper». */
+/** Nombre del portal sin la aclaración entre paréntesis o tras un guion: «Indeed (España)» → «Indeed». */
+export const portalBaseName = (name: string): string => name.replace(/\s*[(·–—-].*$/, '').trim();
+
+/**
+ * Búsquedas en la tienda, de la más precisa a la más amplia: primero el nombre EXACTO del portal. La variante
+ * «jobs scraper» existe porque muchos actores solo aparecen así, pero la tienda OR-ea los términos y esa consulta
+ * devuelve also LinkedIn e Indeed para cualquier portal; por eso lo que llega de ella se filtra por nombre.
+ */
 export const queriesFor = (portal: Pick<Portal, 'name'>): string[] => {
-  const name = portal.name.replace(/\s*[(·–-].*$/, '').trim();
-  return [...new Set([`${name} jobs scraper`, name])].filter(Boolean);
+  const name = portalBaseName(portal.name);
+  return [...new Set([name, `${name} jobs scraper`])].filter(Boolean);
 };
+
+/** Clave comparativa: minúsculas, sin acentos, sin espacios ni signos («InfoJobs» → «infojobs»). */
+const keyOf = (value: string): string => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+
+/** Claves con las que un actor puede nombrar al portal: el nombre completo y, si acaba en dominio, sin él. */
+const portalKeys = (name: string): string[] => {
+  const base = portalBaseName(name);
+  const full = keyOf(base);
+  const bare = keyOf(base.replace(/\.(com|es|net|org|io|co|jobs)$/i, ''));
+  return [...new Set([full, bare])].filter(key => key.length >= 4);
+};
+
+/**
+ * ¿Este actor es de ESTE portal? Se mira su nombre, su título y su descripción. La tienda devuelve LinkedIn e
+ * Indeed con cualquier «… jobs scraper», y validar esos actores gasta el tope de comprobaciones y los presenta
+ * como repuesto válido de un portal que no cubren (fallo visto el 2026-12-03 con InfoJobs).
+ */
+export function mentionsPortal(item: Pick<StoreItem, 'actor' | 'title' | 'description'>, portalName: string): boolean {
+  const keys = portalKeys(portalName);
+  if (!keys.length) return true;
+  const hay = keyOf([item.actor, item.title, item.description ?? ''].join(' '));
+  return keys.some(key => hay.includes(key));
+}
 
 export type Replacement = StoreItem & { verdict: Verdict; reasons: string[]; check: ActorCheck };
 export type ReplacementSearch = {
@@ -180,8 +210,16 @@ export async function findReplacements(
     for (const item of storeItemsFrom(result.body)) if (!knownNorm.has(normalizeActor(item.actor)) && !seen.has(normalizeActor(item.actor))) seen.set(normalizeActor(item.actor), item);
   }
   const pool = [...seen.values()];
-  const checked = pool.slice(0, maxChecks);
-  const candidates: Replacement[] = [];
+  // Puerta de relevancia ANTES de validar: un actor de otro portal no se comprueba (no gasta el tope) y se devuelve
+  // como descartado con su motivo, para que el panel lo enseñe en vez de esconderlo.
+  const relevant = pool.filter(item => mentionsPortal(item, portal.name));
+  const offPortal = pool.filter(item => !mentionsPortal(item, portal.name));
+  const checked = relevant.slice(0, maxChecks);
+  const candidates: Replacement[] = offPortal.map(item => ({
+    ...item, verdict: 'invalid' as Verdict,
+    reasons: [`No menciona «${portalBaseName(portal.name)}»: la tienda lo devolvió por «jobs scraper» y no es un buscador de este portal.`],
+    check: { actor: item.actor, exists: null, deprecated: null, buildStatus: null, schemaRead: null, reasons: [] },
+  }));
   for (let i = 0; i < checked.length; i += 3) {
     if (left() < 4_000) { cut = true; break; }
     const batch = checked.slice(i, i + 3);
@@ -199,5 +237,5 @@ export async function findReplacements(
   // Primero los validados y, dentro, los más usados: no hay otra señal de calidad que el uso declarado.
   const rank = { valid: 0, unverified: 1, invalid: 2 } as const;
   candidates.sort((a, b) => rank[a.verdict] - rank[b.verdict] || (b.users ?? 0) - (a.users ?? 0));
-  return { candidates, searched, error, allFailed: okQueries === 0 && searched.length > 0 && !cut, truncated: cut || pool.length > maxChecks };
+  return { candidates, searched, error, allFailed: okQueries === 0 && searched.length > 0 && !cut, truncated: cut || relevant.length > maxChecks };
 }
