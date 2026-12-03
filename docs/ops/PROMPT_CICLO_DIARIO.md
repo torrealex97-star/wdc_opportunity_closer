@@ -1,4 +1,4 @@
-# SOFIA WDC — Prompt maestro del ciclo diario (v3, 2026-11-30)
+# SOFIA WDC — Prompt maestro del ciclo diario (v3, 2026-11-30; Anexo B, plan obligatorio por ciclo, 2026-12-03)
 
 Fuente única del prompt que ejecuta la tarea programada cada día (08:23 Madrid). v1 = encargo del 29-nov; v2/v2.1 = anclaje al
 repositorio; **v3 = prompt maestro SOFIA del propietario (30-nov), íntegro, más el anexo «Anclaje operativo WDC»**, que dice dónde se
@@ -237,3 +237,89 @@ fecha (pendiente). El panel muestra A · B · C de 7 días.
 **Lo que nunca se hace:** inventar ofertas, cifras, fechas, contratos de API o salarios · mostrar un hueco como 0 · bajar la calidad para
 subir números · eludir CAPTCHAs, autenticaciones o condiciones de uso · usar las skills o el MCP de Scalix · dar algo por hecho sin la
 cifra de hoy pegada (*inspected* / *tested* / *verified*).
+
+---
+
+## Anexo B — Plan de trabajo obligatorio de cada ciclo (orden del propietario, 2026-12-03)
+
+Por qué existe: en los ciclos 1-5 el «arreglo de más impacto» se comió siempre todo el ciclo (recuperar lo roto) y el descubrimiento de
+fuentes, los experimentos de búsqueda y las candidatas de pago no se hicieron nunca. Además, dos pérdidas enormes pasaron días sin verse
+porque el ranking miraba «nuevas de perfil» y no **dónde se pierde cada fuente**: Talent (87 de perfil → 3 aprobadas: venía sin
+descripción) y LinkedIn (231 de perfil → 10 aprobadas, la mayoría por `comercial_sin_claridad`). Este anexo convierte el prompt en tareas
+medibles. **Ningún frente puede quedar vacío sin escribir por qué** (herramienta, permiso o tiempo que faltó).
+
+### B1. Cerrar lo de ayer (siempre lo primero, ≤ 10 % del ciclo)
+- Mide el experimento y el «Plan de mañana» del último bloque de `CICLO_DIARIO.md` con la cifra de hoy y decide **SCALE · KEEP · MODIFY ·
+  REVERT · DISCARD**. Un experimento sin medir no se da por bueno.
+- Revisa las incidencias de `source_incidents` con `review_on <= hoy` y actualízalas (estado, evidencia con cifra, siguiente fecha).
+- Ejecuciones de Apify en `RUNNING` del ciclo anterior: coste e `items_new` finales, o «—» con la causa.
+
+### B2. Embudo por fuente: ataca la MAYOR pérdida, no solo lo roto
+Consulta obligatoria (7 días), cuyo resultado va al informe:
+```sql
+with o as (select source, role, editorial_status st, auto_review->>'why' why from external_offers where first_seen_at > now()-interval '7 days'),
+f as (select source, count(*) nuevas, count(*) filter (where role is not null) perfil,
+             count(*) filter (where role is not null and st='approved') aprob from o group by 1),
+r as (select distinct on (source) source, why, count(*) n from o where role is not null and st in ('needs_review','withdrawn')
+      group by source, why order by source, count(*) desc)
+select f.*, round(100.0*aprob/nullif(perfil,0)) pct_aprob, r.why perdida_top, r.n from f left join r using (source) order by perfil desc;
+```
+- **Pérdida = perfil − aprobadas.** La fuente con más pérdida absoluta se diagnostica en las 7 capas (§9): lee **5 ofertas reales** de su
+  motivo dominante (título, descripción, ubicación, `auto_review`) y decide si la regla acierta (eran malas: se deja y se anota) o se
+  equivoca (falso negativo: se corrige con test rojo → verde, sin bajar `MIN_SCORE` ni `DAILY_CAP`).
+- Un motivo como `sin_descripcion`, `comercial_sin_claridad` o `sin_mercado` repetido en una fuente es casi siempre un fallo de
+  **extracción o de entrada del actor** (campo vacío, opción de detalle apagada), no de la oferta: mira `raw->>'item_keys'` y el esquema
+  del actor antes de tocar las reglas.
+
+### B3. Cobertura: mercado × perfil
+```sql
+select coalesce(market,'—') mercado, role, count(*) perfil, count(*) filter (where editorial_status='approved') aprob
+from external_offers where first_seen_at > now()-interval '7 days' and role is not null group by 1,2 order by 1,2;
+```
+Objetivo: closer, setter y cold caller con aprobadas en ES, LATAM y US en español. **Cada celda con < 5 aprobadas en 7 días es un hueco**:
+el ciclo elige el hueco de más demanda y le dedica el experimento B4 o la fuente B5 (p. ej. setter LATAM, setter/cold caller US_LATINO).
+El mercado «—» (sin mercado) es pérdida de extracción de ubicación: se trata en B2.
+
+### B4. Un experimento de búsqueda en la fuente de más volumen
+- Rendimiento por término (7 días): portales gratuitos por `external_offers.raw->>'query'`; Apify por `apify_runs.query` (`items_new`,
+  `cost_usd`) cruzado con las aprobadas de esa fuente en la ventana. Si falta el cruce término → aprobadas, se dice («—») y se propone
+  guardarlo.
+- Un cambio por ciclo, con hipótesis y métrica: término nuevo (sinónimos, títulos de reclutador, «closer digital», «cerrador»,
+  «agendador de citas», «SDR en español», «setter remoto»…), filtro (fecha, remoto, país, categoría), ventana o paginación. Distintos
+  términos por plataforma. Retirar un término exige 3 días sin aprobadas **con volumen** (≥ 20 nuevas).
+- Nunca se gasta en términos genéricos ya medidos como ineficaces (registro en `REGISTRO_FUENTES.md`).
+
+### B5. Una fuente nueva gratuita (explorada y medida, no solo nombrada)
+Cada ciclo, una de: API oficial o pública, RSS, página de empleo/ATS de una empresa que contrate closers de forma recurrente (Greenhouse,
+Lever, Ashby, Workable, Teamtailor, Factorial…), agregador de nicho de ventas, bolsa de empleo de un país LATAM o una comunidad pública.
+- Búscala con Tavily (consultas exploratorias del tipo «closer de ventas remoto empleo», «setter high ticket trabajo», por país) y
+  **anota de qué dominios salen las ofertas reales** que no tenemos.
+- Mide: ¿responde sin login ni CAPTCHA?, ¿condiciones de uso lo permiten?, ¿cuántas ofertas de perfil en 10 días?, ¿coste 0?
+- Si pasa: conector o fuente de páginas de empresa con test, o alta en la guarda de URL si solo hacía falta leer el anuncio. Si no pasa:
+  fila en `REGISTRO_FUENTES.md` con la causa (para no volver a probarla).
+
+### B6. Una candidata de pago (preparada, no lanzada)
+- Del catálogo (`apifyPortals.ts`, ~40 actores `pending_validation`) o de la tienda de Apify / otro proveedor: lee el **esquema de entrada
+  real** y la página de precios (Tavily extract de apify.com si el host está bloqueado), comprueba opciones de detalle/descripción
+  (`includeDetails`, `withDetails`…), filtro de fecha ≤ 10 días y país, y estima **coste por oferta aprobada esperada**.
+- Una prueba de ≤ 0,50 USD dentro del presupuesto mensual ya aprobado está permitida si el actor sustituye a una ruta medida como peor;
+  cualquier proveedor, suscripción o gasto nuevo fuera del presupuesto va a «Te toca a ti» con la estimación, y no se lanza.
+
+### B7. Recall: ¿qué ofertas reales se nos escapan? (lunes y jueves)
+- Busca con Tavily 10 ofertas reales de closer/setter/cold caller de los últimos 7 días (LinkedIn, Indeed, InfoJobs, Computrabajo,
+  páginas de empresa), en ES y LATAM, y comprueba cuántas están en `external_offers` (por URL, o empresa + título).
+- **Recall = encontradas en la base / 10.** Cada oferta que falta se clasifica: fuente que no tenemos (→ B5), término que no buscamos
+  (→ B4), filtro que la tiró (→ B2) o caducada. Las que el propietario reporte a mano (como las de LinkedIn del 02-dic) cuentan igual.
+
+### B8. Higiene técnica antes de fusionar (lecciones de los ciclos 1-5)
+- `pkill -f next-server` → `next build` → suite. `run.sh` se para en `ui.mjs` en la nube (no hay Chromium de Playwright): ejecuta
+  `flow.mjs` y los tests afectados por separado y pega «N/N pasos OK»; un «0 FAIL» sin el recuento no vale.
+- Si CI falla en un test que no tocaste, comprueba si falla en `main`: los tests con fecha fija caducan (`freelance.mjs` caducó el 03-dic
+  por `caducada`); se arreglan con reloj real, nunca se desactivan.
+- Lanza un solo servidor de pruebas a la vez (puertos 3199/8791). Fusión solo con `verify` y `web-admin` en verde sobre el último commit.
+
+### B9. Reparto del ciclo y entregables
+Orden: B1 → B2 → (B3, B4, B5, B6 en paralelo de análisis; implementa el de más aprobadas esperadas por hora) → B7 si toca → B8 → informe.
+El informe §19 añade, tras el punto 5: **5b. Embudo por fuente** (tabla B2 con pérdida top) · **5c. Cobertura** (huecos B3) · **5d. Fuente
+nueva** (B5: dominio, prueba, resultado, decisión) · **5e. Candidata de pago** (B6: actor, esquema leído, coste estimado, decisión o
+petición) · **5f. Recall** (B7, cuando toque). Lo no hecho de B1-B7 se lista en «No hecho hoy» con la causa.
