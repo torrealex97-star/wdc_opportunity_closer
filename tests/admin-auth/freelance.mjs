@@ -7,7 +7,8 @@ const { judgeOffer, MIN_SCORE } = await import('../../apps/web/lib/autoReview.ts
 
 let passed = 0, failed = 0;
 const step = async (name, fn) => { try { await fn(); passed++; console.log(`PASS  ${name}`); } catch (err) { failed++; console.log(`FAIL  ${name}\n      ${err.message}`); } };
-const now = Date.parse('2026-11-24T10:00:00Z');
+// Reloj real: `judgeOffer` retira por `caducada` con la fecha de hoy; con un «hoy» fijo el test caducaba solo a los 10 días (03-dic).
+const now = Date.now();
 const posted = new Date(now - 864e5).toISOString();
 const desc = 'We need an experienced remote sales professional to qualify leads and book calls for our coaching programme. You will work with our team on a commission basis. '.repeat(3);
 const project = (over = {}) => ({ title: 'Appointment Setter for coaching business', company: 'Cliente', location: 'United States', salary: null, description: desc, posted_at: posted, raw: { kind: 'freelance_project', provider: 'apify' }, ...over });
