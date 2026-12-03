@@ -2,6 +2,52 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-03 · ciclo 5 (tarea programada)
+
+Formato §19 de SOFIA v3. Real = *verified* (base, solo lectura salvo lo indicado); hipótesis marcadas. Fase 0: Supabase y Tavily cargados, repo con push.
+
+**1. KPIs (24 h).** Nuevas 183 · **aprobadas de perfil 176** (ayer 41; incluye el lote de 100 de las 15:18 del 02-dic, que agotó `DAILY_CAP`) ·
+publicables vivas 591 · cola **520 borradores** (ayer 1.191) · 54 en `needs_review` · retiradas por caducidad 274 (se pasaron de 10 días mientras la
+revisión no corría: correcto por regla) · coste Apify registrado 0,02 USD con **4 ejecuciones aún RUNNING** (coste final «—» hasta que cierren).
+
+**2. Ranking del día (nuevas → de perfil → aprobadas de perfil):** InfoJobs 0 → 0 → **42** (cola de ayer) · Indeed 6 → 5 → **40** · Trabajos 0 → 0 →
+**32** · Google Jobs 22 → 19 → 25 · JSearch 8 → 8 → 15 · Jooble 56 → 38 → 11 · LinkedIn Apify 0 → 0 → 8 · **Talent 73 → 45 → 3** · Milanuncios 18 → 4 → 0.
+
+**3. Fuentes recuperadas / mejoradas**
+- *Revisión automática* — **RECOVERED.** Con la reserva de 6 s cada pasada juzga 300; la cola bajó de 1.191 a 520 en un día (objetivo era < 800 en
+  dos). Experimento «reserva de la revisión»: **KEEP**. El límite ahora es `DAILY_CAP` (100/día), decisión del propietario: no se toca.
+- *LinkedIn (Apify)* — 8 aprobadas de perfil del lote de ayer (28 de España). La segunda pasada sigue RUNNING a las 06:43; se mide el 04-dic.
+
+**4. Fuentes optimizadas (cambios de hoy, *tested* rojo → verde)**
+- *Talent (Apify)* — **causa encontrada.** 45 de perfil y solo 3 aprobadas: las **154 de 154** ofertas de Talent de 10 días llegaron sin descripción
+  y la revisión las manda a humano por `sin_descripcion` (37 de las 54 en `needs_review`). El actor trae una referencia en vez del texto salvo que
+  se active `includeDetails` (esquema público leído, *inspected*). Cobra por resultado (0,0015 USD/oferta), así que **leer el detalle no sube el
+  coste**. Arreglo: `inputExtrasFor` añade `includeDetails: true` y `daysOld: 10` (no pagar ofertas caducadas) a la entrada del actor.
+  `apify-queries.mjs` (paso nuevo, rojo → verde). Descartado: volver a leer esas 37 páginas desde el cron — son redirecciones de agregadores
+  fuera de la lista de la guarda de URL o búsquedas de Google sin contenido (medido por host).
+
+**5. Keywords:** «televenta» sigue ganando en Talent (73 nuevas → 45 de perfil); su cuello era la descripción, no el término.
+
+**6. Puntos ciegos**
+1. *Hecho:* una fuente puede traer mucho perfil y no aprobar nada por un campo vacío; el ranking por «nuevas de perfil» no lo enseña. Hay que mirar
+   el motivo de `needs_review` por fuente cada ciclo.
+2. *Hecho:* las 37 ofertas de Talent ya atascadas no se recuperan (sus enlaces no se pueden leer); caducan solas.
+3. *Hipótesis (sigue):* `QUERIES` de `apify.ts` aún incluye «asesor comercial» y «ejecutivo comercial» para actores sin rotación.
+
+**7. Experimento:** *Talent con detalle.* Hipótesis: con `includeDetails`, ≥ 80 % de las ofertas de Talent llegan con descripción ≥ 40 caracteres y
+sus aprobadas de perfil pasan de 3 a ≥ 15 por pasada, al mismo coste por resultado. Medir el 04-dic en `external_offers` (source `apify-talent`).
+Riesgo: el actor tarda más (lee cada anuncio); si pasa de 900 s, bajar `maxResults`.
+
+**8. Incidencias:** `source_incidents`: auto-review → RECOVERED; Talent → INVESTIGATING con causa (descripción vacía) y revisión el 04-dic.
+
+**9. Plan de mañana:** 1) Talent: % con descripción y aprobadas de perfil; 2) LinkedIn: segunda pasada (aprobadas por país y coste por válida);
+3) coste final de las 4 ejecuciones RUNNING; 4) 14 `mercado_dudoso` de Indeed.
+
+**10. Estado general.** Funciona: la revisión ya da salida a la cola (176 aprobadas de perfil en 24 h). Limita: `DAILY_CAP` y fuentes sin
+descripción (Talent, arreglado hoy). Riesgo: pasadas extra de GitHub poco fiables. Mejora esperada: +10-20 aprobadas de perfil/día desde Talent.
+
+**No medido:** motor gratuito (proxy); coste final de las ejecuciones en curso.
+
 ## 2026-12-02 · ciclo 4 (tarea programada, 07:24 UTC)
 
 Formato §19 de SOFIA v3. Real = *verified* (base, solo lectura salvo lo indicado); hipótesis marcadas. Fase 0: Supabase y Tavily cargados, repo con push.
