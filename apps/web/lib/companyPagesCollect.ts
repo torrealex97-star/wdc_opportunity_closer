@@ -7,14 +7,15 @@ import { getSecret, listConnections } from './integrations';
 import { extractJobPostings } from './jobPosting';
 import type { Meter } from './providerCaps';
 import { PROVIDER_METERS, spendNote } from './providerBudget';
-import { browserlessConfigured, fetchHtml, renderHtml, type UnlockerProvider } from './providers/unlocker';
+import { browserConfigured, fetchHtml, renderHtml, type UnlockerProvider } from './providers/unlocker';
 import { BrightDataError } from './providers/brightdata';
 
 // Páginas de empleo propias de las empresas vigiladas, leídas por el cron. Cada página sigue esta cascada y para en
 // cuanto una vía saca ofertas:
 //   1. Lectura directa, gratis.
-//   2. Navegador propio de código abierto (Browserless, BROWSERLESS_URL), gratis por petición: para páginas que existen
-//      pero cuyo HTML llega vacío porque se pinta con JavaScript. Solo si está configurado.
+//   2. Navegador propio, gratis por petición: Obscura (OBSCURA_URL, sin Chromium y con stealth) y, si no está o falla,
+//      Cloudflare Browser Rendering o Browserless. Para páginas que existen pero cuyo HTML llega vacío porque se pinta
+//      con JavaScript. Solo si está configurado.
 //   3. Solo si la página BLOQUEA la lectura (401, 403, 429, 503 o red) y el llamador permite gasto (falta objetivo del
 //      día), un desbloqueador de pago: ZenRows → ScrapingBee → Bright Data (Web Unlocker o, sin zona, Fetch API), el
 //      primero con clave y tope para el peor caso (2 intentos). Una página que responde bien y no trae ofertas no se paga.
@@ -124,7 +125,7 @@ export async function collectCompanyPages(via: string, deadline: number | undefi
     }
 
     // 2. Navegador propio: gratis por petición. Sirve tanto si el HTML llegó vacío como si la lectura directa fue bloqueada.
-    if (!detected.length && browserlessConfigured() && timeLeft(deadline) > 6_000) {
+    if (!detected.length && browserConfigured() && timeLeft(deadline) > 6_000) {
       try {
         const rendered = await renderHtml(url, { timeoutMs: callTimeout(20_000, deadline), fetchImpl });
         body = rendered; row.via = 'navegador'; row.error = undefined; detected = read(rendered);

@@ -63,6 +63,13 @@ bloqueado: no se programa sin ver la respuesta real); coste final de 5 ejecucion
 
 **Te toca a ti:** aprobar (o no) la prueba de `valig/linkedin-jobs-scraper` ≤ 0,50 USD como sustituto del actor de LinkedIn; decidir si se
 permite `search.torre.co`/`torre.ai` para el conector gratuito; `DAILY_CAP` sigue siendo decisión tuya.
+## 2026-12-03 · navegador: Obscura delante de Chromium
+
+- **Orden del propietario:** todo lo que sea navegador en la app debe usar un motor que no sea Chrome, porque Chrome headless se detecta fácil.
+- **Elegido:** Obscura (`github.com/h4ckf0r0day/obscura`, Apache-2.0). Motor headless en Rust con V8 y Chrome DevTools Protocol; **no arranca un proceso Chromium** y su `--stealth` aleatoriza la huella por sesión (`navigator.webdriver=false`, UA/GPU/pantalla coherentes) y bloquea 3.520 dominios de rastreo.
+- **Cambio (*tested*):** `apps/web/lib/providers/obscura.ts` con el cliente CDP mínimo (`Target.createTarget` → `attachToTarget` `flatten` → `Page.navigate` → esperar `readyState === 'complete'` → `Runtime.evaluate` de `document.documentElement.outerHTML` → cerrar pestaña); `renderHtml` pasa a **Obscura → Cloudflare Browser Rendering → Browserless**, y `browserConfigured`/`browserName` lo reflejan. `companypages.mjs` **16/16** (tres pasos nuevos: CDP, respaldo y servidor caído) y `tsc` limpio.
+- **`verified` (parcial, 2026-12-03):** `obscura 0.2.8` real (macOS arm64, descargado en `/tmp`, fuera del repo), `serve --port 9333 --stealth`: la ruta real de `obscuraHtml` leyó `https://news.ycombinator.com/` en **1,8 s / 32.371 caracteres** con el título correcto; con el servidor caído la fila del cron queda con la causa y **no se paga** desbloqueador.
+- **No medido / límites:** en el Worker hospedado no se ha probado (hace falta un servidor Obscura accesible por `wss://`; sin `OBSCURA_URL` todo sigue exactamente como antes, con Chromium de respaldo). El token por `Authorization: Bearer` va por el Upgrade de `fetch` y solo está *inspected*, no ejecutado contra el binario. Ninguna página de empresa real se ha leído todavía con Obscura, así que su efecto sobre bloqueos (403/429) sigue siendo una hipótesis.
 
 ## 2026-12-03 · ciclo 6: el «sin motivo» de LinkedIn eran borradores, y el techo de InfoJobs es el salario
 

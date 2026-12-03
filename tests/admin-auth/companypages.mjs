@@ -43,7 +43,7 @@ const { COMPANY_WATCHLIST } = await import('../../apps/web/lib/companyWatchlist.
 
 let passed = 0, failed = 0;
 const step = async (name, fn) => {
-  saved = []; runs = []; connections = []; delete process.env.BROWSERLESS_URL; delete process.env.BROWSERLESS_TOKEN; delete process.env.COMPANY_PAGES_MAX;
+  saved = []; runs = []; connections = []; delete process.env.BROWSERLESS_URL; delete process.env.BROWSERLESS_TOKEN; delete process.env.COMPANY_PAGES_MAX; delete process.env.OBSCURA_URL; delete process.env.OBSCURA_CDP_TOKEN;
   try { await fn(); passed++; console.log(`PASS  ${name}`); } catch (err) { failed++; console.log(`FAIL  ${name}\n      ${err.stack?.split('\n').slice(0, 3).join('\n      ') ?? err.message}`); }
 };
 
@@ -77,6 +77,31 @@ await step('extractor común: los enlaces solo entran si se piden y la página n
 const company = (code, host = 'careers.acme.test') => ({ code, name: `Empresa ${code}`, kind: 'careers', url: `https://${host}/empleo`, source: 'company', note: '' });
 const meter = (ok = true) => { const spent = {}; return { check: provider => ok ? { ok: true } : { ok: false, reason: `Tope de ${provider} agotado` }, charge: (p, usd) => { spent[p] = (spent[p] ?? 0) + usd; }, spent, caps: {}, affordable: () => 0 }; };
 const router = routes => { const calls = []; const impl = async (input, init) => { const u = String(input); calls.push(u); const hit = Object.entries(routes).find(([prefix]) => u.startsWith(prefix)); if (!hit) return new Response('sin ruta', { status: 599 }); const r = typeof hit[1] === 'function' ? hit[1](u, init) : hit[1]; return new Response(r.body, { status: r.status ?? 200 }); }; impl.calls = calls; return impl; };
+
+// Servidor CDP de Obscura simulado: responde lo mismo que el binario real (0.2.8) y apunta cada método enviado.
+class FakeObscuraSocket {
+  constructor({ html = '<html><a href="/empleo/closer">Closer</a></html>', readyState = 'complete', fail = null } = {}) {
+    this.html = html; this.readyState = readyState; this.fail = fail; this.methods = []; this.messages = []; this.listeners = {}; this.closed = false;
+    setTimeout(() => this.emit('open', {}), 0);
+  }
+  addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+  emit(type, event) { for (const listener of this.listeners[type] ?? []) listener(event); }
+  close() { this.closed = true; }
+  send(raw) {
+    const message = JSON.parse(raw); this.methods.push(message.method); this.messages.push(message);
+    const reply = (result) => setTimeout(() => this.emit('message', { data: JSON.stringify({ id: message.id, result }) }), 0);
+    const error = () => setTimeout(() => this.emit('message', { data: JSON.stringify({ id: message.id, error: { code: -32000, message: this.fail } }) }), 0);
+    if (this.fail && message.method === 'Page.navigate') return error();
+    if (message.method === 'Target.createTarget') return reply({ targetId: 'page-1' });
+    if (message.method === 'Target.attachToTarget') return reply({ sessionId: 'page-1-session-1' });
+    if (message.method === 'Page.navigate') return reply({ frameId: 'page-1' });
+    if (message.method === 'Runtime.evaluate') {
+      const value = message.params.expression === 'document.readyState' ? this.readyState : this.html;
+      return reply({ result: { type: 'string', value } });
+    }
+    return reply({});
+  }
+}
 
 await step('directa: con JSON-LD se guardan las ofertas, sin gasto; sin nada estructurado se leen los enlaces', async () => {
   const f = router({ 'https://careers.acme.test/empleo': { body: JSONLD } });
@@ -164,7 +189,46 @@ await step('navegador propio en Cloudflare: contrato (cuenta, token, gotoOptions
   assert.equal(seen.init.headers.Authorization, 'Bearer cf-tok'); assert.equal(JSON.parse(seen.init.body).url, 'https://x.test/empleo');
   await assert.rejects(renderHtml('https://x.test/', { env, fetchImpl: async () => new Response(JSON.stringify({ success: false, errors: [{ code: 2001, message: 'Rate limit exceeded' }] }), { status: 200 }) }), /Rate limit exceeded/);
   await assert.rejects(renderHtml('https://x.test/', { env, fetchImpl: async () => new Response('x', { status: 429 }) }), /HTTP 429/);
-  await assert.rejects(renderHtml('https://x.test/', { env: { CF_BROWSER_ACCOUNT_ID: 'corta', CF_BROWSER_TOKEN: 't' } }), /falta CF_BROWSER_ACCOUNT_ID/, 'una cuenta mal escrita no cuenta como configurada');
+  await assert.rejects(renderHtml('https://x.test/', { env: { CF_BROWSER_ACCOUNT_ID: 'corta', CF_BROWSER_TOKEN: 't' } }), /CF_BROWSER_ACCOUNT_ID/, 'una cuenta mal escrita no cuenta como configurada');
+});
+
+await step('Obscura primero: CDP sin Chromium, HTML pintado por Runtime.evaluate, token e ida y vuelta de la pestaña', async () => {
+  const fake = new FakeObscuraSocket();
+  let seen = null;
+  const socket = async (endpoint, token) => { seen = { endpoint, token }; return fake; };
+  const env = { OBSCURA_URL: 'ws://127.0.0.1:9222/devtools/browser', OBSCURA_CDP_TOKEN: 'tok-obscura' };
+  assert.equal(await renderHtml('https://x.test/empleo', { env, socket, settleMs: 0 }), '<html><a href="/empleo/closer">Closer</a></html>');
+  assert.equal(seen.endpoint, 'ws://127.0.0.1:9222/devtools/browser'); assert.equal(seen.token, 'tok-obscura');
+  assert.deepEqual(fake.methods, ['Target.createTarget', 'Target.attachToTarget', 'Page.navigate', 'Runtime.evaluate', 'Runtime.evaluate', 'Target.closeTarget'], 'se lee el documento y se cierra la pestaña');
+  assert.equal(fake.messages[3].sessionId, 'page-1-session-1', 'las órdenes van a la sesión de la pestaña');
+  assert.equal(fake.messages[4].params.expression, 'document.documentElement.outerHTML');
+  assert.equal(fake.messages[3].params.expression, 'document.readyState', 'primero espera al documento terminado');
+  assert.equal(fake.closed, true);
+
+  let host = null;
+  await renderHtml('https://x.test/empleo', { env: { OBSCURA_URL: 'http://127.0.0.1:9222' }, socket: async (endpoint) => { host = endpoint; return new FakeObscuraSocket(); }, settleMs: 0 });
+  assert.equal(host, 'ws://127.0.0.1:9222/devtools/browser', 'una URL http del servidor se entiende como CDP');
+  const { browserName } = await import('../../apps/web/lib/providers/unlocker.ts');
+  assert.equal(browserName({ OBSCURA_URL: 'ws://127.0.0.1:9222' }), 'Obscura', 'el panel puede decir qué navegador se usa');
+  await assert.rejects(renderHtml('https://x.test/', { env, socket: async () => new FakeObscuraSocket({ html: '   ' }), settleMs: 0 }), /vacía/);
+  await assert.rejects(renderHtml('http://x.test/', { env, socket, settleMs: 0 }), /HTTPS/);
+  await assert.rejects(renderHtml('https://x.test/', { env: { OBSCURA_URL: 'ftp://x.test' }, socket }), /OBSCURA_URL/, 'una URL que no es ws(s) no cuenta como configurada, y se dice');
+});
+
+await step('Obscura que falla: se usa el respaldo Chromium si existe, y sin respaldo el error dice la causa', async () => {
+  const env = { OBSCURA_URL: 'ws://127.0.0.1:9222', BROWSERLESS_URL: 'https://render.test' };
+  const f = router({ 'https://render.test/content': { body: '<html>respaldo</html>' } });
+  const out = await renderHtml('https://x.test/empleo', { env, fetchImpl: f, socket: async () => new FakeObscuraSocket({ fail: 'Network error: tcp connect error' }), settleMs: 0 });
+  assert.equal(out, '<html>respaldo</html>'); assert.ok(f.calls.some(u => u.startsWith('https://render.test/content')));
+  await assert.rejects(renderHtml('https://x.test/', { env: { OBSCURA_URL: 'ws://127.0.0.1:9222' }, socket: async () => { throw new Error('ECONNREFUSED'); }, settleMs: 0 }), /Obscura.*ECONNREFUSED/s);
+});
+
+await step('cron con Obscura configurado y el servidor caído: la página falla con su causa y no se paga un desbloqueador', async () => {
+  process.env.OBSCURA_URL = 'ws://127.0.0.1:1/devtools/browser';
+  connections = ['zenrows'];
+  const f = router({ 'https://careers.acme.test/empleo': { body: '<html><div id="root"></div></html>' }, 'https://api.zenrows.com': { body: LIST } });
+  const out = await collectCompanyPages('test', undefined, { allowPaid: true, meter: meter(), fetchImpl: f, list: [company('o')] });
+  assert.match(out.pages[0].error, /Obscura/); assert.equal(out.cost_usd, 0); assert.ok(!f.calls.some(u => u.includes('zenrows')));
 });
 
 await step('páginas del motor: solo las que vigila por página propia o ATS, HTTPS, y sin repetir las del repo', async () => {
