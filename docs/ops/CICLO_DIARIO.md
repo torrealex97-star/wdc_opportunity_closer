@@ -63,6 +63,15 @@ bloqueado: no se programa sin ver la respuesta real); coste final de 5 ejecucion
 
 **Te toca a ti:** aprobar (o no) la prueba de `valig/linkedin-jobs-scraper` ≤ 0,50 USD como sustituto del actor de LinkedIn; decidir si se
 permite `search.torre.co`/`torre.ai` para el conector gratuito; `DAILY_CAP` sigue siendo decisión tuya.
+## 2026-12-04 · medido: Obscura frente a la lectura directa en 16 páginas reales
+
+- **Qué se midió y cómo:** binario real `obscura 0.2.8` (aarch64-macos-stealth, en `/tmp`, fuera del repo), `serve --port 9333 --host 127.0.0.1 --stealth` (CDP `ws://127.0.0.1:9333/devtools/browser`), y las 16 URLs que el cron lee: 14 de `companyPagesSeed` más `bastida-farina` y `monest-capital` de la watchlist. Paso 1 = `fetch` con el UA del cron (`WDC-jobs/1.0`, 8 s); paso 2 = `obscuraHtml` del repo (25 s, margen de pintado por defecto). Nada se escribió en la base ni en el repo.
+- **Cifras:** Obscura leyó **16/16**. La lectura directa dio **13×200, 1×403 (Insparya), 2×404 (Ironhack, Le Wagon)**. **403 evitados: 1 de 1**; ningún 429 en la muestra. Tiempo medio **2.182 ms** con Obscura (máximo 5.622 ms, Insparya) frente a **419 ms** en directo.
+- **El 403 era el caso real:** Insparya responde `Just a moment... Enable JavaScript and cookies to continue` (5.567 caracteres), el desafío de Cloudflare; con Obscura llega «Ofertas de trabajo | Insparya», **209.486 caracteres y 102 enlaces**, sin marcas de desafío. Es exactamente lo que el orden de la cascada pretendía resolver.
+- **Efecto colateral medido:** `bastida-farina` pasa de 34.162 a 316.339 caracteres con el mismo título (el HTML directo es un esqueleto), pero **no se contó** cuántas ofertas da cada copia.
+- **Hallazgo de fuentes, ajeno a Obscura:** `ironhack` (`jobs.ironhack.com`) y `le-wagon` (`join.com/companies/lewagon2`) devuelven 404 real en las dos vías (Teamtailor y JOIN): son URLs muertas de la semilla, gastan una lectura y no pueden dar ofertas.
+- **Límites:** medido desde esta IP doméstica, no desde el egreso de Cloudflare del Worker, así que el 403/429 real del cron puede diferir; el token `Authorization: Bearer` sigue sin probarse y sin `OBSCURA_URL` en el Worker no cambia nada. Un solo caso bloqueado en 16 páginas no es una tasa.
+
 ## 2026-12-03 · navegador: Obscura delante de Chromium
 
 - **Orden del propietario:** todo lo que sea navegador en la app debe usar un motor que no sea Chrome, porque Chrome headless se detecta fácil.
