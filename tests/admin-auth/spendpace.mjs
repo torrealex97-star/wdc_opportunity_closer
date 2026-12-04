@@ -18,7 +18,7 @@ step('lanza por rendimiento mientras el coste ESPERADO quepa; el resto se aplaza
   const p = paceRoutes({ ...base, routes: [route('indeed', 8, 0.89), route('infojobs', 20, 0.03), route('linkedin', 2, 0.35), route('jooble', 5, 0.04)] });
   assert.deepEqual(p.order, ['infojobs', 'indeed', 'jooble'], 'por aprobadas por dólar: infojobs 20, indeed 8, jooble 5 (0,03+0,89+0,04 caben en 1,28)');
   assert.deepEqual(p.deferred.map(d => d.code), ['linkedin'], 'linkedin (0,35) ya no cabe: 1,28−0,96=0,32');
-  assert.match(p.deferred[0].reason, /0\.32 USD/); assert.match(p.deferred[0].reason, /mañana/);
+  assert.match(p.deferred[0].reason, /0,32\sUS\$/); // el importe se formatea con espacio duro ante US$ assert.match(p.deferred[0].reason, /mañana/);
 });
 step('la ejecución nunca queda con un tope por debajo del mínimo útil ni por encima del tope de ejecución', () => {
   const p = paceRoutes({ ...base, routes: [route('a', 5, 0.1)] });

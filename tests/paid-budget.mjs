@@ -38,8 +38,8 @@ assert.deepEqual(ranked.order, ['bueno', 'malo', 'sin-medir'], 'primero el que m
 const broke = spendPlan(10, 9.7, five, 2);
 assert.deepEqual(broke.order, [], 'sin dinero suficiente no se lanza nada');
 assert.equal(broke.deferred.length, 5, 'todas las rutas quedan aplazadas y visibles');
-assert.match(broke.deferred[0].reason, /0\.30 USD de 10 USD/, 'el motivo dice cuánto queda, no un «error» genérico');
-assert.ok(MIN_RUN_USD > 0 && broke.deferred[0].reason.includes(String(MIN_RUN_USD)), 'el motivo declara el mínimo por búsqueda');
+assert.match(broke.deferred[0].reason, /0,30\sUS\$ de 10,00\sUS\$/, 'el motivo dice cuánto queda, no un «error» genérico');
+assert.ok(MIN_RUN_USD > 0 && broke.deferred[0].reason.includes('0,50 US$'), 'el motivo declara el mínimo por búsqueda');
 
 // 5) Reparto justo cuando queda poco: 3 USD entre tres rutas de tope 2.
 const tight = spendPlan(10, 7, ['x', 'y', 'z'].map(code => ({ code, qualified_per_usd: null })), 2);

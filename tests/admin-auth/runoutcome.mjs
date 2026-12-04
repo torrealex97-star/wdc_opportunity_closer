@@ -20,7 +20,7 @@ await step('una ejecución que lleva demasiado «en marcha» se declara posible 
   assert.equal(o.state, 'failed'); assert.match(o.text, /puede haberse atascado/);
 });
 await step('recogió: dice cuántas y el coste', () => {
-  const o = describeRun(run(), now); assert.equal(o.state, 'collected'); assert.match(o.text, /Recogió 10 oferta\(s\)\. Coste: 0,04 US\$/);
+  const o = describeRun(run(), now); assert.equal(o.state, 'collected'); assert.match(o.text, /Recogió 10 oferta\(s\)\. Coste: 0,04\sUS\$/);
 });
 await step('terminó con 0 ofertas: es «sin ofertas» con el consejo, no «recogió 0»', () => {
   const o = describeRun(run({ harvested: 0 }), now); assert.equal(o.state, 'empty'); assert.match(o.text, /sin ofertas/); assert.match(o.text, /plantilla de entrada/);

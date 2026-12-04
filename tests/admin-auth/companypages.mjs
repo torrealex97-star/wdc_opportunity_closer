@@ -35,6 +35,7 @@ process.env.INTEGRATION_SECRET_KEY = 'k'.repeat(64);
 const { encryptSecret } = await import('../../apps/web/lib/secrets.ts');
 process.env.TEST_SECRET = encryptSecret('secret-key-123456');
 const { extractAnchorJobs, extractJobPostings } = await import('../../apps/web/lib/jobPosting.ts');
+const { AIRTABLE_UNREADABLE, airtableShareUrl, extractFactorialJobs, factorialJobDetails, isFactorialHost } = await import('../../apps/web/lib/atsPages.ts');
 const { collectCompanyPages } = await import('../../apps/web/lib/companyPagesCollect.ts');
 const { fetchApiHtml, BRIGHTDATA_FETCH_DATASET } = await import('../../apps/web/lib/providers/brightdata.ts');
 const { renderHtml } = await import('../../apps/web/lib/providers/unlocker.ts');
@@ -46,6 +47,8 @@ const step = async (name, fn) => {
   saved = []; runs = []; connections = []; delete process.env.BROWSERLESS_URL; delete process.env.BROWSERLESS_TOKEN; delete process.env.COMPANY_PAGES_MAX; delete process.env.OBSCURA_URL; delete process.env.OBSCURA_CDP_TOKEN;
   try { await fn(); passed++; console.log(`PASS  ${name}`); } catch (err) { failed++; console.log(`FAIL  ${name}\n      ${err.stack?.split('\n').slice(0, 3).join('\n      ') ?? err.message}`); }
 };
+
+const router = routes => { const calls = []; const impl = async (input, init) => { const u = String(input); calls.push(u); const hit = Object.entries(routes).find(([prefix]) => u.startsWith(prefix)); if (!hit) return new Response('sin ruta', { status: 599 }); const r = typeof hit[1] === 'function' ? hit[1](u, init) : hit[1]; return new Response(r.body, { status: r.status ?? 200 }); }; impl.calls = calls; return impl; };
 
 const BASE = 'https://careers.acme.test/empleo';
 const LIST = `<html><body><nav><a href="/">Inicio</a><a href="/empleo">Ver todas</a></nav>
@@ -67,6 +70,168 @@ await step('enlaces: solo ofertas del propio sitio, sin duplicados ni navegació
   assert.deepEqual(extractAnchorJobs('<a href="/empleo/x-y-z">Closer</a>', BASE, {}).map(j => j.company), [null], 'sin empresa indicada, no se supone ninguna');
 });
 
+// Listas reales medidas el 04-dic (`docs/ops/REGISTRO_FUENTES.md`): Nuclio publica cada oferta en
+// `/oferta-empleo-<slug>/` y Bastida en `/equipo/candidatos-*` y `/equipo/captacion-candidatos-*`. Son 10 ofertas a la
+// vista en sendas páginas que el cron ya lee: la regla de rutas es lo único que las dejaba fuera.
+const NUCLIO_BASE = 'https://nuclio.school/portal-de-empleo-nuclio/';
+const NUCLIO_HTML = `<html><body><nav><a href="/">Inicio</a><a href="/portal-de-empleo-nuclio/">Portal de empleo Nuclio</a><a href="/cursos/">Cursos</a></nav>
+  <a href="/oferta-empleo-performance-marketing-specialist/">Barcelona | Marketing | Híbrido Performance Marketing Specialist</a>
+  <a href="/oferta-empleo-digital-sales/">Barcelona | Sales | Híbrido Digital Sales</a>
+  <a href="/oferta-empleo-video-editor/">Barcelona | Marketing | Híbrido Video Editor</a>
+  <a href="/oferta-empleo-web-designer-developer/">Barcelona | Marketing | Híbrido Web Designer &amp; Developer</a>
+  <a href="/oferta-empleo-creador-contenidos/">Barcelona | Marketing | Híbrido Creador/a de contenidos</a></body></html>`;
+const BASTIDA_BASE = 'https://www.bastidafarina.com/equipo/posiciones-abiertas';
+const BASTIDA_HTML = `<html><body><nav><a href="/">Inicio</a><a href="/equipo">Equipo</a><a href="/equipo/posiciones-abiertas">Ver todas las posiciones abiertas</a></nav>
+  <a href="/equipo/candidatos-media-buyer">Media Buyer</a>
+  <a href="/equipo/captacion-candidatos-disenador">Diseñador gráfico</a>
+  <a href="/equipo/captacion-candidatos-copywriter">Copywriter</a>
+  <a href="/equipo/captacion-candidatos-comercial-clientes">Appointment setter</a>
+  <a href="/equipo/captacion-candidatos-comercial-b-f">Closer de ventas</a></body></html>`;
+
+await step('listas reales: `/oferta-empleo-<slug>/` de Nuclio y `/equipo/candidatos-*` de Bastida dan sus 10 ofertas', () => {
+  const nuclio = extractAnchorJobs(NUCLIO_HTML, NUCLIO_BASE, { company: 'Nuclio Digital School' });
+  const bastida = extractAnchorJobs(BASTIDA_HTML, BASTIDA_BASE, { company: 'Bastida Farina' });
+  assert.deepEqual(nuclio.map(j => j.url), [
+    'https://nuclio.school/oferta-empleo-performance-marketing-specialist/',
+    'https://nuclio.school/oferta-empleo-digital-sales/',
+    'https://nuclio.school/oferta-empleo-video-editor/',
+    'https://nuclio.school/oferta-empleo-web-designer-developer/',
+    'https://nuclio.school/oferta-empleo-creador-contenidos/',
+  ], 'las 5 de Nuclio, con su URL resuelta');
+  assert.deepEqual(nuclio.map(j => j.title), [
+    'Barcelona | Marketing | Híbrido Performance Marketing Specialist',
+    'Barcelona | Sales | Híbrido Digital Sales',
+    'Barcelona | Marketing | Híbrido Video Editor',
+    'Barcelona | Marketing | Híbrido Web Designer & Developer',
+    'Barcelona | Marketing | Híbrido Creador/a de contenidos',
+  ], 'título = texto del enlace, con la entidad ya decodificada');
+  assert.deepEqual(bastida.map(j => j.url), [
+    'https://www.bastidafarina.com/equipo/candidatos-media-buyer',
+    'https://www.bastidafarina.com/equipo/captacion-candidatos-disenador',
+    'https://www.bastidafarina.com/equipo/captacion-candidatos-copywriter',
+    'https://www.bastidafarina.com/equipo/captacion-candidatos-comercial-clientes',
+    'https://www.bastidafarina.com/equipo/captacion-candidatos-comercial-b-f',
+  ], 'las 5 de Bastida (`candidatos-*` y `captacion-candidatos-*`)');
+  assert.deepEqual(bastida.map(j => j.title), ['Media Buyer', 'Diseñador gráfico', 'Copywriter', 'Appointment setter', 'Closer de ventas']);
+  assert.equal(nuclio.length + bastida.length, 10, 'las 10 ofertas a la vista, sin tocar ninguna fuente');
+  assert.equal(new Set([...nuclio, ...bastida].map(j => j.external_id)).size, 10, 'sin duplicados');
+  for (const job of [...nuclio, ...bastida]) {
+    assert.equal(job.via, 'anchors'); assert.equal(job.location, null); assert.equal(job.salary, null); assert.equal(job.posted_at, null);
+  }
+});
+
+await step('listas reales: navegación, listados y categorías siguen fuera de la regla', () => {
+  const NAV = `<html><body><nav>
+    <a href="/">Inicio</a>
+    <a href="/equipo">Equipo</a>
+    <a href="/equipo/posiciones-abiertas">Ver todas las posiciones abiertas</a>
+    <a href="/oferta-empleo">Todas las ofertas</a>
+    <a href="/oferta-empleo/">Ofertas de empleo</a>
+    <a href="/equipo/candidatos">Candidatos</a>
+    <a href="/equipo/captacion-candidatos">Captación de candidatos</a>
+    <a href="/equipo/candidatos-ver-todas">Ver todas</a>
+    <a href="/oferta-empleo-media-buyer.pdf">Descripción del puesto (PDF)</a>
+    <a href="/ofertas-trabajo/abogado">Abogado</a>
+    <a href="/ofertas-trabajo/barcelona">Barcelona</a>
+    <a href="https://otro-sitio.test/oferta-empleo-closer">Closer en otro sitio</a>
+    <a href="mailto:rrhh@acme.test">rrhh@acme.test</a></nav></body></html>`;
+  assert.deepEqual(extractAnchorJobs(NAV, BASTIDA_BASE, { company: 'X' }), [], 'ni el listado de Bastida ni la navegación');
+  assert.deepEqual(extractAnchorJobs(NAV, NUCLIO_BASE, { company: 'X' }), [], 'ni el portal de Nuclio ni sus categorías');
+});
+
+// Páginas que dependen de un ATS, con el HTML real servido hoy (04-dic): Factorial pinta la lista en el servidor
+// (`li.job-offer-item` con `data-job-postings-url`) y la ficha en `/job_posting/<slug>`; la vista compartida de Airtable
+// de HACK A BOSS solo entrega configuración, sin filas, y su API responde 401 sin sesión ni clave.
+const FACTORIAL_LIST = `<html><body>
+  <div data-target='job-filters.officeGroup'><div class='mb-2'><h3 class="text-xl font-bold text-gray-500">Madrid </h3></div>
+  <ul class='w-full text-left'>
+    <li class='job-offer-item w-full' data-contract-type='indefinite' data-is-remote='false' data-job-postings-url='https://mioti.factorial.es/job_posting/junior-growth-marketing-automation-specialist-333359' data-location-key='city:madrid' role='button'>
+      <div class='mb-4'><div class='md:flex'><span class='md:w-3/6'><div class="text-sm font-bold text-gray-500 text-left">Junior Growth &amp; Marketing Automation Specialist </div></span>
+      <div class='md:w-1/6'><div class="text-sm text-gray-350 text-left">Híbrido </div></div>
+      <div class='md:w-1/6'><a class='buttonSecondary' href='https://mioti.factorial.es/job_posting/junior-growth-marketing-automation-specialist-333359'>Inscríbete ahora </a></div></div></div>
+    </li>
+    <li class='job-offer-item w-full' data-contract-type='intern' data-is-remote='false' data-job-postings-url='https://mioti.factorial.es/job_posting/programs-coordinator-practicas-258055' data-location-key='city:madrid' role='button'>
+      <div class='mb-4'><div><span><div class="text-sm font-bold text-gray-500">Programs Coordinator (Prácticas) </div></span>
+      <div><div class="text-sm text-gray-350">Presencial </div></div>
+      <div><a href='https://mioti.factorial.es/job_posting/programs-coordinator-practicas-258055'>Inscríbete ahora </a></div></div></div>
+    </li>
+  </ul></div></body></html>`;
+// Portal de Insparya, tal cual: aviso de «no hay posiciones» y una candidatura espontánea sin URL de oferta.
+const FACTORIAL_EMPTY = `<div><h3 class="text-xl font-bold">¿No hay posiciones disponibles? <div class="text-sm">Siempre estamos buscando nuevos talentos.</div> </h3></div>
+  <ul class='w-full text-left pt-8'><li class='job-offer-item w-full' data-controller='job-postings' role='button'><div><span><div class="text-sm font-bold">Candidatura espontánea </div></span></div></li></ul>`;
+// La ficha repite el bloque de metadatos (cabecera y cuerpo) y el menú del portal usa spans parecidos: las dos trampas
+// que se vieron en el HTML real, aquí dentro para que la prueba las cubra.
+const factorialPage = (title, terms = ['Indefinido', 'Jornada completa', 'Híbrido (Madrid, Madrid, España)']) => `<html><body>
+  <ul class='navMenu'><li><div><span class='inline-block align-middle mr-0 sm:mr-16'><a href="/#values">Valores</a> </span></div></li></ul>
+  <div><h1 class="text-3xl font-bold">${title}</h1></div>
+  <ul>${[...terms, ...terms].map(term => `<li class='flex items-center border-b'><span class='m-1'><svg></svg> </span> <span class='inline-block align-middle mr-2 ml-2'>${term} </span> </li>`).join('')}</ul>
+  <div class='pl-4'><div class='styledText'><p><strong>¿Es MIOTI?</strong></p><p>Escuela líder en tecnología aplicada a los negocios.</p></div></div>
+</body></html>`;
+const HAB_PAGE = `<html><body><div id="airtable"><a href="https://airtable.com/app8yNx5KdbyIXhql/shrCJoXDz7lo1VO7g/tblXEOwYDc6JTbsqp">Ver las ofertas</a></div></body></html>`;
+
+await step('Factorial: la lista da sus ofertas y la ficha da título, tipo, jornada, lugar y descripción', () => {
+  const jobs = extractFactorialJobs(FACTORIAL_LIST, 'https://mioti.factorial.es/');
+  assert.deepEqual(jobs.map(j => j.title), ['Junior Growth & Marketing Automation Specialist', 'Programs Coordinator (Prácticas)']);
+  assert.deepEqual(jobs.map(j => j.url), [
+    'https://mioti.factorial.es/job_posting/junior-growth-marketing-automation-specialist-333359',
+    'https://mioti.factorial.es/job_posting/programs-coordinator-practicas-258055',
+  ], 'la URL es la que declara el ATS, no el enlace «Inscríbete ahora»');
+  assert.deepEqual(jobs.map(j => j.location), ['Madrid', 'Madrid'], 'la sede es la que agrupa la lista');
+  assert.deepEqual(jobs.map(j => j.external_id), ['factorial-333359', 'factorial-258055'], 'id estable y propio del ATS');
+  assert.equal(jobs.length, 2, 'un `li` por oferta: ni el enlace de inscripción ni el menú crean filas');
+  for (const job of jobs) { assert.equal(job.via, 'factorial'); assert.equal(job.description, null, 'la lista no trae descripción: no se inventa'); assert.equal(job.posted_at, null, 'la lista no trae fecha'); }
+  assert.deepEqual([jobs[0].raw.contract_type, jobs[0].raw.is_remote, jobs[0].raw.ats], ['indefinite', false, 'factorial']);
+  const detail = factorialJobDetails(factorialPage('Junior Growth &amp; Marketing Automation Specialist'));
+  assert.equal(detail.title, 'Junior Growth & Marketing Automation Specialist');
+  assert.equal(detail.location, 'Madrid, Madrid, España');
+  assert.match(detail.description, /Escuela líder en tecnología aplicada a los negocios/);
+  assert.deepEqual(detail.terms, ['Indefinido', 'Jornada completa', 'Híbrido (Madrid, Madrid, España)'], 'sin «Valores» del menú y sin duplicar el bloque repetido');
+  assert.equal(detail.salary, null, 'el portal no imprime salario en esa oferta: no se estima');
+  // Prácticas de MIOTI, tal cual: sin modalidad y con el importe publicado.
+  const internship = factorialJobDetails(factorialPage('Programs Coordinator (Prácticas)', ['Becario', 'Jornada completa', '700 € Mensual', 'Madrid, Madrid, España']));
+  assert.equal(internship.location, 'Madrid, Madrid, España', 'sin modalidad, la sede es el término con comas');
+  assert.equal(internship.salary, '700 € Mensual', 'el salario es el que publica el portal, no uno estimado');
+});
+
+await step('Factorial sin ofertas: la candidatura espontánea de Insparya no se convierte en puesto', () => {
+  assert.deepEqual(extractFactorialJobs(FACTORIAL_EMPTY, 'https://insparya.factorial.com/'), [], 'sin `data-job-postings-url` no hay oferta');
+  assert.equal(isFactorialHost('https://mioti.factorial.es/'), true);
+  assert.equal(isFactorialHost('https://insparya.factorial.com/embed/jobs'), true);
+  assert.equal(isFactorialHost('https://www.hackaboss.com/ofertas-empleo'), false, 'una página normal no es de Factorial');
+});
+
+await step('Airtable de HACK A BOSS: se reconoce la vista compartida y se declara que no se lee sin sesión ni clave', () => {
+  const share = 'https://airtable.com/app8yNx5KdbyIXhql/shrCJoXDz7lo1VO7g/tblXEOwYDc6JTbsqp';
+  assert.equal(airtableShareUrl(HAB_PAGE), share);
+  assert.equal(airtableShareUrl('<html><body><a href="/empleo">Empleo</a></body></html>'), null, 'sin vista compartida no hay nada que declarar');
+  assert.match(AIRTABLE_UNREADABLE, /sin sesión ni clave/, 'la causa se dice, no se calla');
+  assert.match(AIRTABLE_UNREADABLE, /no se inventan filas/);
+});
+
+await step('cron: MIOTI entra por Factorial con sus 2 ofertas y su descripción, sin gasto', async () => {
+  const mioti = { code: 'mioti-tech-business-school', name: 'MIOTI Tech & Business School', kind: 'careers', url: 'https://mioti.factorial.es/', source: 'company', note: 'Portal Factorial.' };
+  const f = router({
+    'https://mioti.factorial.es/job_posting/junior-growth': { body: factorialPage('Junior Growth &amp; Marketing Automation Specialist') },
+    'https://mioti.factorial.es/job_posting/programs-coordinator': { body: factorialPage('Programs Coordinator (Prácticas)') },
+    'https://mioti.factorial.es/': { body: FACTORIAL_LIST },
+  });
+  const out = await collectCompanyPages('test', undefined, { allowPaid: false, fetchImpl: f, list: [mioti] });
+  assert.equal(out.pages[0].via, 'directa'); assert.equal(out.pages[0].detected, 2); assert.equal(out.pages[0].extraction, 'factorial');
+  assert.equal(out.cost_usd, 0);
+  assert.ok(saved.some(r => /Junior Growth/.test(r.title ?? '') && /Escuela líder/.test(r.description ?? '')), 'título y descripción vienen de la ficha, no del texto del enlace');
+  assert.ok(f.calls.filter(u => u.includes('/job_posting/')).length === 2, 'una lectura de ficha por oferta, no más');
+});
+
+await step('cron: la vista de Airtable se declara sin ofertas y sin gasto, sin inventar filas', async () => {
+  const hab = { code: 'hack-a-boss', name: 'HACK A BOSS', kind: 'careers', url: 'https://www.hackaboss.com/ofertas-empleo', source: 'company', note: 'Página propia con la vista de Airtable.' };
+  const f = router({ 'https://www.hackaboss.com/ofertas-empleo': { body: HAB_PAGE } });
+  const out = await collectCompanyPages('test', undefined, { allowPaid: false, fetchImpl: f, list: [hab] });
+  assert.equal(out.pages[0].detected, 0); assert.equal(out.cost_usd, 0);
+  assert.match(out.pages[0].error ?? '', /vista compartida de Airtable[^]*sin sesión ni clave/, 'la causa queda en el resultado');
+  assert.ok(!f.calls.some(u => u.includes('airtable.com')), 'no se pide la vista: sin clave no podría devolver filas');
+  assert.equal(saved.length, 0, 'no se guarda ninguna oferta que no se pudo leer');
+});
+
 await step('extractor común: los enlaces solo entran si se piden y la página no trae datos estructurados', () => {
   assert.equal(extractJobPostings(LIST, BASE).length, 0, 'por defecto («Revisar ahora») no cambia: sin JobPosting ni RSS, nada');
   assert.equal(extractJobPostings(LIST, BASE, { anchors: true }).length, 2);
@@ -76,7 +241,6 @@ await step('extractor común: los enlaces solo entran si se piden y la página n
 
 const company = (code, host = 'careers.acme.test') => ({ code, name: `Empresa ${code}`, kind: 'careers', url: `https://${host}/empleo`, source: 'company', note: '' });
 const meter = (ok = true) => { const spent = {}; return { check: provider => ok ? { ok: true } : { ok: false, reason: `Tope de ${provider} agotado` }, charge: (p, usd) => { spent[p] = (spent[p] ?? 0) + usd; }, spent, caps: {}, affordable: () => 0 }; };
-const router = routes => { const calls = []; const impl = async (input, init) => { const u = String(input); calls.push(u); const hit = Object.entries(routes).find(([prefix]) => u.startsWith(prefix)); if (!hit) return new Response('sin ruta', { status: 599 }); const r = typeof hit[1] === 'function' ? hit[1](u, init) : hit[1]; return new Response(r.body, { status: r.status ?? 200 }); }; impl.calls = calls; return impl; };
 
 // Servidor CDP de Obscura simulado: responde lo mismo que el binario real (0.2.8) y apunta cada método enviado.
 class FakeObscuraSocket {

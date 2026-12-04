@@ -199,7 +199,7 @@ try {
     assert.equal(capUsd('brightdata', { BRIGHTDATA_MONTHLY_USD: '2' }), 2);
     const blocked = canSpend('brightdata', 5, {});
     assert.equal(blocked.ok, false);
-    assert.match(blocked.reason ?? '', /Quedan 0\.00 USD/);
+    assert.match(blocked.reason ?? '', /Quedan 0,00\sUS\$/);
     assert.equal(canSpend('brightdata', 4.99, {}).ok, true);
     assert.equal(canSpend('brightdata', 4.998, { BRIGHTDATA_MONTHLY_USD: '5' }, 2).ok, false, 'reserva los dos intentos');
     const note = spendNote({ route: '3/5', provider: 'brightdata', requests: 2, costUsd: 0.003, detail: 'infojobs' });

@@ -83,7 +83,7 @@ step('embudo de 7 días: por qué las aprobadas no son válidas', () => {
 step('anomalía: una fuente con coste y 0 válidas dos semanas seguidas', () => {
   const input = base(); input.runs = [{ actor_id: 'a2', cost_usd: 1.2, started_at: ago(1), status: 'SUCCEEDED' }]; input.offers = [offer()];
   const m = computeMission(input);
-  assert.ok(m.anomalies.some(a => a.id === 'gasta_apify-indeed' && a.severity === 'alta' && /1.2 USD/.test(a.evidence)));
+  assert.ok(m.anomalies.some(a => a.id === 'gasta_apify-indeed' && a.severity === 'alta' && /1,20\sUS\$/.test(a.evidence)));
   assert.ok(m.adjustments.some(a => a.id === 'pausar_apify-indeed'));
 });
 step('anomalía: hoy muy por debajo de la media de 7 días; y no salta si la media es pequeña', () => {

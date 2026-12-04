@@ -9,14 +9,21 @@ from scripts.apify_trial import adapt_input, events, launch_card, portals  # noq
 
 
 def test_catalogo_real_se_lee_entero():
-    rows = portals()
-    # 18: Indeed, Upwork, Infoempleo, SimplyHired y Jooble pasaron a `apifyCatalog.ts` (curados, con plantilla propia por actor).
-    assert len(rows) == 18, 'el módulo generado tiene 18 portales; si cambia, actualizar este recuento'
-    assert sum(len(p['recipes']) for p in rows) == 49
+    # `portals(items)` volca el catálogo que ve el panel (`lib/apifyCatalog.ts` vía `tests/apify-portals.mjs`):
+    # curados + generados + OVERRIDES, que es lo que de verdad se reparte. 27 portales y 83 recetas hoy;
+    # si cambia el catálogo, se actualiza este recuento a mano (es la guarda del reparto).
+    rows = portals(10)
+    assert len(rows) == 27, f'el catálogo del panel trae {len(rows)} portales; si es a propósito, actualizar este recuento'
+    assert sum(len(p['recipes']) for p in rows) == 83
     ids = [p['id'] for p in rows]
     assert len(ids) == len(set(ids)), 'un portal repetido rompería el reparto'
-    assert all(r['actor'].count('/') == 1 for p in rows for r in p['recipes'])
+    assert all(str(r['actor']).count('/') == 1 for p in rows for r in p['recipes'])
     assert {p['testItems'] for p in rows} == {10}, 'la prueba de un portal es siempre de 10 ofertas'
+    # Con `items`, cada receta llega con su entrada ya rellenada por `fillTemplate` (lo mismo que usa `startRun`):
+    # el ensayo en seco no puede inventarse la plantilla.
+    filled = [r for p in rows for r in p['recipes'] if isinstance(r.get('input'), dict) and r['input']]
+    assert filled, 'las recetas traen su entrada rellena para el ensayo en seco'
+    assert any(10 in (str(v), v) or v == 10 for r in filled for v in r['input'].values()), 'el tamaño de la prueba viaja en la entrada'
 
 
 def test_entrada_con_los_mismos_sinonimos_que_la_app():

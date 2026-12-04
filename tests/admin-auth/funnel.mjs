@@ -33,6 +33,16 @@ assert.deepEqual(f.totals.reasons, { score_bajo: 1, sin_perfil: 1 }, 'motivos so
 assert.equal(f.totals.visible, 3);
 assert.deepEqual(f.ingest.find(i => i.source === 'freehire-latam'), { source: 'freehire-latam', received24: 50, accepted24: 12, received7: 90, accepted7: 20 });
 assert.equal(f.ingest.find(i => i.source === 'google-jobs'), undefined, 'fuera de la ventana no cuenta');
+// Ventana elegida: las mismas filas con los días que pida el panel de cualificación, y sus motivos.
+assert.deepEqual(get('freehire-latam', 'LATAM').win, { days: 7, new: 2, approved: 1, human: 0, withdrawn: 0, reasons: {} });
+assert.deepEqual(get('google-jobs', 'ES').win, { days: 7, new: 1, approved: 0, human: 1, withdrawn: 1, reasons: { score_bajo: 1, sin_perfil: 1 } }, 'motivos dentro de la ventana');
+const w30 = computeFunnel(offers, live, runs, now, false, { days: 30 });
+const g30 = (source, market) => w30.rows.find(r => r.source === source && r.market === market);
+assert.equal(g30('google-jobs', 'ES').win.days, 30);
+assert.equal(g30('google-jobs', 'ES').win.new, 2, 'la vista hace 12 días entra en 30 y no en 7'); assert.equal(get('google-jobs', 'ES').win.new, 1);
+assert.equal(w30.totals.win.new, 6); assert.equal(w30.totals.win.approved, 2); assert.equal(w30.totals.win.withdrawn, 1);
+assert.deepEqual(w30.totals.win.reasons, { score_bajo: 1, sin_perfil: 1 }, 'los motivos de la ventana suman los de sus filas');
+assert.deepEqual(computeFunnel(offers, live, runs, now, false, { days: 1 }).totals.win.reasons, { score_bajo: 1, sin_perfil: 1 }, '24 h solo cuenta lo decidido en 24 h');
 // Un hueco no es un cero: sin lectura de ingesta es null; vacío es lista vacía.
 assert.equal(computeFunnel(offers, live, null, now).ingest, null);
 assert.deepEqual(computeFunnel([], [], [], now).ingest, []);

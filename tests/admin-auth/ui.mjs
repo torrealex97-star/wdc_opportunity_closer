@@ -23,11 +23,11 @@ await step('login y Resumen: contador del objetivo, pendientes y siguiente paso'
   await page.getByText('Faltan 13').waitFor();
   assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '7');
   // Dos colas separadas: la máquina clasifica los borradores y a la persona le quedan las excepciones.
-  const exceptionsCard = page.locator('article.source-card', { hasText: 'EXCEPCIONES PARA TI' });
+  const exceptionsCard = page.getByTestId('kpi-exceptions');
   await exceptionsCard.waitFor();
-  assert.equal(await exceptionsCard.locator('strong').innerText(), '0', 'en el mock no hay excepciones humanas');
-  const draftsCard = page.locator('article.source-card', { hasText: 'POR CLASIFICAR' });
-  assert.equal(await draftsCard.locator('strong').innerText(), '3', 'los tres borradores del motor son trabajo automático');
+  assert.equal(await exceptionsCard.locator('b').innerText(), '0', 'en el mock no hay excepciones humanas');
+  const draftsCard = page.getByTestId('kpi-drafts');
+  assert.equal(await draftsCard.locator('b').innerText(), '3', 'los tres borradores del motor son trabajo automático');
   // Las dos colas se declaran por separado: el total esconde cuál tiene trabajo si no se desglosa.
   assert.match(await exceptionsCard.innerText(), /0 del motor · 0 de fuentes externas/);
   assert.match(await draftsCard.innerText(), /3 del motor · 0 de fuentes externas/);
@@ -155,17 +155,17 @@ await step('Fuentes: catálogo completo (todas las del backend + las del motor) 
   const expected = catalog.length;
   await page.getByText(String(expected), { exact: true }).first().waitFor();
   assert.ok(expected >= 60);
-  const jobtoday = page.locator('table').first().locator('tbody tr').filter({ hasText: 'JobToday España' }).first();
+  const jobtoday = page.getByTestId('sources-catalog').locator('tbody tr').filter({ hasText: 'JobToday España' }).first();
   assert.match(await jobtoday.innerText(), /2 conectores/, 'el portal agrupa sus dos conectores en una fila');
   await page.getByLabel('Mostrar').selectOption('failed');
   await page.getByText('Pennylane').first().waitFor();
-  assert.equal(await page.locator('table').first().locator('tbody tr').count(), 1);
+  assert.equal(await page.getByTestId('sources-catalog').locator('tbody tr').count(), 1);
   await page.getByLabel('Mostrar').selectOption('local');
-  const rowsOf = () => page.locator('table').first().locator('tbody tr').count();
+  const rowsOf = () => page.getByTestId('sources-catalog').locator('tbody tr').count();
   assert.equal(await rowsOf(), 25, 'el catálogo se muestra por tandas de 25');
   while (await page.getByRole('button', { name: /^Mostrar \d+ más$/ }).count()) await page.getByRole('button', { name: /^Mostrar \d+ más$/ }).click();
   assert.ok(await rowsOf() >= 50, 'con «Mostrar más» se llega al catálogo completo');
-  await page.getByLabel('Buscar').fill('infojobs'); assert.equal(await page.locator('table').first().locator('tbody tr').count(), 1);
+  await page.getByLabel('Buscar').fill('infojobs'); assert.equal(await page.getByTestId('sources-catalog').locator('tbody tr').count(), 1);
 });
 await step('Revisión rápida: filtra closers, carga ubicación, oculta no-España, verifica y aprueba en bloque', async () => {
   await openTab(page, 'quick'); await page.getByRole('heading', { name: 'Revisa en bloque.' }).waitFor();
@@ -191,7 +191,7 @@ await step('Revisión una a una: guardar una oferta con payload raw ya no da 422
   // La cola humana abre por defecto en excepciones; este caso es un borrador que se edita a mano.
   await page.getByLabel('Filtrar por estado editorial').selectOption('draft');
   await page.getByRole('button', { name: /Desarrollador Backend/ }).click(); await page.getByLabel('Título (headline)').waitFor();
-  await page.getByRole('button', { name: 'Guardar borrador' }).click(); await page.getByText(/Guardado: Borrador/).waitFor();
+  await page.getByRole('button', { name: 'Guardar borrador' }).click(); await page.getByText(/Guardado: Sin clasificar/).waitFor();
 });
 await step('Bandeja: tres estados, cada duda con su motivo exacto y lo que debe mirar la persona; auto-aprobadas de las últimas 24 h', async () => {
   const mk = (id, over) => state.external.set(id, { id: crypto.randomUUID(), source: 'indeed', external_id: id, title: 'Closer de ventas', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, role: 'closer', score: 70, spain: true, editorial_status: 'draft', first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString(), ...over });
@@ -202,7 +202,7 @@ await step('Bandeja: tres estados, cada duda con su motivo exacto y lo que debe 
   mk('b-fuera', { title: 'Closer descartada por puntuación', editorial_status: 'withdrawn', score: 30, auto_review: { why: 'score_bajo', decision: 'withdraw' } });
   await openTab(page, 'inbox'); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
   const states = page.getByRole('tablist', { name: 'Estado de las ofertas' });
-  assert.deepEqual((await states.getByRole('tab').allInnerTexts()).map(t => t.replace(/\s+\d[\d.]*$/, '').trim()), ['Requieren atención', 'Auto-aprobadas (24 h)', 'Descartadas']);
+  assert.deepEqual((await states.getByRole('tab').allInnerTexts()).map(t => t.replace(/\s+\d[\d.]*$/, '').trim()), ['Necesita criterio humano', 'Auto-aprobadas (24 h)', 'Retirada']);
   // Requieren atención: la duda con su motivo y qué mirar.
   await page.getByText('Closer sin descripción en la bandeja').waitFor();
   assert.match(await page.locator('[data-why="sin_descripcion"]').first().innerText(), /Sin descripción/);
@@ -212,8 +212,8 @@ await step('Bandeja: tres estados, cada duda con su motivo exacto y lo que debe 
   // Auto-aprobadas: solo lo que aprobó una regla en las últimas 24 h; ni la de hace una semana ni la de una persona.
   await states.getByRole('tab', { name: /Auto-aprobadas/ }).click(); await page.getByText('Closer aprobada sola reciente').waitFor();
   assert.equal(await page.getByText('Closer aprobada sola hace una semana').count(), 0, 'fuera de las 24 h'); assert.equal(await page.getByText('Closer aprobada por una persona').count(), 0, 'la aprobó una persona, no una regla');
-  // Descartadas con su motivo.
-  await states.getByRole('tab', { name: /Descartadas/ }).click(); await page.getByText('Closer descartada por puntuación').waitFor();
+  // Retiradas con su motivo.
+  await states.getByRole('tab', { name: /Retirada/ }).click(); await page.getByText('Closer descartada por puntuación').waitFor();
   assert.match(await page.locator('[data-why="score_bajo"]').first().innerText(), /Puntuación baja/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   for (const id of ['b-dudas', 'b-auto', 'b-vieja', 'b-persona', 'b-fuera']) state.external.delete(id);
@@ -221,7 +221,7 @@ await step('Bandeja: tres estados, cada duda con su motivo exacto y lo que debe 
 await step('Fuentes externas: filtra closers de España, verifica y aprueba; el catálogo marca la fuente como externa', async () => {
   const mk = (id, over) => state.external.set(id, { id: crypto.randomUUID(), source: 'indeed', external_id: id, title: 'Closer de ventas', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, description: 'Buscamos closer con experiencia en ventas para el equipo comercial de la empresa', posted_at: new Date().toISOString(), editorial_status: 'draft', role: 'closer', spain: true, score: 80, also_seen: [], verified_result: null, first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString(), ...over });
   mk('x1', {}); mk('x2', { location: 'Austin, Texas', spain: false, score: 20 }); mk('x3', { title: 'Setter de ventas', location: 'Valencia', role: 'setter', score: 60 });
-  // Una excepción de verdad: con ella la pestaña abre en «A revisar» (sin excepciones abriría en borradores).
+  // Una excepción de verdad: con ella la pestaña abre en «Necesita criterio humano» (sin excepciones, en sin clasificar).
   mk('x0', { title: 'Closer sin condiciones claras', editorial_status: 'needs_review', score: 55 });
   await page.setViewportSize({ width: 1280, height: 900 });
   await openTab(page, 'external'); await page.getByRole('heading', { name: 'Ofertas de España y del mercado en dólares.' }).waitFor();
@@ -296,9 +296,65 @@ await step('Fuentes externas: filtra closers de España, verifica y aprueba; el 
   // 5 activas: las cuatro de siempre más la excepción 'x0' que crea este paso.
   await page.getByLabel('Buscar').fill('indeed'); await page.getByText(/Externa · 5 activas/).waitFor();
 });
+await step('Fuentes: cualificación por fuente con ventana, motivos y tendencia', async () => {
+  await openTab(page, 'sources');
+  const panel = page.getByTestId('qualification');
+  await panel.waitFor();
+  const table = panel.getByTestId('qualification-table');
+  await table.locator('tbody tr').first().waitFor();
+  assert.ok(await table.locator('th[scope="col"]').count() >= 9, 'la tabla lleva mercados, nuevas, cualificadas, % y motivo');
+  assert.ok(await panel.getByTestId('qualification-reasons').isVisible(), 'motivos de no cualificar, aparte');
+  // Las barras por fuente se miden con su propio máximo: ninguna puede desbordar la pista.
+  assert.equal(await panel.locator('.dash-bar-track').evaluateAll(tracks => tracks.some(track => [...track.children].some(bar => bar.getBoundingClientRect().width > track.getBoundingClientRect().width + 0.5))), false, 'ninguna barra desborda su pista');
+  // Cambiar de ventana vuelve a leer con esos días, sin recargar la página.
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url().includes('/api/admin/funnel') && new URL(r.url()).searchParams.get('days') === '30'),
+    panel.getByRole('button', { name: '30 días' }).click(),
+  ]);
+  assert.equal(response.status(), 200);
+  assert.equal(await panel.getByRole('button', { name: '30 días' }).getAttribute('aria-pressed'), 'true');
+  // La tendencia no depende del color: la misma serie está en tabla.
+  await panel.getByText('Ver la serie en tabla').click();
+  assert.equal(await panel.getByTestId('qualification-series').locator('tbody tr').count(), 30, '30 tramos diarios');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'cualificación sin scroll horizontal en móvil');
+  await page.setViewportSize({ width: 1280, height: 900 });
+});
+await step('Tabla maestra de fuentes: estado, causa, dueño, coste por cualificada y probar ruta', async () => {
+  await openTab(page, 'sources');
+  const master = page.getByTestId('master-sources');
+  await master.waitFor();
+  await master.getByTestId('master-sources-headline').filter({ hasText: /fuentes dan ofertas cualificadas/ }).waitFor();
+  const table = master.getByTestId('master-sources-table');
+  await table.locator('tbody tr').first().waitFor();
+  await table.getByRole('columnheader', { name: 'Coste por cualificada' }).waitFor();
+  // La cabecera se pinta en mayúsculas por CSS: se compara sin distinguir mayúsculas.
+  const headers = (await table.locator('th[scope="col"]').allInnerTexts()).map(t => t.trim().toLowerCase());
+  for (const column of ['Fuente', 'Estado', 'Causa y siguiente paso', 'Coste', 'Coste por cualificada', 'Dueño', 'Acción']) {
+    assert.ok(headers.includes(column.toLowerCase()), `la tabla lleva la columna «${column}»; cabeceras leídas: ${headers.join(' · ')}`);
+  }
+  // Una cifra o «—» con su causa: nunca un 0 de coste por cualificada.
+  const perQualified = table.locator('tbody tr td:nth-child(8)');
+  const values = (await perQualified.allInnerTexts()).map(t => t.trim());
+  assert.ok(values.length > 0, 'hay filas que medir');
+  assert.ok(values.every(v => v === '—' || /US\$/.test(v)), `coste por cualificada: ${values.slice(0, 4).join(' | ')}`);
+  assert.ok(await table.locator('tbody tr td:nth-child(8)[title]').count() > 0, 'el hueco del coste lleva su causa escrita');
+  // Filtro y búsqueda reducen la tabla sin recargar la página; la acción existe para el propietario.
+  const before = await table.locator('tbody tr').count();
+  await master.getByLabel('Ver').selectOption('trabajo');
+  assert.ok(await table.locator('tbody tr').count() <= before, '«A trabajar» no añade filas');
+  await master.getByLabel('Ver').selectOption('todas');
+  await master.getByLabel('Filtrar por fuente').fill('jobtoday');
+  await page.waitForFunction(prev => { const n = document.querySelectorAll('[data-testid="master-sources-table"] tbody tr').length; return n > 0 && n < prev; }, before);
+  assert.ok((await table.locator('tbody tr').allInnerTexts()).every(t => /jobtoday/i.test(t)), 'la búsqueda deja solo las fuentes que coinciden');
+  await master.getByLabel('Filtrar por fuente').fill('');
+  const probe = master.getByRole('button', { name: 'Probar ruta' }).first();
+  await probe.waitFor(); assert.equal(await probe.isDisabled(), false, 'el propietario puede probar la vía desde la tabla');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
+});
 await step('Apify: añadir el actor, guardar la clave, lanzar y recoger resultados con coste y presupuesto', async () => {
   await openTab(page, 'apify'); await page.getByRole('heading', { name: 'Buscar ofertas.' }).waitFor();
-  await page.getByText(/falta conectar tu cuenta de Apify/).waitFor(); await page.getByText('0.00 USD de 5 USD').waitFor();
+  await page.getByText(/falta conectar tu cuenta de Apify/).waitFor(); await page.getByText('0,00 US$ de 5,00 US$').waitFor();
   await page.getByTestId('apify-advanced').locator('summary').click(); // las opciones avanzadas empiezan cerradas
   await page.getByRole('button', { name: 'Usar este actor' }).click();
   assert.equal(await page.getByLabel('Actor de Apify').inputValue(), 'aakash19/jobspy'); assert.equal(await page.getByLabel('Código de la fuente').inputValue(), 'apify-jobspy');
@@ -313,9 +369,9 @@ await step('Apify: añadir el actor, guardar la clave, lanzar y recoger resultad
   await page.getByText('Buscando…').first().waitFor();
   state.apifyItems = [1, 2, 3].map(i => ({ id: `u${i}`, site: 'linkedin', job_url: `https://www.linkedin.com/jobs/view/u${i}`, title: 'Closer de ventas', company: `Empresa ${i}`, location: 'Madrid, España', description: 'Buscamos closer con experiencia en ventas para el equipo comercial' }));
   await page.getByRole('button', { name: 'Recoger resultados' }).click(); await page.getByText(/Recogidas 1 ejecución\(es\): 3 elementos/).waitFor();
-  await page.getByText('Terminada').first().waitFor(); await page.getByText('0.070').waitFor();
+  await page.getByText('Terminada').first().waitFor(); await page.getByText('0,070 US$').waitFor();
   assert.equal([...state.external.values()].filter(o => o.source === 'apify-jobspy').length, 3);
-  await page.getByText('1.07 USD de 5 USD').waitFor().catch(() => {}); // 0,07 gastados (+ nada en curso)
+  await page.getByText('1,07 US$ de 5,00 US$').waitFor().catch(() => {}); // 0,07 gastados (+ nada en curso)
 });
 await step('Búsqueda automática (modo sencillo): portales en lenguaje llano, prueba de 10 ofertas y repuesto visible', async () => {
   await openTab(page, 'apify'); await page.getByRole('heading', { name: 'Buscar ofertas.' }).waitFor();
@@ -542,7 +598,12 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
 await step('móvil: Resumen sin scroll horizontal', async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const wide = await page.evaluate(() => {
+    const w = innerWidth, out = [];
+    document.querySelectorAll('*').forEach(el => { const r = el.getBoundingClientRect(); const pr = el.parentElement?.getBoundingClientRect(); if ((r.width || r.height) && r.right > w + 1 && (!pr || pr.right <= w + 1)) out.push(`${el.tagName.toLowerCase()}.${(el.className || '').toString().split(' ')[0]} → ${Math.round(r.right)} (ancho ${Math.round(r.width)}, hijo de ${el.parentElement?.className || '—'})`); });
+    return { scrollWidth: document.documentElement.scrollWidth, w, out: out.slice(0, 8) };
+  });
+  assert.ok(wide.scrollWidth <= wide.w, `scrollWidth ${wide.scrollWidth} > ${wide.w}: ${wide.out.join(' · ')}`);
 });
 await step('móvil: menú en una sola franja desplazable (no ocupa la pantalla) y Fuentes por tandas con «Mostrar más»', async () => {
   const sidebarBottom = await page.evaluate(() => document.querySelector('.sidebar').getBoundingClientRect().bottom);
@@ -567,15 +628,15 @@ await step('Resumen: la cola humana suma el motor y las fuentes externas, y llev
   const engineDrafts = state.opps.filter(o => o.editorial_status === 'draft').length;
   const extDrafts = [...state.external.values()].filter(r => r.editorial_status === 'draft').length;
   await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
-  const exceptionsCard = page.locator('article.source-card', { hasText: 'EXCEPCIONES PARA TI' });
-  await exceptionsCard.locator('strong').waitFor();
+  const exceptionsCard = page.getByTestId('kpi-exceptions');
+  await exceptionsCard.locator('b').waitFor();
   // Mientras carga, la tarjeta dice «…»: el desglose solo se pinta con las dos colas ya leídas.
   await page.getByText(new RegExp(`${engineNeeds} del motor · 1 de fuentes externas`)).waitFor();
   // El total incluye la excepción externa: antes solo contaba el motor y la cola real quedaba invisible.
-  assert.equal(await exceptionsCard.locator('strong').innerText(), String(engineNeeds + 1), 'la tarjeta suma las dos colas');
-  const draftsCard = page.locator('article.source-card', { hasText: 'POR CLASIFICAR' });
+  assert.equal(await exceptionsCard.locator('b').innerText(), String(engineNeeds + 1), 'la tarjeta suma las dos colas');
+  const draftsCard = page.getByTestId('kpi-drafts');
   await page.getByText(new RegExp(`${engineDrafts} del motor · ${extDrafts} de fuentes externas`)).waitFor();
-  assert.equal(await draftsCard.locator('strong').innerText(), String(engineDrafts + extDrafts));
+  assert.equal(await draftsCard.locator('b').innerText(), String(engineDrafts + extDrafts));
   // El aviso abre la cola externa (la que tiene trabajo), no la del motor.
   await page.getByRole('button', { name: 'Ver excepciones externas' }).click();
   await page.getByRole('heading', { name: 'Ofertas de España y del mercado en dólares.' }).waitFor();
@@ -594,15 +655,16 @@ await step('motor en pausa por cuota: el Resumen nombra la causa y pone «—» 
   // pausa: esa sale también en el paso «Ver fuentes» mientras las cifras aún están cargando.
   await page.getByRole('status').filter({ hasText: /pausa por cuota de hosting/ }).waitFor();
   assert.equal(await page.getByText('La consulta falló.').count(), 0, 'la pausa llega explicada, no como error genérico');
-  const goal = page.locator('article.source-card', { hasText: 'OBJETIVO' });
+  const goal = page.locator('article.dash-hero');
   assert.match(await goal.innerText(), /—\s*de\s*20/, 'ni un cero inventado ni un «…» que se queda cargando para siempre');
   assert.equal(await goal.getByText('Sin datos', { exact: true }).count(), 1, 'el estado del objetivo se declara, no se inventa');
   assert.equal(await goal.getByText(/Faltan/).count(), 0, 'sin datos no se puede decir cuántas faltan');
   assert.equal(await page.getByRole('progressbar').count(), 0, 'sin datos no hay barra: un 0 % sería un cero falso');
-  for (const label of ['EXCEPCIONES PARA TI', 'POR CLASIFICAR']) {
-    assert.equal(await page.locator('article.source-card', { hasText: label }).locator('strong').innerText(), '—', `${label}: el hueco se declara`);
+  for (const id of ['kpi-exceptions', 'kpi-drafts']) {
+    assert.equal(await page.getByTestId(id).locator('b').innerText(), '—', `${id}: el hueco se declara`);
   }
-  assert.match(await page.locator('article.source-card', { hasText: 'FUENTES CON FALLO' }).innerText(), /—\s*sin datos del motor cloud/);
+  assert.equal(await page.getByTestId('kpi-failed').locator('b').innerText(), '—');
+  assert.match(await page.getByTestId('kpi-failed').innerText(), /sin datos del motor cloud/);
   assert.ok(await page.getByRole('button', { name: 'Ver fuentes' }).isVisible(), 'y el paso lleva a donde se ve el estado real');
   state.enginePaused = null;
 });

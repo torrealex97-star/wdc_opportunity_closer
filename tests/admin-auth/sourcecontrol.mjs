@@ -67,6 +67,22 @@ await step('fuente del motor sin elegibles: dice cuántas revisó el motor; los 
   const r = classify(base({ engine: eng({ catalog: 300, reviewed: 100, eligible: 0 }) })); assert.match(r.cause, /el motor revisó 100 y ninguna cumple/);
   const odd = classify(base({ seen7: 5, approved7: 0, reasons: [{ why: 'motivo_nuevo', n: 5 }] })); assert.match(odd.cause, /motivo_nuevo \(5\)/); assert.match(odd.next, /Ver por qué/);
 });
+await step('coste por oferta cualificada: numerador y denominador de la misma muestra; sin uno de los dos es «—», nunca 0', () => {
+  const withBoth = classify(base({ seen7: 40, approved7: 2, cost_usd: 12, sample_approved: 4 }));
+  assert.equal(withBoth.cost_usd, 12); assert.equal(withBoth.cost_per_qualified, 3, '12 USD entre 4 cualificadas acumuladas'); assert.equal(withBoth.cost_basis, 'muestra_acumulada');
+  const noCost = classify(base({ seen7: 40, approved7: 2, sample_approved: 4 }));
+  assert.equal(noCost.cost_usd, null); assert.equal(noCost.cost_per_qualified, null, 'sin coste registrado no se inventa un 0'); assert.equal(noCost.cost_basis, null);
+  const noQualified = classify(base({ seen7: 40, approved7: 0, cost_usd: 0.32, sample_approved: 0 }));
+  assert.equal(noQualified.cost_usd, 0.32); assert.equal(noQualified.cost_per_qualified, null, 'sin cualificadas no hay denominador'); assert.equal(noQualified.cost_basis, null);
+  const cents = classify(base({ cost_usd: 0.32, sample_approved: 3 }));
+  assert.equal(cents.cost_per_qualified, 0.1067, 'cuatro decimales: un coste real no se pinta como 0');
+});
+await step('la fila lleva su vía para probarla desde el panel, y su dueño sigue siendo el del siguiente paso', () => {
+  const item = classify(base({ seen7: 10, approved7: 0, route: { id: 'serpapi-google', label: 'SerpApi · Google Jobs', provider: 'serpapi' } }));
+  assert.deepEqual(item.route, { id: 'serpapi-google', label: 'SerpApi · Google Jobs', provider: 'serpapi' });
+  assert.equal(item.owner, 'claude');
+  assert.equal(classify(base({})).route, null, 'sin vía no se inventa una ruta que probar');
+});
 await step('resumen: titular «X de N», conteos por estado y «a trabajar» ordenado (rotas primero, luego por volumen)', () => {
   const s = summarize([
     base({ source: 'a', name: 'A', seen7: 9, approved7: 2 }),
