@@ -302,8 +302,14 @@ await step('Fuentes: cualificación por fuente con ventana, motivos y tendencia'
   await panel.waitFor();
   const table = panel.getByTestId('qualification-table');
   await table.locator('tbody tr').first().waitFor();
-  assert.ok(await table.locator('th[scope="col"]').count() >= 9, 'la tabla lleva mercados, nuevas, cualificadas, % y motivo');
+  // Las nueve columnas, por su nombre: `getByRole` compara sin caja, así que el CSS en mayúsculas no engaña.
+  for (const header of ['Fuente', 'Mercados', 'Nuevas', 'Cualificadas', '% cualificadas', 'A humano', 'Retiradas', 'Vigentes', 'Motivo dominante']) {
+    await table.getByRole('columnheader', { name: header, exact: true }).waitFor();
+  }
+  assert.equal(await table.locator('th[scope="col"]').count(), 9, 'nueve columnas y ni una más');
   assert.ok(await panel.getByTestId('qualification-reasons').isVisible(), 'motivos de no cualificar, aparte');
+  // El pie de motivos dice la MISMA ventana que el botón elegido (si divergen, el texto miente).
+  assert.match(await panel.getByTestId('qualification-reasons').innerText(), /Por qué no se cualificaron \(7 días\)/);
   // Las barras por fuente se miden con su propio máximo: ninguna puede desbordar la pista.
   assert.equal(await panel.locator('.dash-bar-track').evaluateAll(tracks => tracks.some(track => [...track.children].some(bar => bar.getBoundingClientRect().width > track.getBoundingClientRect().width + 0.5))), false, 'ninguna barra desborda su pista');
   // Cambiar de ventana vuelve a leer con esos días, sin recargar la página.
@@ -313,6 +319,7 @@ await step('Fuentes: cualificación por fuente con ventana, motivos y tendencia'
   ]);
   assert.equal(response.status(), 200);
   assert.equal(await panel.getByRole('button', { name: '30 días' }).getAttribute('aria-pressed'), 'true');
+  await panel.getByText(/Por qué no se cualificaron \(30 días\)/).waitFor(); // el pie sigue a la ventana elegida
   // La tendencia no depende del color: la misma serie está en tabla.
   await panel.getByText('Ver la serie en tabla').click();
   assert.equal(await panel.getByTestId('qualification-series').locator('tbody tr').count(), 30, '30 tramos diarios');

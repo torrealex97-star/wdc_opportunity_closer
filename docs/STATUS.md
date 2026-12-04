@@ -4704,3 +4704,24 @@ Supabase/Auth/RLS, portal de alumnas, clasificación IA y gold set, publicación
   así que no se afirma que ninguna fuente cualifique. `tests/paid-budget.mjs` no está en `run.sh` y se
   corrigió igual (misma causa E18) pero no se re-ejecutó aquí. No revisado a 768 px ni en Safari/Firefox.
   El trabajo entra en `main` como commits directos, sin PR, por orden expresa del propietario.
+
+### Revisión del panel de cualificación: una sola clasificación y textos que dicen lo mismo (2026-12-04)
+
+- `lib/funnel.ts`: la decisión de una oferta (aprobada / a humano / retirada por regla) se clasifica **una vez**
+  (`decisionOf`) y se cuenta en las ventanas que la contengan con un único `within`. Antes la misma cascada
+  estaba escrita dos veces dentro de `computeFunnel` y una tercera en `computeRange`; los motivos de 7 días y
+  los de la ventana elegida salían de dos copias. El resultado es el mismo de antes (las aserciones de
+  `funnel.mjs` no se tocaron), pero ahora no pueden divergir.
+- `QualificationPanel.tsx`: `whyName` para el nombre del motivo (estaba repetido en la tabla, en la lista y en
+  el pie), `windowLabel` para la ventana (el pie de motivos la escribía a mano y podía quedarse atrás), el memo
+  de motivos sin la condición anidada, y tres párrafos que repetían «nuevas y cualificadas son columnas
+  distintas» reducidos a una frase por idea (cabecera, pie de límites). El KPI de % avisa de que **puede pasar
+  del 100 %** —aprobadas por fecha de decisión frente a nuevas por primera vista—, que es lo que la tabla ya
+  decía en su pie.
+- *tested*: `tests/admin-auth/funnel.mjs` PASS sin cambiar ninguna aserción (refactor sin cambio de
+  comportamiento: no hacía falta prueba nueva, sí que las existentes sigan midiendo lo mismo); `ui.mjs`
+  **24/24** con el paso reforzado: las **9 cabeceras por nombre y `exact`** (antes bastaba con «hay 9»), el pie
+  de motivos tiene que decir la ventana elegida («7 días» y, tras el cambio, «30 días») y sigue comprobando que
+  ninguna barra desborda su pista y que no hay scroll horizontal a 390 px. `typecheck` 0, `design` OK, `build` 0.
+- *limits*: entorno simulado, sin medición real de fuentes en esta sesión; no revisado a 768 px ni en
+  Safari/Firefox. El panel sigue sin ficha por fuente (historial, claves, pausar): eso es otro incremento.

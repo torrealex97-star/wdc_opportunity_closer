@@ -15,7 +15,8 @@ export type FunnelRun = { source: string; received: number | null; accepted: num
 export type FunnelMarket = 'ES' | 'LATAM' | 'LATAM_DEFECTO' | 'US_LATINO' | 'SIN_MERCADO';
 // Ventana elegida por quien mira (24 h, 7 d o 30 d). Es el mismo cálculo que 24 h/7 d pero con los días
 // que pida el panel de cualificación: así el embudo, las cifras por fuente y los motivos hablan del mismo
-// periodo y se pueden comparar. `reasons` sigue siendo la ventana de 7 días para no cambiar lo que ya se lee.
+// periodo y se pueden comparar. Las columnas de 7 días (`new7`, `approved7`, `reasons`…) no cambian: son
+// la ventana de «Recogida y reglas», y `win` la de este panel.
 export type FunnelWindow = {
   days: number; new: number; approved: number; human: number; withdrawn: number; reasons: Record<string, number>;
 };
@@ -48,6 +49,16 @@ const H24 = 864e5, D7 = 7 * 864e5;
 const marketOf = (o: Pick<FunnelOffer, 'market' | 'market_basis'>): FunnelMarket =>
   o.market === 'ES' || o.market === 'US_LATINO' ? o.market : o.market === 'LATAM' ? (o.market_basis === 'sin_senal' ? 'LATAM_DEFECTO' : 'LATAM') : 'SIN_MERCADO';
 const approvedStatus = isApprovedStatus;
+const within = (iso: string | null, t: number, ms: number) => Boolean(iso) && t - Date.parse(iso as string) <= ms && t >= Date.parse(iso as string);
+// Una sola clasificación de la decisión para las tres ventanas (24 h, 7 d y la elegida): antes estaba escrita
+// dos veces (y una tercera en `computeRange`) y podía divergir sin que ningún test lo notara.
+type Decision = 'approved' | 'human' | 'withdrawn';
+const decisionOf = (o: Pick<FunnelOffer, 'editorial_status' | 'reviewed_by'>): Decision | null =>
+  approvedStatus(o.editorial_status) ? 'approved'
+    : o.editorial_status === 'needs_review' ? 'human'
+      : o.editorial_status === 'withdrawn' && o.reviewed_by === 'auto-retira' ? 'withdrawn' : null;
+const WEEK_KEY: Record<Decision, 'approved7' | 'human7' | 'withdrawn7'> = { approved: 'approved7', human: 'human7', withdrawn: 'withdrawn7' };
+const DAY_KEY: Record<Decision, 'approved24' | 'human24' | 'withdrawn24'> = { approved: 'approved24', human: 'human24', withdrawn: 'withdrawn24' };
 const empty = (): Omit<FunnelRow, 'source' | 'market' | 'win'> => ({ new24: 0, new7: 0, approved24: 0, approved7: 0, human24: 0, human7: 0, withdrawn24: 0, withdrawn7: 0, visible: 0, reasons: {} });
 
 /** Puro: `offers` = ofertas nuevas o decididas en 7 días; `live` = ofertas aprobadas y vigentes (para «visibles»). */
@@ -56,7 +67,7 @@ const roleMatches = (filter: string | null | undefined, role: string | null | un
 /** Puro: lo que pasó en la ventana pedida, con los filtros de categoría y mercado. Un tramo sin movimiento vale 0 SOLO porque se leyó; si se truncó, el aviso va aparte. */
 export function computeRange(offers: FunnelOffer[], live: Array<Pick<FunnelOffer, 'source' | 'market' | 'market_basis' | 'role'>>, now: Date, filter: RangeFilter): RangeBlock {
   const t = now.getTime(), span = filter.days * 864e5, weekly = filter.days > 30;
-  const inWin = (iso: string | null) => Boolean(iso) && t - Date.parse(iso as string) <= span && t >= Date.parse(iso as string);
+  const inWin = (iso: string | null) => within(iso, t, span);
   const ok = (o: Pick<FunnelOffer, 'market' | 'market_basis' | 'role'>) => roleMatches(filter.role, o.role) && (!filter.market || marketOf(o) === filter.market);
   const dayKey = (iso: string) => iso.slice(0, 10);
   const startOf = (iso: string) => {
@@ -75,9 +86,10 @@ export function computeRange(offers: FunnelOffer[], live: Array<Pick<FunnelOffer
     if (!ok(o)) continue;
     if (inWin(o.first_seen_at)) { block.new++; const b = series.get(startOf(o.first_seen_at as string)); if (b) b.new++; }
     if (!inWin(o.reviewed_at)) continue;
-    if (approvedStatus(o.editorial_status)) { block.approved++; const b = series.get(startOf(o.reviewed_at as string)); if (b) b.approved++; }
-    else if (o.editorial_status === 'needs_review') block.human++;
-    else if (o.editorial_status === 'withdrawn' && o.reviewed_by === 'auto-retira') block.withdrawn++;
+    const kind = decisionOf(o);
+    if (kind === 'approved') { block.approved++; const b = series.get(startOf(o.reviewed_at as string)); if (b) b.approved++; }
+    else if (kind === 'human') block.human++;
+    else if (kind === 'withdrawn') block.withdrawn++;
   }
   for (const o of live) { if (!roleMatches(filter.role, o.role)) continue; const m = marketOf(o); if (filter.market && m !== filter.market) continue; block.visible++; block.visible_by_market[m] = (block.visible_by_market[m] ?? 0) + 1; }
   block.series = [...series.values()];
@@ -85,10 +97,10 @@ export function computeRange(offers: FunnelOffer[], live: Array<Pick<FunnelOffer
 }
 
 export function computeFunnel(offers: FunnelOffer[], live: Array<Pick<FunnelOffer, 'source' | 'market' | 'market_basis' | 'role'>>, runs: FunnelRun[] | null, now: Date, truncated = false, filter: RangeFilter = { days: 7 }): Funnel {
-  const t = now.getTime(), in24 = (iso: string | null) => Boolean(iso) && t - Date.parse(iso as string) <= H24 && t >= Date.parse(iso as string);
-  const in7 = (iso: string | null) => Boolean(iso) && t - Date.parse(iso as string) <= D7 && t >= Date.parse(iso as string);
-  const windowMs = filter.days * 864e5;
-  const inWin = (iso: string | null) => Boolean(iso) && t - Date.parse(iso as string) <= windowMs && t >= Date.parse(iso as string);
+  const t = now.getTime(), windowMs = filter.days * 864e5;
+  const in24 = (iso: string | null) => within(iso, t, H24);
+  const in7 = (iso: string | null) => within(iso, t, D7);
+  const inWin = (iso: string | null) => within(iso, t, windowMs);
   const emptyWindow = (): FunnelWindow => ({ days: filter.days, new: 0, approved: 0, human: 0, withdrawn: 0, reasons: {} });
   const by = new Map<string, FunnelRow>();
   const row = (source: string, market: FunnelMarket) => { const k = `${source}|${market}`; let r = by.get(k); if (!r) { r = { source, market, ...empty(), win: emptyWindow() }; by.set(k, r); } return r; };
@@ -97,20 +109,20 @@ export function computeFunnel(offers: FunnelOffer[], live: Array<Pick<FunnelOffe
     if (in24(o.first_seen_at)) r.new24++;
     if (in7(o.first_seen_at)) r.new7++;
     if (inWin(o.first_seen_at)) r.win.new++;
-    const decided = in7(o.reviewed_at);
-    const decidedWin = inWin(o.reviewed_at);
+    // La decisión se clasifica UNA vez y luego se cuenta en cada ventana que la contenga; los motivos solo
+    // existen donde los escribió la regla (a humano o retirada), nunca para lo aprobado.
+    const kind = decisionOf(o);
+    if (!kind) continue;
     const why = o.auto_review?.why;
-    // La ventana elegida se cuenta aparte para que su embudo y sus motivos cuadren entre sí.
-    if (decidedWin) {
-      if (approvedStatus(o.editorial_status)) r.win.approved++;
-      else if (o.editorial_status === 'needs_review') { r.win.human++; if (why) r.win.reasons[why] = (r.win.reasons[why] ?? 0) + 1; }
-      else if (o.editorial_status === 'withdrawn' && o.reviewed_by === 'auto-retira') { r.win.withdrawn++; if (why) r.win.reasons[why] = (r.win.reasons[why] ?? 0) + 1; }
+    if (in7(o.reviewed_at)) {
+      r[WEEK_KEY[kind]]++;
+      if (in24(o.reviewed_at)) r[DAY_KEY[kind]]++;
+      if (kind !== 'approved' && why) r.reasons[why] = (r.reasons[why] ?? 0) + 1;
     }
-    if (!decided) continue;
-    const day = in24(o.reviewed_at);
-    if (approvedStatus(o.editorial_status)) { r.approved7++; if (day) r.approved24++; }
-    else if (o.editorial_status === 'needs_review') { r.human7++; if (day) r.human24++; if (why) r.reasons[why] = (r.reasons[why] ?? 0) + 1; }
-    else if (o.editorial_status === 'withdrawn' && o.reviewed_by === 'auto-retira') { r.withdrawn7++; if (day) r.withdrawn24++; if (why) r.reasons[why] = (r.reasons[why] ?? 0) + 1; }
+    if (inWin(o.reviewed_at)) {
+      r.win[kind]++;
+      if (kind !== 'approved' && why) r.win.reasons[why] = (r.win.reasons[why] ?? 0) + 1;
+    }
   }
   for (const o of live) row(o.source, marketOf(o)).visible++;
   const rows = [...by.values()].sort((a, b) => b.new7 - a.new7 || b.visible - a.visible || a.source.localeCompare(b.source) || a.market.localeCompare(b.market));

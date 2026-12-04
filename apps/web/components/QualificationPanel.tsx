@@ -18,6 +18,8 @@ type SourceTotals = {
   reasons: Map<string, number>; markets: Set<FunnelMarket>;
 };
 const share = (part: number, base: number): number | null => (base > 0 ? (part / base) * 100 : null);
+// El motivo se pinta igual en la tabla, en la lista y en «no cualifican»: un solo sitio decide su nombre.
+const whyName = (why: string) => WHY_LABEL[why] ?? why;
 const dominant = (reasons: Map<string, number>): { why: string; n: number } | null => {
   let best: { why: string; n: number } | null = null;
   for (const [why, n] of reasons) if (!best || n > best.n || (n === best.n && why.localeCompare(best.why) < 0)) best = { why, n };
@@ -62,7 +64,9 @@ export default function QualificationPanel({ onSessionLost }: { onSessionLost: (
   }, [data]);
 
   const win = data?.totals.win;
-  const reasons = useMemo(() => [...(win?.reasons ?? null ? Object.entries(win!.reasons) : [])].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), [win]);
+  const reasons = useMemo(() => Object.entries(win?.reasons ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), [win]);
+  // Una sola etiqueta de ventana para el párrafo, el pie de motivos y el estado del botón.
+  const windowLabel = days === 1 ? '24 h' : `${days} días`;
   const series = data?.range.series ?? [];
   const peak = Math.max(1, ...series.map(point => Math.max(point.new, point.approved)));
   // Las barras por fuente se miden contra la fuente más grande que se pinta, NO contra la serie diaria:
@@ -90,7 +94,7 @@ export default function QualificationPanel({ onSessionLost }: { onSessionLost: (
       </div>
     </div>
     <p className="card-meta" style={{ marginTop: 8, maxWidth: 820 }}>
-      Ventana: <strong>{days === 1 ? 'últimas 24 horas' : `últimos ${days} días`}</strong>. Una oferta cuenta como <strong>nueva</strong> por la primera vez que se vio y como <strong>cualificada</strong> por la fecha de la decisión: son dos columnas distintas y no se pueden restar como si fueran el mismo día. «Vigentes ahora» es una foto del catálogo, no de la ventana.
+      Ventana: <strong>{days === 1 ? 'últimas 24 horas' : `últimos ${days} días`}</strong>. <strong>Nueva</strong> es la primera vez que se vio la oferta; <strong>cualificada</strong>, la fecha de la decisión. Son dos columnas distintas: no se restan como si fueran del mismo día.
     </p>
 
     {error && <div className="alert error" role="alert" data-testid="qualification-error"><span>{error}</span> <button type="button" onClick={load} disabled={busy}>Reintentar</button></div>}
@@ -100,7 +104,7 @@ export default function QualificationPanel({ onSessionLost }: { onSessionLost: (
 
         <div className="dash-kpis" style={{ marginBottom: 20 }}>
           <article className="dash-kpi"><span className="eyebrow">NUEVAS</span><b>{int(win.new)}</b><span className="card-meta">primera vez vistas en la ventana</span></article>
-          <article className="dash-kpi"><span className="eyebrow">CUALIFICADAS</span><b>{int(win.approved)}</b><span className="card-meta">{pct(share(win.approved, win.new))} de las nuevas de la ventana</span></article>
+          <article className="dash-kpi"><span className="eyebrow">CUALIFICADAS</span><b>{int(win.approved)}</b><span className="card-meta">{pct(share(win.approved, win.new))} sobre las nuevas de la ventana (puede pasar del 100 %)</span></article>
           <article className="dash-kpi"><span className="eyebrow">A CRITERIO HUMANO</span><b>{int(win.human)}</b><span className="card-meta">esperan una persona, con su motivo</span></article>
           <article className="dash-kpi"><span className="eyebrow">RETIRADAS POR REGLAS</span><b>{int(win.withdrawn)}</b><span className="card-meta">descartadas automáticamente</span></article>
           <article className="dash-kpi"><span className="eyebrow">VIGENTES AHORA</span><b>{int(data.totals.visible)}</b><span className="card-meta">aprobadas y sin caducar (foto de ahora)</span></article>
@@ -137,7 +141,7 @@ export default function QualificationPanel({ onSessionLost }: { onSessionLost: (
                 <td className="num">{int(source.human)}</td>
                 <td className="num">{int(source.withdrawn)}</td>
                 <td className="num">{int(source.visible)}</td>
-                <td>{why ? `${WHY_LABEL[why.why] ?? why.why} (${int(why.n)})` : <span className="card-meta">—: sin descartes con motivo guardado</span>}</td>
+                <td>{why ? `${whyName(why.why)} (${int(why.n)})` : <span className="card-meta">—: sin descartes con motivo guardado</span>}</td>
               </tr>;
             }) : <tr><td colSpan={9} className="card-meta">Sin ofertas de fuentes externas en esta ventana.</td></tr>}</tbody>
           </table>
@@ -168,9 +172,9 @@ export default function QualificationPanel({ onSessionLost }: { onSessionLost: (
           </div>
           <aside className="dash-col">
             <div className="table-wrap" data-testid="qualification-reasons">
-              <table className="data-table"><caption className="card-meta" style={{ textAlign: 'left' }}>Por qué no se cualificaron ({days === 1 ? '24 h' : `${days} días`}): solo decisiones de reglas que guardaron motivo</caption>
+              <table className="data-table"><caption className="card-meta" style={{ textAlign: 'left' }}>Por qué no se cualificaron ({windowLabel}): solo decisiones de reglas que guardaron motivo</caption>
                 <thead><tr><th scope="col">Motivo</th><th scope="col" className="num">Ofertas</th></tr></thead>
-                <tbody>{reasons.length ? reasons.map(([why, n]) => <tr key={`why-${why}`}><th scope="row" style={{ fontWeight: 400 }}>{WHY_LABEL[why] ?? why}</th><td className="num">{int(n)}</td></tr>) : <tr><td colSpan={2} className="card-meta">Sin descartes con motivo en la ventana: no es lo mismo que «no se descartó nada sin motivo».</td></tr>}</tbody>
+                <tbody>{reasons.length ? reasons.map(([why, n]) => <tr key={`why-${why}`}><th scope="row" style={{ fontWeight: 400 }}>{whyName(why)}</th><td className="num">{int(n)}</td></tr>) : <tr><td colSpan={2} className="card-meta">Sin descartes con motivo en la ventana: no es lo mismo que «no se descartó nada sin motivo».</td></tr>}</tbody>
               </table>
             </div>
           </aside>
@@ -182,14 +186,14 @@ export default function QualificationPanel({ onSessionLost }: { onSessionLost: (
             ? <ul style={{ margin: '8px 0 0', paddingLeft: 18, display: 'grid', gap: 6 }} data-testid="qualification-stuck">
               {stuck.map(source => {
                 const why = dominant(source.reasons);
-                return <li key={`stuck-${source.source}`} className="card-meta" style={{ listStyle: 'disc' }}><strong>{source.source}</strong> — {int(source.new)} nuevas, {int(source.approved)} cualificadas{why ? ` · ${WHY_LABEL[why.why] ?? why.why} (${int(why.n)})` : ' · sin motivo guardado'}.</li>;
+                return <li key={`stuck-${source.source}`} className="card-meta" style={{ listStyle: 'disc' }}><strong>{source.source}</strong> — {int(source.new)} nuevas, {int(source.approved)} cualificadas{why ? ` · ${whyName(why.why)} (${int(why.n)})` : ' · sin motivo guardado'}.</li>;
               })}
             </ul>
             : <p className="card-meta">Ninguna fuente con ofertas nuevas se quedó sin cualificar en esta ventana.</p>}
         </div>
 
         <p className="card-meta" style={{ marginTop: 16, maxWidth: 860 }}>
-          Límites que esta tabla declara en vez de rellenar: la ingesta bruta (recibidas) incluye duplicados y lo descartado antes de guardar, y solo se lee a 24 h / 7 d; lo descartado antes de guardar no deja fila con fuente; una oferta sin motivo guardado cuenta como «sin motivo», no se le atribuye uno. «Recibidas en ingesta» y «nuevas guardadas» no son la misma columna: la diferencia mezcla duplicados, filtros de la fuente y descartes previos.
+          Límites declarados, no rellenados: «recibidas en ingesta» incluye duplicados y lo descartado antes de guardar —y solo se lee a 24 h / 7 d—, así que no es «guardadas»; lo descartado antes de guardar no deja fila con fuente; una oferta sin motivo guardado cuenta como «sin motivo».
         </p>
       </>}
   </section>;
