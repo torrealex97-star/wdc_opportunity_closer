@@ -12608,12 +12608,12 @@ export default {
       const counter = await env.DB.prepare(`
         SELECT editorial_status, COUNT(*) AS n FROM opportunities WHERE org_id=? GROUP BY editorial_status`).bind(ORG).all();
       // El recuento por estado suma HISTÓRICO: no baja cuando un anuncio caduca y por eso no cuadra
-      // con lo que ve la alumna. Este segundo número dice cuántas aprobadas o publicadas conservan
-      // anuncio vigente en el catálogo, que es el techo real de lo que se puede servir.
-      const servable = await env.DB.prepare(`
-        SELECT COUNT(*) AS n FROM opportunities o
-          JOIN catalog_entries c ON c.org_id=o.org_id AND c.job_id=o.job_id
-         WHERE o.org_id=? AND o.editorial_status IN ('approved','published') AND c.expires_at > ?`).bind(ORG, now()).all();
+      // con lo que ve la alumna. «Servible» se calcula con `studentSurface` —la MISMA función que
+      // alimenta su vista, con los filtros por defecto— y no con una SQL parecida: contar
+      // aprobadas/publicadas con anuncio vigente se saltaba las puertas de rol, idioma y mercado y
+      // daba un número que no cuadraba con lo que ella recibe (el embudo, 27 elegibles).
+      const surface = await studentSurface(env, { role: null, market: 'any', days: 10,
+        includeBilingual: false, starredOnly: false, includeExtraRoles: false });
       const items = rows.results.map(r => {
         const payload = JSON.parse(r.payload);
         return { id: r.opportunity_id, job_id: r.job_id, original_title: payload.title ?? null, company: payload.company ?? null, source_url: payload.url ?? null,
@@ -12623,7 +12623,11 @@ export default {
       return Response.json({
         items, total: rows.results.length,
         counts: Object.fromEntries(counter.results.map(c => [c.editorial_status, c.n])),
-        servable: Number(servable.results?.[0]?.n ?? 0),
+        servable: surface.ranked.length,
+        // Marca de ORIGEN: el panel solo pinta la cifra si viene de la superficie de alumna. Un engine
+        // anterior devuelve el COUNT(*) histórico sin esta marca y el panel muestra «—» con su causa,
+        // en vez de un número con etiqueta nueva y significado viejo.
+        servable_source: 'student-surface',
       }, { headers: corsHeaders(request) });
     }
     if (url.pathname === '/api/offers') {

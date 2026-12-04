@@ -35,9 +35,12 @@ async function admin<T>(path: string, init?: RequestInit): Promise<T> {
 export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () => void }) {
   const [items, setItems] = useState<Item[]>([]);
   const [counts, setCounts] = useState<Counts>({});
-  // Aprobadas o publicadas con anuncio vigente: el techo de lo que la alumna puede recibir. Sin este
-  // número, «Publicada» se lee como «ofertas disponibles» y no cuadra con la vista de alumna.
+  // Lo que la alumna puede recibir AHORA. Lo calcula el engine con la misma función que pinta su
+  // vista (rol, idioma, mercado y vigencia), así que no puede discrepar del embudo; si no llega, se
+  // pinta «—» y nunca 0.
   const [servable, setServable] = useState<number | null>(null);
+  // Sin esta marca, el número es el COUNT(*) histórico de un engine anterior: no se pinta.
+  const [servableSource, setServableSource] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
   // La cola humana son las excepciones: los borradores los clasifica la máquina.
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('needs_review');
@@ -56,8 +59,13 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
 
   function refresh(status: (typeof FILTERS)[number] = filter) {
     setBusy(true);
-    admin<{ items: Item[]; total: number; counts: Counts; servable?: number }>(`opportunities?limit=50${status ? `&status=${status}` : ''}`)
-      .then(d => { setItems(d.items); setTotal(d.total); setCounts(d.counts ?? {}); setServable(typeof d.servable === 'number' ? d.servable : null); setError(''); })
+    admin<{ items: Item[]; total: number; counts: Counts; servable?: number; servable_source?: string }>(`opportunities?limit=50${status ? `&status=${status}` : ''}`)
+      .then(d => {
+        setItems(d.items); setTotal(d.total); setCounts(d.counts ?? {});
+        setServable(typeof d.servable === 'number' ? d.servable : null);
+        setServableSource(typeof d.servable_source === 'string' ? d.servable_source : null);
+        setError('');
+      })
       .catch(err => { if ((err as Error).message.includes('Sesión')) onSessionLost(); setError((err as Error).message); })
       .finally(() => setBusy(false));
   }
@@ -130,13 +138,21 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
     finally { setSaving(false); }
   }
 
+  // Tres números que cambian una decisión: qué queda por clasificar, qué se puede servir ya y qué
+  // se descartó. Los cinco estados históricos no decidían nada (no bajan cuando un anuncio caduca).
+  const pending = (counts.draft ?? 0) + (counts.needs_review ?? 0);
+  const discarded = counts.withdrawn ?? 0;
+
   return <section aria-label="Revisión editorial del catálogo cloud">
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     {notice && <div className="toast" role="status"><Check size={16} />{notice}</div>}
     <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
       <div className="stat-strip" style={{ margin: 0 }}>
-        {Object.entries(counts).map(([k, n]) => <span key={k}><strong>{n}</strong>{EDITORIAL[k] ?? k}</span>)}
-        {servable !== null && <span title="Aprobadas o publicadas que además conservan anuncio vigente en el catálogo. Los estados de al lado cuentan todo el histórico y por eso no bajan cuando un anuncio caduca."><strong>{servable}</strong>Con anuncio vigente</span>}
+        <span title="Borradores que la máquina aún no ha clasificado más los que esperan tu revisión. Es la cola de trabajo: baja al pulsar «Clasificar y publicar solas»."><strong>{pending}</strong>Pendiente de clasificar</span>
+        <span title={servableSource === 'student-surface'
+          ? 'Ofertas aprobadas o publicadas que pasan las mismas puertas que la vista de alumna (rol, español, mercado y vigencia): es literalmente lo que ella recibiría ahora.'
+          : 'El motor desplegado aún no calcula esta cifra con la vista de alumna; se verá con el próximo despliegue del engine.'}><strong>{servableSource === 'student-surface' && servable !== null ? servable : '—'}</strong>Servible a la alumna</span>
+        <span title="Retiradas por la puerta determinista o por ti. No se borran: un PATCH puede devolverlas a revisión."><strong>{discarded}</strong>Descartado</span>
       </div>
       <div className="admin-toolbar" style={{ margin: 0 }}>
         <label htmlFor="review-filter" style={{ minWidth: 200 }}><select id="review-filter" aria-label="Filtrar por estado editorial" value={filter} onChange={e => setFilter(e.target.value as typeof filter)}>
@@ -149,8 +165,9 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
       </div>
     </div>
     <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
-      Los estados cuentan todo el histórico; «Con anuncio vigente» es lo que aún se puede servir a la alumna.
-      «Clasificar y publicar solas» trabaja por lotes: cada pasada mira hasta 400 borradores y verifica el enlace de los que caben en la cuota de escrituras.
+      Los tres números no suman el total: en medio quedan las aprobadas o publicadas cuyo anuncio caducó, que se
+      recuperan al re-verificarlas. «Clasificar y publicar solas» trabaja por lotes: cada pasada mira hasta 400
+      borradores y verifica el enlace de los que caben en la cuota de escrituras.
     </p>
     {progress && <p className="muted" role="status"><LoaderCircle size={14} className="spin" /> {progress}</p>}
     {busy && <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando…</p>}
