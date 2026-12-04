@@ -416,10 +416,11 @@
   "sector": "Salud · Capilar",
   "country": "España",
   "ticket": "",
-  "careers_url": "https://insparya.com/es/es/por-que-insparya/empleo/",
+  "careers_url": "",
   "priority": 1,
   "score": 3,
-  "monitoring": "careers_page"
+  "monitoring": "manual",
+  "note": "Retirada del cron de páginas el 2026-12-04, con la página ya legible: solo incrusta el portal Factorial (`insparya.factorial.com/embed/jobs`) y ese portal no publica ninguna oferta (sitemap de 256 B con solo la raíz, 0 enlaces `job_posting` y 0 `JobPosting` en el HTML renderizado con Obscura). El navegador no es el problema: no hay nada que extraer."
  },
  {
   "slug": "svenson",

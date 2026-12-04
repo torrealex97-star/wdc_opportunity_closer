@@ -10,7 +10,6 @@ export const COMPANY_PAGES_SEED: readonly CompanyPageSeed[] = [
   { slug: "mioti-tech-business-school", name: "MIOTI Tech & Business School", monitoring: "ats_page", url: "https://mioti.factorial.es/" },
   { slug: "le-wagon", name: "Le Wagon", monitoring: "ats_page", url: "https://lewagon.teamtailor.com/jobs" },
   { slug: "big-school", name: "BIG school", monitoring: "careers_page", url: "https://thebigschool.com/carreras/" },
-  { slug: "insparya", name: "Insparya", monitoring: "careers_page", url: "https://insparya.com/es/es/por-que-insparya/empleo/" },
   { slug: "medical-hair", name: "Medical Hair", monitoring: "careers_page", url: "https://www.medicalhair.es/trabaja-con-nosotros/" },
   { slug: "hack-a-boss", name: "HACK A BOSS", monitoring: "careers_page", url: "https://www.hackaboss.com/ofertas-empleo" },
   { slug: "adalab", name: "Adalab", monitoring: "careers_page", url: "https://www.infojobs.net/adalab/em-i10356555455554965100971018163596301058" },
