@@ -1,5 +1,5 @@
 // Flujos interactivos nuevos del panel, contra la app real y servicios simulados:
-//  1. Fuentes → «Probar ruta» de InfoJobs por Bright Data (fixture del SERP, coste 0,0015 USD).
+//  1. Fuentes → «Probar ruta» de InfoJobs por Bright Data (fixture del SERP, coste 0,0015 US$).
 //  2. Empresas → «Revisar ahora» de Bastida Farina (fixture JSON-LD), y segunda pasada idempotente.
 // No hay claves reales ni llamadas de pago: BRIGHTDATA_API_BASE apunta al mock (run.sh) y la página de
 // empresa se sirve desde tests/fixtures con COMPANY_REVIEW_FIXTURE.
@@ -69,7 +69,7 @@ try {
       body: JSON.stringify({ provider: 'brightdata' }),
     })).json());
     assert.equal(result.ok, true);
-    assert.match(result.detail, /0,0015 USD/);
+    assert.match(result.detail, /0,0015\sUS\$/);
     assert.equal(state.connections.get('brightdata')?.last_test_ok, true);
     const run = state.ingestRuns.find(row => row.source === 'brightdata-probe');
     assert.ok(run, 'la prueba de clave debe anotarse como ejecución');
@@ -89,7 +89,8 @@ try {
     await card.waitFor({ timeout: 15000 });
     await card.getByText(/Leyendo el objetivo y el gasto/).waitFor({ state: 'detached', timeout: 15000 });
     const text = await card.innerText();
-    assert.match(text, /META DEL DÍA \(24 H\)/);
+    // La tarjeta del rediseño dice la cifra en minúscula; el CSS la pinta en mayúsculas, así que se compara sin caja.
+    assert.match(text, /cualificadas hoy \(24 h\)/i, 'la tarjeta nombra el objetivo de hoy: ' + JSON.stringify(text));
     assert.match(text, /Gasto del mes: (—|\$|US\$|\d)/, 'el gasto es una cifra en dólares o una raya: ' + JSON.stringify(text));
     await card.getByRole('button', { name: 'Ver APIs y topes' }).click();
     await page.getByTestId('waterfall').waitFor({ timeout: 15000 });
@@ -197,9 +198,9 @@ try {
     await card.getByText(/Bright Data devolvió 2 resultados/).waitFor({ timeout: 20000 });
     const text = await card.innerText();
     assert.match(text, /2 guardada\(s\)/);
-    assert.match(text, /Coste: 0,0015 USD/);
+    assert.match(text, /Coste: 0,0015\sUS\$/);
     const kpi = page.locator('article.dash-kpi', { hasText: 'GASTO DEL MES' });
-    assert.match(await kpi.innerText(), /0,003 USD/, 'el KPI debe sumar la prueba de clave y la ruta, no quedarse en 0');
+    assert.match(await kpi.innerText(), /0,003\sUS\$/, 'el KPI debe sumar la prueba de clave y la ruta, no quedarse en 0');
     const summary = await page.evaluate(async () => (await fetch('/api/admin/source-routes?summary=1')).json());
     assert.ok(Math.abs(summary.spent.brightdata - 0.003) < 1e-9);
     assert.ok(summary.budget.brightdata > 4.99 && summary.budget.brightdata < 5);
@@ -413,7 +414,7 @@ try {
       const text = await card.innerText();
       assert.match(text, /0 guardada\(s\)/, 'dice cuántas guardó');
       assert.match(text, /Sin ofertas nuevas/, 'no lo presenta como éxito');
-      assert.match(text, /Coste: 0,0015 USD/, 'y declara lo que costó el intento');
+      assert.match(text, /Coste: 0,0015\sUS\$/, 'y declara lo que costó el intento');
     } finally { state.brightEmpty = undefined; }
   });
 
