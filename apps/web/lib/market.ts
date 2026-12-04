@@ -48,6 +48,13 @@ const LATAM = [
   'ciudad del este', 'montevideo', 'punta del este', 'la plata', 'mar del plata', 'tucuman', 'neuquen',
   'cochabamba', 'sucre', 'maracay', 'valencia venezuela', 'barquisimeto', 'bucaramanga', 'pereira', 'manizales',
   'santa marta', 'cucuta', 'leon nicaragua', 'merida yucatan', 'cancun', 'leon guanajuato', 'toluca', 'san luis potosi',
+  // Departamentos de Colombia y estados de México tal como los publican Computrabajo, Google Jobs y LinkedIn (04-dic: «Sopetrán,
+  // Antioquia» o «Boca del Río, Veracruz» quedaban sin mercado). Fuera a propósito los que también son España o palabra corriente:
+  // Santander, Caldas, Córdoba, Bolívar, Meta, Atlántico, Guerrero, Hidalgo, Morelos.
+  'antioquia', 'cundinamarca', 'valle del cauca', 'risaralda', 'boyaca', 'tolima', 'huila', 'narino', 'quindio', 'casanare',
+  'veracruz', 'chihuahua', 'sonora', 'sinaloa', 'coahuila', 'tamaulipas', 'yucatan', 'quintana roo', 'oaxaca', 'chiapas', 'michoacan',
+  'aguascalientes', 'zacatecas', 'durango', 'nayarit', 'tabasco', 'campeche', 'tlaxcala', 'baja california', 'guanajuato', 'colima',
+  'estado de mexico', 'edomex',
 ] as const;
 
 // Nombres de ciudad que TAMBIÉN existen en España (Guadalajara, Medellín en Badajoz, «La Puebla de…», El Rosario en
@@ -56,7 +63,13 @@ const LATAM = [
 const LATAM_AMBIGUOUS = new Set([
   'guadalajara', 'puebla', 'rosario', 'medellin', 'monterrey', 'mendoza', 'cali', 'santo domingo', 'san salvador', 'asuncion',
   'la plata', 'heredia', 'santa marta', 'sucre', 'pereira', 'toluca', 'santiago de los caballeros', 'cancun', 'merida yucatan',
+  'durango', // Durango (Bizkaia)
 ]);
+// Abreviatura de estado mexicano al final de la ubicación, como la escribe Google Jobs: «Xico, Ver.», «Zapopan, Jal.», «Monterrey, N.L.».
+// Solo tras una coma y al final, para no confundirla con texto corriente ni con estados de EE. UU. («Columbus, OH»).
+const MX_STATE_ABBR = /,\s*(?:ver|jal|n\.?\s?l|gto|qro|pue|chih|son|sin|coah|tamps|yuc|q\.?\s?roo?|oax|chis|gro|mich|hgo|mor|ags|zac|dgo|nay|col|tab|camp|tlax|b\.?\s?c\.?(?:\s?s)?|edo\.?\s?mex|mex)\.?\s*$/;
+// Coletilla del agregador que Google Jobs y JSearch pegan a la ubicación («La Coruña, A Coruña • a través de JobLeads»): no es un lugar.
+const VIA_SUFFIX = /\s*[•·|]\s*(?:a trav[eé]s de|v[ií]a|through)\b.*$/i;
 const LATAM_STRONG = (LATAM as readonly string[]).filter(w => !LATAM_AMBIGUOUS.has(w));
 const LATAM_WEAK = (LATAM as readonly string[]).filter(w => LATAM_AMBIGUOUS.has(w));
 
@@ -102,10 +115,11 @@ const REMOTE_WORDS = /\b(?:100%|remoto|remota|remote|teletrabajo|a distancia|hom
 const placeOnly = (text?: string | null) => (text ?? '').toLowerCase().replace(REMOTE_WORDS, ' ').replace(/[^\p{L}\p{N},.\-]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s,.\-]+|[\s,.\-]+$/g, '') || null;
 
 export function marketFor(input: { title?: string | null; location?: string | null; salary?: string | null; description?: string | null }): MarketVerdict {
-  const hay = fold(`${input.title ?? ''} ${input.location ?? ''}`);
+  const location = (input.location ?? '').replace(VIA_SUFFIX, '');
+  const hay = fold(`${input.title ?? ''} ${location}`);
   const currency = currencyOf(input.salary, input.description);
-  if (hit(hay, LATAM_STRONG)) return { market: 'LATAM', basis: 'ubicacion_latam', currency };
-  const spain = spainSignal(placeOnly(input.title), placeOnly(input.location));
+  if (hit(hay, LATAM_STRONG) || MX_STATE_ABBR.test(fold(location).trim())) return { market: 'LATAM', basis: 'ubicacion_latam', currency };
+  const spain = spainSignal(placeOnly(input.title), placeOnly(location));
   if (spain === true) return { market: 'ES', basis: 'ubicacion_espana', currency };
   if (hit(hay, LATAM_WEAK)) return { market: 'LATAM', basis: 'ubicacion_latam', currency };
   if (hit(hay, US)) return { market: 'US_LATINO', basis: 'ubicacion_estados_unidos', currency };

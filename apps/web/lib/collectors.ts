@@ -10,7 +10,9 @@ import { enrich } from './offerScore';
 // 57 comerciales genéricos con 11 aprobadas, frente a 34 de 40 de closer/setter/cold caller) y entran dos variantes de closer remoto.
 // 2026-11-30: «closer remoto» sale (16 ofertas, 0 de perfil: Jooble empareja «remoto» con cualquier empleo remoto). 2026-12-01: su sustituto
 // «appointment setter» tampoco sirve (40 ofertas, 1 de perfil) y entra «venta telefónica», de la familia de «televenta» (6 de perfil de 15).
-export const QUERIES = ['closer de ventas', 'closer high ticket', 'venta telefónica', 'cerrador de ventas', 'setter de ventas', 'televenta', 'cold caller'];
+// 2026-12-04: «closer high ticket» sale (18 nuevas y 1 de perfil en 7 días) y entra «agendador de citas», el setter dicho en español de LATAM
+// (hueco de cobertura: setter LATAM 3 aprobadas en 7 días, setter US_LATINO 0).
+export const QUERIES = ['closer de ventas', 'agendador de citas', 'venta telefónica', 'cerrador de ventas', 'setter de ventas', 'televenta', 'cold caller'];
 export const API_PROVIDERS = ['infojobs', 'adzuna', 'jooble'] as const;
 export type ApiProvider = (typeof API_PROVIDERS)[number];
 
