@@ -7,7 +7,7 @@ import { FlaskConical, LoaderCircle, Pause, Play, Plus, RefreshCcw, Trash2 } fro
 type Row = { id: string; source: string; kind: string; url: string; label: string | null; enabled: boolean; created_at: string };
 type SourceInfo = { source: string; label: string; hint: string; example: string };
 type Payload = { sources: SourceInfo[]; targets: Row[] | null; error: string | null; pending: boolean; max_per_source: number; max_per_run: number };
-const date = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', year: 'numeric' });
+import { dateYear as date } from '../lib/fmt';
 
 export default function SourceTargets({ owner, onSessionLost }: { owner: boolean; onSessionLost: () => void }) {
   const [data, setData] = useState<Payload | null>(null);
@@ -84,7 +84,7 @@ export default function SourceTargets({ owner, onSessionLost }: { owner: boolean
           <thead><tr><th scope="col">Dirección</th><th scope="col">Nota</th><th scope="col">Añadida</th><th scope="col">Estado</th>{owner && <th scope="col">Acciones</th>}</tr></thead>
           <tbody>{mine.map(row => <tr key={row.id} data-url={row.url}>
             <th scope="row" style={{ fontWeight: 400, wordBreak: 'break-all' }}>{row.url}</th>
-            <td>{row.label ?? '—'}</td><td>{date.format(new Date(row.created_at))}</td>
+            <td>{row.label ?? '—'}</td><td>{date(row.created_at)}</td>
             <td><span className={row.enabled ? 'status ok' : 'status'}>{row.enabled ? 'Activa' : 'Pausada'}</span></td>
             {owner && <td style={{ whiteSpace: 'nowrap' }}>
               <button type="button" disabled={working !== ''} onClick={() => send('PATCH', { id: row.id, enabled: !row.enabled }, src.source, `toggle-${row.id}`)} aria-label={`${row.enabled ? 'Pausar' : 'Reanudar'} ${row.url}`}>{row.enabled ? <Pause size={14} /> : <Play size={14} />} {row.enabled ? 'Pausar' : 'Reanudar'}</button>{' '}

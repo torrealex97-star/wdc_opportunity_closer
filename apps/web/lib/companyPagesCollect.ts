@@ -4,7 +4,8 @@ import { engineFetch } from './engineTransport';
 import { callTimeout, timeLeft } from './cronBudget';
 import { ingest, recordSpend } from './external';
 import { getSecret, listConnections } from './integrations';
-import { extractJobPostings } from './jobPosting';
+import { extractJobPostings, type DetectedJob } from './jobPosting';
+import { AIRTABLE_UNREADABLE, airtableShareUrl, extractFactorialJobs, factorialJobDetails, isFactorialHost } from './atsPages';
 import type { Meter } from './providerCaps';
 import { PROVIDER_METERS, spendNote } from './providerBudget';
 import { browserConfigured, fetchHtml, renderHtml, type UnlockerProvider } from './providers/unlocker';
@@ -26,6 +27,8 @@ import { BrightDataError } from './providers/brightdata';
 const PAID_ORDER: UnlockerProvider[] = ['zenrows', 'scrapingbee', 'brightdata'];
 const BLOCKED = new Set([401, 403, 429, 503]);
 const UA = 'WDC-jobs/1.0 (+source review)';
+// Fichas que se leen por pasada en un portal Factorial: son gratis, pero cada una es una petición y el reloj manda.
+const MAX_FACTORIAL_DETAILS = 5;
 
 export type CompanyPageRow = { code: string; detected: number; accepted: number; via: 'directa' | 'navegador' | UnlockerProvider | null; extraction?: string; cost_usd: number; error?: string };
 export type CompanyPagesOutcome = { source: 'company'; ok: boolean; checked: number; accepted: number; cost_usd: number; pages: CompanyPageRow[]; truncated?: boolean; spend_unrecorded?: boolean; error?: string };
@@ -91,6 +94,34 @@ export const mergePages = (repo: CompanyWatch[], engine: CompanyWatch[] | null):
   return [...companyPages(repo), ...companyPages(engine ?? [])].filter(c => { const k = keyOf(c.url!); if (seen.has(k)) return false; seen.add(k); return true; });
 };
 
+/**
+ * Completa las ofertas de un portal Factorial con su ficha: descripción, lugar, salario y términos (contrato y jornada).
+ * Una ficha que no se puede leer no tumba la oferta: queda sin descripción y con la causa en `raw`.
+ */
+async function enrichFactorial(jobs: DetectedJob[], fetchImpl: typeof fetch, deadline: number | undefined): Promise<DetectedJob[]> {
+  const out: DetectedJob[] = jobs.map(job => ({ ...job, raw: { ...job.raw } }));
+  for (let i = 0; i < out.length && i < MAX_FACTORIAL_DETAILS; i++) {
+    if (timeLeft(deadline) < 4_000) break;
+    const job = out[i];
+    try {
+      const response = await fetchImpl(job.url, { cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(callTimeout(8_000, deadline)), headers: { 'User-Agent': UA } });
+      if (!response.ok) { out[i] = { ...job, raw: { ...job.raw, detail: `ficha no leída (HTTP ${response.status})` } }; continue; }
+      const detail = factorialJobDetails(await response.text());
+      out[i] = {
+        ...job,
+        title: detail.title ?? job.title,
+        location: detail.location ?? job.location,
+        salary: detail.salary ?? job.salary,
+        description: detail.description ?? job.description,
+        raw: { ...job.raw, employment_terms: detail.terms, ...(detail.description ? {} : { detail: 'la ficha no trae descripción' }) },
+      };
+    } catch (err) {
+      out[i] = { ...job, raw: { ...job.raw, detail: `ficha no leída: ${(err as Error).message}` } };
+    }
+  }
+  return out;
+}
+
 type Options = { allowPaid: boolean; meter?: Meter | null; fetchImpl?: typeof fetch; list?: CompanyWatch[]; now?: number };
 
 export async function collectCompanyPages(via: string, deadline: number | undefined, options: Options): Promise<CompanyPagesOutcome> {
@@ -111,7 +142,11 @@ export async function collectCompanyPages(via: string, deadline: number | undefi
     const row: CompanyPageRow = { code: company.code, detected: 0, accepted: 0, via: null, cost_usd: 0 };
     out.pages.push(row);
     out.checked++;
-    const read = (html: string) => extractJobPostings(html, url, { anchors: true, company: company.name });
+    const factorial = isFactorialHost(url);
+    // Un portal Factorial se lee con su propio extractor (lista + ficha); las demás páginas, con el común de enlaces.
+    const read = (html: string) => (factorial
+      ? extractFactorialJobs(html, url)
+      : extractJobPostings(html, url, { anchors: true, company: company.name }));
     let body: string | null = null;
     let detected: ReturnType<typeof read> = [];
     let blocked = false;
@@ -169,6 +204,15 @@ export async function collectCompanyPages(via: string, deadline: number | undefi
       }
     }
 
+    // ATS: la ficha de Factorial trae la descripción (lo que más pesa al puntuar) y se lee de su propia página, con
+    // tope de fichas y del reloj. Si la página enlaza una vista de Airtable, se declara la causa en vez de contar 0 como
+    // si estuviera vacía; no se pide la vista porque sin sesión ni clave no puede devolver filas.
+    if (body !== null && factorial && detected.length) {
+      detected = await enrichFactorial(detected, fetchImpl, deadline);
+    } else if (body !== null && !detected.length && airtableShareUrl(body)) {
+      row.error = `${row.error ? `${row.error} · ` : ''}${AIRTABLE_UNREADABLE}`;
+    }
+
     const base = `revisión automática · company:${company.code} · ${via}`;
     if (body === null) {
       // Sin página no hay revisión que anotar como hecha: el error queda en el resultado del cron.
@@ -177,7 +221,7 @@ export async function collectCompanyPages(via: string, deadline: number | undefi
     row.detected = detected.length;
     row.extraction = detected[0]?.via;
     try {
-      const saved = await ingest('company', 'company-page', detected, `${base} · ${row.via} · ${detected.length} detectada(s)${detected.length ? '' : ' · sin JobPosting ni RSS'}`);
+      const saved = await ingest('company', 'company-page', detected, `${base} · ${row.via} · ${detected.length} detectada(s)${detected.length ? '' : factorial ? ' · sin ofertas en el ATS' : ' · sin JobPosting ni RSS'}`);
       row.accepted = saved.accepted; out.accepted += saved.accepted;
     } catch (err) {
       row.error = `Ingesta fallida: ${(err as Error).message}`;

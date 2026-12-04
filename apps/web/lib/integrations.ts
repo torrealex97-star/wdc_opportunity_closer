@@ -1,4 +1,5 @@
 import { decryptSecret, encryptSecret } from './secrets';
+import { usd } from './fmt';
 import { serviceRest } from './supabaseAuth';
 import { recordSpend, runsThisMonth } from './external';
 import { canSpend, PROVIDER_METERS, spendNote, spentFromNotes, type MeteredProvider } from './providerBudget';
@@ -191,7 +192,7 @@ async function probeVariant(config: BrightDataConfig & { serpZone: string }, var
         await markDone(id, `recogido · ${parsedAsync.candidates.length} ofertas (prueba)`);
         const secs = Math.round((Date.now() - started) / 1000);
         return parsedAsync.hasJobsPanel || parsedAsync.organicJobs > 0
-          ? { ok: true, detail: `Clave válida · modo asíncrono · ${parsedAsync.candidates.length} ofertas ${parsedAsync.hasJobsPanel ? 'del recuadro de empleos' : 'concretas en resultados normales'} en ~${secs} s (1 petición, ${PROVIDER_METERS.brightdata.usdPerRequest.toFixed(4).replace('.', ',')} USD anotada)` }
+          ? { ok: true, detail: `Clave válida · modo asíncrono · ${parsedAsync.candidates.length} ofertas ${parsedAsync.hasJobsPanel ? 'del recuadro de empleos' : 'concretas en resultados normales'} en ~${secs} s (1 petición, ${usd(PROVIDER_METERS.brightdata.usdPerRequest, 4)} anotada)` }
           : { ok: false, noPanel: true, detail: `sin bloque de empleos (${describeResponse(got.text)})` };
       }
       return { ok: true, detail: `Clave y zona válidas · modo asíncrono activo: Bright Data aceptó la búsqueda y aún la procesa (suele tardar hasta 5 min). El resultado se recoge solo en la próxima recogida, sin volver a pagar.` };
@@ -234,7 +235,7 @@ async function probeVariant(config: BrightDataConfig & { serpZone: string }, var
   if (!recorded) return { ok: false, detail: 'La clave respondió, pero no se pudo anotar el gasto; no se vuelve a probar hasta reparar el historial.' };
   if (typeof payload?.error === 'string' && payload.error) return { ok: false, detail: `Bright Data: ${payload.error.slice(0, 160)}` };
   if (!Array.isArray(jobs)) return { ok: false, noPanel: true, detail: `sin bloque de empleos (${describeResponse(rawText)})` };
-  return { ok: true, detail: `Clave válida · ${jobs.length} ofertas ${parsedSync?.hasJobsPanel ? 'del recuadro de empleos de Google' : 'concretas en resultados normales de Google'} · 1 petición de prueba (${cost.toFixed(4).replace('.', ',')} USD anotada)${asyncNote}` };
+  return { ok: true, detail: `Clave válida · ${jobs.length} ofertas ${parsedSync?.hasJobsPanel ? 'del recuadro de empleos de Google' : 'concretas en resultados normales de Google'} · 1 petición de prueba (${usd(cost, 4)} anotada)${asyncNote}` };
 }
 
 /** Esperas entre consultas de «Probar» asíncrono (~35 s en total). `BRIGHTDATA_PROBE_WAITS_MS` las acorta en pruebas. */
@@ -313,7 +314,7 @@ export async function testConnection(provider: Provider): Promise<{ ok: boolean;
           const cost = PROVIDER_METERS[meter].usdPerRequest;
           const recorded = await recordSpend(`${provider}-probe`, 'probe', spendNote({ route: 'prueba', provider: meter, requests: 1, costUsd: cost, detail: 'prueba de clave' }));
           outcome = recorded
-            ? { ok: true, detail: `Clave válida · 1 petición de prueba (${cost.toFixed(4).replace('.', ',')} USD anotada)` }
+            ? { ok: true, detail: `Clave válida · 1 petición de prueba (${usd(cost, 4)} anotada)` }
             : { ok: false, detail: 'La clave respondió, pero no se pudo anotar el gasto; no se vuelve a probar hasta reparar el historial.' };
         }
       }

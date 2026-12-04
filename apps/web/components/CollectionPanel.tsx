@@ -1,4 +1,5 @@
 'use client';
+import { eur, usd } from '../lib/fmt';
 
 import { useEffect, useState } from 'react';
 import { Clock3, RefreshCw } from 'lucide-react';
@@ -53,7 +54,7 @@ export default function CollectionPanel({ editable = false }: { editable?: boole
           <label>Hora de recogida · Madrid<select value={form.hour} onChange={e => setForm({ ...form, hour: Number(e.target.value) })}>{Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}:00</option>)}</select></label>
           <button disabled={busy}>Guardar recogida diaria</button>
         </form>
-        <p className="inline-hint">Reservado hoy: {status.reserved_eur.toFixed(2)} € de {status.settings.daily_budget_eur} €. Uso comunicado por Apify: {status.actual_usd.toFixed(4)} USD. Las reservas se mantienen todo el día aunque el consumo sea menor.</p>
+        <p className="inline-hint">Reservado hoy: {eur(status.reserved_eur)} de {eur(status.settings.daily_budget_eur)}. Uso comunicado por Apify: {usd(status.actual_usd, 4)}. Las reservas se mantienen todo el día aunque el consumo sea menor.</p>
         <p className="inline-hint">Tope para los eventos de scraping iniciados desde esta app, con margen del 30 % sobre el cambio del BCE. No incluye cuotas, almacenamiento, impuestos, IA ni ejecuciones externas. Los actores sin límite compatible se omiten.</p>
         <button disabled={busy || !!active} onClick={() => void action(false)}><RefreshCw size={15} />{active ? 'Actualizando catálogo…' : 'Recoger ofertas de hoy'}</button>
         <p className="inline-hint">Una recogida al día entre todas las fuentes conectadas. Repetir el botón no vuelve a cobrar. La app y el ordenador deben estar encendidos; al abrir después de la hora, recoge el día actual sin recuperar días anteriores.</p>

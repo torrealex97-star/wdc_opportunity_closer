@@ -17,7 +17,7 @@ type Report = {
   notify_blocked?: string | null;
 };
 
-const fmt = (value: string | null) => (value ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '—');
+import { dateTime as fmt } from '../lib/fmt';
 const TITLE: Partial<Record<Status, string>> = {
   allowance: 'El motor está en pausa por cuota de hosting.',
   timeout: 'El motor no responde a tiempo.',

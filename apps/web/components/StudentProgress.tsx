@@ -19,10 +19,10 @@ type State = { kind: 'loading' } | { kind: 'login' } | { kind: 'error'; message:
 const PERIODS = [7, 30, 90] as const;
 const REVIEW_LABELS: Record<string, string> = Object.fromEntries(TRAINING_COURSES.map(course => [course.id, course.title]));
 const KIND_LABELS: Record<string, string> = { session: 'Entrada', training_review: 'Formación', training_exam: 'Examen de egreso', practice: 'Sala de práctica' };
-const number = new Intl.NumberFormat('es');
+import { int } from '../lib/fmt';
 const dateFmt = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', timeZone: 'Europe/Madrid' });
 const weekLabel = (iso: string) => dateFmt.format(new Date(`${iso}T12:00:00Z`));
-const dash = (value: number | null, suffix = '') => value === null ? '—' : `${number.format(value)}${suffix}`;
+const dash = (value: number | null, suffix = '') => value === null ? '—' : `${int(value)}${suffix}`;
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 // Un eje puede existir en las dos salas («objeciones»): se pinta por sala para no mezclar medias.
@@ -111,11 +111,11 @@ function Ready({ progress: p, metrics, retention, coach }: { progress: Progress;
   return <>
     {p.truncated && <p className="card-meta" role="status">Tienes tanta actividad que solo se han leído los últimos 5.000 movimientos: los totales pueden quedarse cortos.</p>}
     <div className="stat-strip" aria-label={`Resumen de los últimos ${p.days} días`}>
-      <span><strong>{number.format(p.practice.count)}</strong>prácticas</span>
+      <span><strong>{int(p.practice.count)}</strong>prácticas</span>
       <span><strong>{dash(p.practice.avg)}</strong>nota media</span>
       <span><strong>{dash(p.practice.best)}</strong>mejor nota</span>
-      <span><strong>{number.format(p.sessions)}</strong>entradas</span>
-      <span><strong><Flame size={14} aria-hidden="true" /> {number.format(p.streak.current)}</strong>{p.streak.current === 1 ? 'día seguido' : 'días seguidos'} (mejor racha: {number.format(p.streak.best)})</span>
+      <span><strong>{int(p.sessions)}</strong>entradas</span>
+      <span><strong><Flame size={14} aria-hidden="true" /> {int(p.streak.current)}</strong>{p.streak.current === 1 ? 'día seguido' : 'días seguidos'} (mejor racha: {int(p.streak.best)})</span>
     </div>
     {metrics && <Level xp={metrics.xp} />}
     {empty && <div className="empty"><h3>{coach ? 'Todavía no hay actividad.' : 'Aún no hay actividad.'}</h3><p>{coach ? 'No ha hecho ninguna práctica ni repasado un módulo todavía. Los totales de arriba son ceros reales.' : 'Haz tu primera práctica en la sala o repasa un módulo de Formación y aquí verás tu evolución.'}</p></div>}
@@ -166,7 +166,7 @@ function Ready({ progress: p, metrics, retention, coach }: { progress: Progress;
 function Level({ xp }: { xp: XpResult }) {
   const span = xp.next === null ? 1 : xp.next - xp.floor, done = xp.next === null ? 1 : (xp.xp - xp.floor) / span;
   return <div className="level-card" data-testid="level">
-    <div><strong>Nivel {xp.level}</strong> · {number.format(xp.xp)} XP{xp.next === null ? ' (nivel máximo)' : ` · te faltan ${number.format(xp.next - xp.xp)} para el nivel ${xp.level + 1}`}</div>
+    <div><strong>Nivel {xp.level}</strong> · {int(xp.xp)} XP{xp.next === null ? ' (nivel máximo)' : ` · te faltan ${int(xp.next - xp.xp)} para el nivel ${xp.level + 1}`}</div>
     <div className="meter" role="progressbar" aria-label="Progreso hacia el siguiente nivel" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(done * 100)}><span style={{ width: `${Math.round(done * 100)}%` }} /></div>
     <details><summary>Cómo se calcula</summary><div className="table-wrap"><table className="data-table"><thead><tr><th scope="col">Qué cuenta</th><th scope="col" className="num">XP</th></tr></thead>
       <tbody>{xp.parts.map(part => <tr key={part.id}><th scope="row">{part.label}</th><td className="num">{part.xp}</td></tr>)}</tbody></table></div>

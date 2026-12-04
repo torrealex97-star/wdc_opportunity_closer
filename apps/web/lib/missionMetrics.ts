@@ -14,6 +14,8 @@ import { languageOf, remoteOf } from './derivedFields';
 import { asksForSpanish, marketFor } from './market';
 import { parseSerpapiCost } from './sourceCost';
 import { summarizeIncidents, type Incident, type IncidentSummary } from './sourceIncidents';
+import { isApprovedStatus } from './offerStates';
+import { usd } from './fmt';
 
 export const FRESH_DAYS = 10;
 export const MISSION_ROLES = ['closer', 'account_executive'] as const;
@@ -65,7 +67,7 @@ export type Verdict = { valid: boolean; fails: Array<'rol' | 'remoto' | 'espanol
 export function validity(o: MOffer, now: Date): Verdict {
   const fails: Verdict['fails'] = [];
   if (!MISSION_ROLES.includes(o.role as typeof MISSION_ROLES[number])) fails.push('rol');
-  if (o.editorial_status !== 'approved' && o.editorial_status !== 'published') fails.push('estado');
+  if (!isApprovedStatus(o.editorial_status)) fails.push('estado');
   if (!isRemoteText(o)) fails.push('remoto');
   if (!isSpanishText(o) && !englishAllowed(o)) fails.push('espanol');
   if (!o.posted_at) fails.push('sin_fecha');
@@ -209,12 +211,12 @@ export function computeMission(input: MissionInput): Mission {
     anomalies.push({ id: 'valid_caen', severity: 'alta', title: 'Hoy entran menos ofertas válidas de lo normal', evidence: `Hoy ${today.valid} frente a una media de ${round(avg7, 1)} al día en los últimos 7 días.`, fix: 'Mirar qué fuentes dejaron de traer (tabla «Por fuente») y lanzar una recogida si hace falta.', tab: 'external' });
   for (const s of sources) {
     if ((s.cost7 ?? 0) > 0 && s.valid7 === 0 && s.valid7prev === 0)
-      anomalies.push({ id: `gasta_${s.source}`, severity: 'alta', title: `${s.source} gasta sin dar ofertas válidas`, evidence: `${s.cost7} USD en 7 días y 0 válidas (también 0 en los 7 anteriores).`, fix: `Pausar ${s.source} o cambiar sus términos y su ventana de fechas.`, tab: 'apify' });
+      anomalies.push({ id: `gasta_${s.source}`, severity: 'alta', title: `${s.source} gasta sin dar ofertas válidas`, evidence: `${usd(s.cost7)} en 7 días y 0 válidas (también 0 en los 7 anteriores).`, fix: `Pausar ${s.source} o cambiar sus términos y su ventana de fechas.`, tab: 'apify' });
     else if (s.valid7 !== null && s.valid7prev !== null && s.valid7prev >= 5 && s.valid7 <= s.valid7prev * 0.4)
       anomalies.push({ id: `cae_${s.source}`, severity: 'media', title: `${s.source} ha caído`, evidence: `${s.valid7} válidas en 7 días frente a ${s.valid7prev} en los 7 anteriores.`, fix: `Probar la ruta de ${s.source} y revisar sus términos.`, tab: 'apify' });
   }
   if (last7.cpov !== null && prev7.cpov !== null && prev7.cpov > 0 && last7.cpov > prev7.cpov * 2)
-    anomalies.push({ id: 'cpov_sube', severity: 'alta', title: 'El coste por oferta válida se ha más que duplicado', evidence: `${last7.cpov} USD frente a ${prev7.cpov} USD en los 7 días anteriores.`, fix: 'Mover gasto a las fuentes con menor coste por válida (ver «Próximos ajustes»).', tab: 'apis' });
+    anomalies.push({ id: 'cpov_sube', severity: 'alta', title: 'El coste por oferta válida se ha más que duplicado', evidence: `${usd(last7.cpov)} frente a ${usd(prev7.cpov)} en los 7 días anteriores.`, fix: 'Mover gasto a las fuentes con menor coste por válida (ver «Próximos ajustes»).', tab: 'apis' });
   const dup3 = dupPct.slice(11).filter((x): x is number => x !== null);
   if (dup3.length >= 2 && dup3.every(x => x >= 80))
     anomalies.push({ id: 'duplicados', severity: 'media', title: 'Casi todo lo que se recoge ya estaba', evidence: `Duplicados estimados ≥ 80 % los últimos ${dup3.length} días con datos (${dup3.join(' %, ')} %).`, fix: 'Cambiar términos o ventana de fechas: se está volviendo a traer lo ya recogido.', tab: 'apify' });
@@ -233,8 +235,8 @@ export function computeMission(input: MissionInput): Mission {
   const adjustments: Adjustment[] = [];
   const withCpov = sources.filter(s => s.cpov7 !== null && (s.valid7 ?? 0) >= 3).sort((a, b) => (a.cpov7 as number) - (b.cpov7 as number));
   if (withCpov.length >= 2) { const best = withCpov[0], worst = withCpov[withCpov.length - 1];
-    if ((worst.cpov7 as number) > (best.cpov7 as number) * 1.5) adjustments.push({ id: 'reasignar', action: `Mover gasto de ${worst.source} a ${best.source}`, why: `Coste por oferta válida de ${worst.cpov7} USD frente a ${best.cpov7} USD (7 días, con ≥ 3 válidas cada una).` }); }
-  for (const s of sources.filter(s => (s.cost7 ?? 0) > 0 && s.valid7 === 0)) adjustments.push({ id: `pausar_${s.source}`, action: `Pausar o revisar los términos de ${s.source}`, why: `${s.cost7} USD en 7 días sin ninguna válida.` });
+    if ((worst.cpov7 as number) > (best.cpov7 as number) * 1.5) adjustments.push({ id: 'reasignar', action: `Mover gasto de ${worst.source} a ${best.source}`, why: `Coste por oferta válida de ${usd(worst.cpov7)} frente a ${usd(best.cpov7)} (7 días, con ≥ 3 válidas cada una).` }); }
+  for (const s of sources.filter(s => (s.cost7 ?? 0) > 0 && s.valid7 === 0)) adjustments.push({ id: `pausar_${s.source}`, action: `Pausar o revisar los términos de ${s.source}`, why: `${usd(s.cost7)} en 7 días sin ninguna válida.` });
   for (const t of terms.filter(t => t.stale)) adjustments.push({ id: `fecha_${t.query}`, action: `Probar «${t.query}» con otra ventana de fechas o dejarlo en espera 3 días`, why: `${t.runs} ejecuciones sin ofertas nuevas.` });
   const idle = (actors ?? []).map(a => a.source).filter((s, i, all) => all.indexOf(s) === i && !runs7.has(s) && !(validBySource.get(s)?.cur));
   if (actors !== null && runs !== null && idle.length) adjustments.push({ id: 'explorar', action: `Explorar fuentes sin ejecuciones en 7 días: ${idle.slice(0, 4).join(', ')}${idle.length > 4 ? ` y ${idle.length - 4} más` : ''}`, why: 'Tienen buscador configurado y no se han lanzado: es presupuesto sin explorar.' });

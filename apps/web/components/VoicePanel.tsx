@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, RefreshCcw } from 'lucide-react';
-import { usd } from '../lib/money';
+import { dateTime, dec, usd } from '../lib/fmt';
 
 // Sección «Voz»: topes, cascada de proveedores (el más barato con clave y sano; si falla por pago, clave o errores, sigue el siguiente),
 // gasto por proveedor e incidencias. Solo lectura: las claves se guardan en APIs. Un dato sin leer es «—», nunca 0.
@@ -9,7 +9,7 @@ type Provider = { id: string; label: string; usdPerMinute: { low: number; high: 
 type Payload = { switch_on: boolean; worker_configured: boolean; daily_minutes_per_student: number; monthly_cap_usd: number; spent_usd_month: number | null; minutes_today: number | null; usage_note: string; cascade_readable: boolean; chosen: string | null; providers: Provider[]; events: Array<{ provider: string; kind: string; created_at: string }> };
 const STATE: Record<string, string> = { activo: 'Activo', sin_clave: 'Sin clave', pausado_pago: 'Pausado · pago', pausado_clave: 'Pausado · clave', pausado_error: 'Pausado · errores', sin_leer: 'Sin leer' };
 const KIND: Record<string, string> = { ok: 'Correcto', error: 'Error', payment: 'Pago rechazado', auth: 'Clave rechazada' };
-const when = (iso: string | null) => iso ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '—';
+const when = dateTime;
 
 export default function VoicePanel({ onSessionLost, goApis }: { onSessionLost: () => void; goApis: () => void }) {
   const [data, setData] = useState<Payload | null>(null);
@@ -47,7 +47,7 @@ export default function VoicePanel({ onSessionLost, goApis }: { onSessionLost: (
         <td className="num">{i + 1}</td>
         <th scope="row"><a href={p.source} target="_blank" rel="noreferrer">{p.label}</a><br /><span className="card-meta">{p.note}</span></th>
         <td><span className={p.state === 'activo' ? 'status ok' : p.state === 'sin_clave' ? 'status' : 'status bad'}>{STATE[p.state] ?? p.state}</span><br /><span className="card-meta">{p.reason}{p.until ? ` Hasta ${when(p.until)}.` : ''}</span></td>
-        <td className="num">{p.usdPerMinute.low.toLocaleString('es')}–{p.usdPerMinute.high.toLocaleString('es')}</td>
+        <td className="num">{dec(p.usdPerMinute.low, 2)}–{dec(p.usdPerMinute.high, 2)}</td>
         <td className="num">{p.spent_usd === null ? '—' : usd(p.spent_usd)}</td><td className="num">{p.minutes === null ? '—' : p.minutes}</td>
         <td>{p.zeroRetention}</td></tr>)}</tbody>
     </table></div>

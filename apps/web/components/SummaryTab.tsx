@@ -1,7 +1,8 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, LoaderCircle, RefreshCcw } from 'lucide-react';
+import { AlertTriangle, ArrowRight, LoaderCircle, RefreshCcw, ServerCrash, Sparkles, Target, Wallet } from 'lucide-react';
 import CommandCenter from './CommandCenter';
+import CatalogStateDonut from './CatalogStateDonut';
 import SourceControl from './SourceControl';
 import MissionPanel from './MissionPanel';
 
@@ -56,7 +57,7 @@ async function readMoney(): Promise<Money> {
   }
   return { qualified, target, gap, spent, cap, why: why.join(' · ') };
 }
-const usd = (value: number) => new Intl.NumberFormat('es', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value);
+import { int, usd } from '../lib/fmt';
 
 export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLost: () => void }) {
   const [closers, setClosers] = useState<number | null>(null);
@@ -124,36 +125,99 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
   if (!reached && exceptions === 0 && extPending === 0 && !!overview) steps.push({ text: 'No quedan ofertas por revisar. Para llegar al objetivo hacen falta más: lanza un actor de Apify (scraping a escala sin proxies propios) o guarda las claves de InfoJobs, Adzuna y Jooble.', action: 'Abrir Apify', tab: 'apify' });
   if (reached && !steps.length) steps.push({ text: 'Objetivo cumplido. Prueba la vista de alumna para comprobar cómo se ve.', action: 'Probar ofertas', tab: 'catalog' });
 
-  return <section aria-label="Resumen">
+  // Reparto del catálogo para el anillo: motor y fuentes externas sumados; si falta una cola, el valor es «—».
+  const stateSum = (keys: string[]) => {
+    const engine = engineCounts ? keys.reduce((sum, k) => sum + (engineCounts[k] ?? 0), 0) : null;
+    const ext = extCounts ? keys.reduce((sum, k) => sum + (extCounts[k] ?? 0), 0) : null;
+    return engine !== null && ext !== null ? engine + ext : null;
+  };
+  const donutParts = [
+    { key: 'ok', label: 'Aprobadas o publicadas', value: stateSum(['approved', 'published']), color: 'var(--sage)' },
+    { key: 'human', label: 'Necesitan criterio humano', value: exceptions, color: 'var(--warning)' },
+    { key: 'draft', label: 'Sin clasificar (automático)', value: drafts, color: 'var(--accent)' },
+    { key: 'out', label: 'Retiradas', value: stateSum(['withdrawn']), color: 'var(--secondary)' },
+  ];
+  const extSources = [...(overview?.external?.sources ?? [])].sort((a, b) => b.live - a.live).slice(0, 6);
+
+  return <section aria-label="Resumen" className="dash">
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     {!busy && engineCause && <div className="alert" role="status"><span>El motor {engineCause}. Las ofertas y el catálogo del motor van con «—»; el resto de secciones se lee con normalidad.</span></div>}
     <div className="admin-toolbar" style={{ justifyContent: 'flex-end' }}><button disabled={busy} onClick={load}>{busy ? <LoaderCircle size={15} className="spin" /> : <RefreshCcw size={15} />} Actualizar</button></div>
-    <article className="source-card" style={{ marginBottom: 20 }}>
-      <div className="card-head"><div><span className="eyebrow">OBJETIVO</span><h3 style={{ fontSize: 18, marginTop: 4 }}>Ofertas de closer en España visibles para las alumnas</h3></div>
-        <span className={reached ? 'status ok' : 'status'}>{!closersKnown ? (busy ? '…' : 'Sin datos') : reached ? 'Cumplido' : `Faltan ${Math.max(0, TARGET_CLOSERS_ES - visible)}`}</span></div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 16 }}><span style={{ fontFamily: "'Libre Caslon Display',Georgia,serif", fontSize: 56, lineHeight: 1 }}>{closers ?? (busy ? '…' : '—')}</span><span className="muted">de {TARGET_CLOSERS_ES}</span></div>
-      {closersKnown ? <div role="progressbar" aria-valuemin={0} aria-valuemax={TARGET_CLOSERS_ES} aria-valuenow={visible} aria-label="Progreso hacia el objetivo" style={{ height: 8, borderRadius: 99, background: 'var(--inset)', marginTop: 16, overflow: 'hidden' }}>
-        <div style={{ width: `${pct}%`, height: '100%', background: reached ? 'var(--sage)' : 'var(--accent)', transition: 'width .3s' }} /></div>
-        : <p className="card-meta" style={{ marginTop: 16 }}>{busy ? 'Leyendo el catálogo…' : 'Sin datos del motor: el progreso no se puede medir ahora mismo.'}</p>}
-      <p className="card-meta">Cuenta lo que una alumna ve hoy con perfil Closer, mercado España y publicadas en los últimos 10 días: solo ofertas aprobadas o publicadas que además cumplen las reglas del motor.</p>
+    <article className="dash-hero">
+      <div>
+        <span className="eyebrow">OBJETIVO</span>
+        <h2>Ofertas de closer en España visibles para las alumnas</h2>
+        <p className="card-meta">Cuenta lo que una alumna ve hoy con perfil Closer, mercado España y publicadas en los últimos 10 días: solo ofertas aprobadas o publicadas que además cumplen las reglas del motor.</p>
+        {closersKnown
+          ? <div role="progressbar" aria-valuemin={0} aria-valuemax={TARGET_CLOSERS_ES} aria-valuenow={visible} aria-label="Progreso hacia el objetivo" className="hero-bar" style={{ marginTop: 16 }}>
+            <div className={reached ? 'is-reached' : undefined} style={{ width: `${pct}%` }} /></div>
+          : <p className="card-meta" style={{ marginTop: 16 }}>{busy ? 'Leyendo el catálogo…' : 'Sin datos del motor: el progreso no se puede medir ahora mismo.'}</p>}
+      </div>
+      <div className="hero-figure"><strong>{closers ?? (busy ? '…' : '—')}</strong><span>de {TARGET_CLOSERS_ES}</span></div>
+      <span className={reached ? 'status ok' : 'status'} style={{ gridColumn: '1/-1', justifySelf: 'start' }}>{!closersKnown ? (busy ? '…' : 'Sin datos') : reached ? 'Cumplido' : `Faltan ${Math.max(0, TARGET_CLOSERS_ES - visible)}`}</span>
     </article>
-    <MissionPanel onSessionLost={onSessionLost} go={tab => go(tab)} />
-    <SourceControl onSessionLost={onSessionLost} goEngine={() => go('engine')} />
-    <div className="card-grid" style={{ marginBottom: 20 }}>
-      <article className="source-card"><span className="eyebrow">VISIBLES EN ESPAÑA (TODOS LOS PERFILES)</span><div className="stat-strip" style={{ margin: '8px 0 0' }}><span><strong style={{ fontSize: 28 }}>{allEs ?? '…'}</strong>ofertas</span></div></article>
-      <article className="source-card"><span className="eyebrow">EXCEPCIONES PARA TI</span><div className="stat-strip" style={{ margin: '8px 0 0' }}><span><strong style={{ fontSize: 28 }}>{show(exceptions)}</strong>necesitan criterio humano</span></div>
-        <p className="card-meta">{busy ? 'Leyendo las dos colas…' : `${engineExceptions ?? '—'} del motor · ${extExceptions ?? '—'} de fuentes externas${gap ? ` · ${gap}` : ''}`}</p></article>
-      <article className="source-card"><span className="eyebrow">POR CLASIFICAR (AUTOMÁTICO)</span><div className="stat-strip" style={{ margin: '8px 0 0' }}><span><strong style={{ fontSize: 28 }}>{show(drafts)}</strong>reglas + IA, sin ti</span></div>
-        <p className="card-meta">{busy ? 'Leyendo las dos colas…' : `${engineDrafts ?? '—'} del motor · ${extDrafts ?? '—'} de fuentes externas${gap ? ` · ${gap}` : ''}`}</p></article>
-      <article className="source-card"><span className="eyebrow">LISTAS PARA APROBAR (CUALQUIER MERCADO)</span><div className="stat-strip" style={{ margin: '8px 0 0' }}><span><strong style={{ fontSize: 28 }}>{overview ? (engineKnown ? poolClosers : '—') : '…'}</strong>de perfil closer que ya cumplen las reglas</span></div></article>
-      <article className="source-card" data-testid="summary-money"><span className="eyebrow">META DEL DÍA (24 H)</span><div className="stat-strip" style={{ margin: '8px 0 0' }}><span><strong style={{ fontSize: 28 }}>{money === null ? '…' : money.qualified === null ? '—' : money.qualified}</strong>{money?.target != null ? `cualificadas de ${money.target}` : 'cualificadas'}</span></div>
+    <div className="dash-kpis">
+      <article className="dash-kpi" data-testid="kpi-visible">
+        <span className="kpi-badge is-ok" aria-hidden="true"><Target size={18} /></span>
+        <b>{allEs ?? '…'}</b>
+        <span className="kpi-label">ofertas visibles en España (todos los perfiles)</span>
+        <button type="button" onClick={() => go('catalog')}>Ver catálogo</button>
+      </article>
+      <article className="dash-kpi" data-testid="kpi-exceptions">
+        <span className="kpi-badge is-alert" aria-hidden="true"><AlertTriangle size={18} /></span>
+        <b>{show(exceptions)}</b>
+        <span className="kpi-label">excepciones para ti: necesitan criterio humano</span>
+        <p className="card-meta">{busy ? 'Leyendo las dos colas…' : `${engineExceptions ?? '—'} del motor · ${extExceptions ?? '—'} de fuentes externas${gap ? ` · ${gap}` : ''}`}</p>
+        <button type="button" onClick={() => go('external')}>Revisar excepciones</button>
+      </article>
+      <article className="dash-kpi" data-testid="kpi-drafts">
+        <span className="kpi-badge" aria-hidden="true"><Sparkles size={18} /></span>
+        <b>{show(drafts)}</b>
+        <span className="kpi-label">sin clasificar (automático): reglas + IA, sin ti</span>
+        <p className="card-meta">{busy ? 'Leyendo las dos colas…' : `${engineDrafts ?? '—'} del motor · ${extDrafts ?? '—'} de fuentes externas${gap ? ` · ${gap}` : ''}`}</p>
+        <button type="button" onClick={() => go('external')}>Ver la cola automática</button>
+      </article>
+      <article className="dash-kpi">
+        <span className="kpi-badge is-ok" aria-hidden="true"><Target size={18} /></span>
+        <b>{overview ? (engineKnown ? poolClosers : '—') : '…'}</b>
+        <span className="kpi-label">listas para aprobar (cualquier mercado): de perfil closer que ya cumplen las reglas</span>
+        <button type="button" onClick={() => go('review')}>Aprobar</button>
+      </article>
+      <article className="dash-kpi" data-testid="summary-money">
+        <span className="kpi-badge" aria-hidden="true"><Wallet size={18} /></span>
+        <b>{money === null ? '…' : money.qualified === null ? '—' : money.qualified}</b>
+        <span className="kpi-label">{money?.target != null ? `cualificadas hoy (24 h) de ${money.target}` : 'cualificadas hoy (24 h)'}</span>
         <p className="card-meta">{money === null ? 'Leyendo el objetivo y el gasto…' : money.gap === null ? 'Hueco desconocido: las vías de pago no se lanzan.' : money.gap > 0 ? `Faltan ${money.gap}: el cron seguirá con las vías de pago.` : 'Objetivo cubierto: no se gasta más hoy.'}</p>
         <p className="card-meta">Gasto del mes: {money === null ? '…' : money.spent === null ? '—' : `${usd(money.spent)}${money.cap !== null ? ` de ${usd(money.cap)} de topes` : ''}`}{money?.why ? ` · ${money.why}` : ''}</p>
-        <button type="button" onClick={() => go('apis')}>Ver APIs y topes</button></article>
-      <article className="source-card"><span className="eyebrow">FUENTES CON FALLO</span><div className="stat-strip" style={{ margin: '8px 0 0' }}><span><strong style={{ fontSize: 28 }}>{overview ? (engineKnown ? failed.length : '—') : '…'}</strong>{!overview || engineKnown ? `de ${overview?.sources.length ?? '…'} en el motor cloud` : 'sin datos del motor cloud'}</span></div></article>
+        <button type="button" onClick={() => go('apis')}>Ver APIs y topes</button>
+      </article>
+      <article className="dash-kpi" data-testid="kpi-failed">
+        <span className="kpi-badge is-alert" aria-hidden="true"><ServerCrash size={18} /></span>
+        <b>{overview ? (engineKnown ? failed.length : '—') : '…'}</b>
+        <span className="kpi-label">fuentes con fallo {!overview || engineKnown ? `de ${overview?.sources.length ?? '…'} en el motor cloud` : 'sin datos del motor cloud'}</span>
+        <button type="button" onClick={() => go('sources')}>Estado de fuentes</button>
+      </article>
     </div>
-    <CommandCenter onResolve={() => go('inbox')} onSessionLost={onSessionLost} />
+    <div className="dash-two">
+      <div className="dash-col"><CommandCenter onResolve={() => go('inbox')} onSessionLost={onSessionLost} /></div>
+      <aside className="dash-col">
+        <CatalogStateDonut parts={donutParts} note="Motor y fuentes externas sumados. Si una de las dos colas no se pudo leer, el anillo no se pinta: un total parcial no es un total." />
+        <article className="dash-card dash-detail" data-testid="dash-sources">
+          <div className="card-head"><div><span className="eyebrow">FUENTES EXTERNAS</span><h3 style={{ fontSize: 18, marginTop: 4 }}>Las que más están trayendo</h3></div></div>
+          {!overview
+            ? <p className="card-meta" style={{ marginTop: 12 }}>—: {busy ? 'leyendo…' : gap || 'no se pudo leer el resumen'}.</p>
+            : !extSources.length
+              ? <p className="card-meta" style={{ marginTop: 12 }}>Ninguna fuente externa ha traído ofertas todavía. Las claves se guardan en Fuentes.</p>
+              : <div className="table-wrap"><table className="data-table"><caption className="card-meta" style={{ textAlign: 'left' }}>Recuento por fuente tal como lo devuelve el Resumen: vivas y aprobadas.</caption>
+                <thead><tr><th scope="col">Fuente</th><th scope="col" className="num">Vivas</th><th scope="col" className="num">Aprobadas</th></tr></thead>
+                <tbody>{extSources.map(row => <tr key={row.source}><th scope="row" style={{ fontWeight: 400 }}>{row.source}</th><td className="num">{int(row.live)}</td><td className="num">{int(row.approved)}</td></tr>)}</tbody></table></div>}
+          <button type="button" style={{ marginTop: 12 }} onClick={() => go('sources')}>Abrir fuentes <ArrowRight size={14} /></button>
+        </article>
+      </aside>
+    </div>
     <h2 className="section-title">Qué hacer ahora</h2>
+    <MissionPanel onSessionLost={onSessionLost} go={tab => go(tab)} />
+    <SourceControl onSessionLost={onSessionLost} goEngine={() => go('engine')} />
     <div className="card-grid" style={{ gridTemplateColumns: '1fr' }}>{steps.map((s, i) => <article className="source-card" key={`${s.tab}-${i}`}><div className="card-head"><p style={{ fontSize: 14 }}>{s.text}</p><button className="primary" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => go(s.tab)}>{s.action} <ArrowRight size={14} /></button></div></article>)}</div>
   </section>;
 }

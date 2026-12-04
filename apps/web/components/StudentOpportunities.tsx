@@ -1,4 +1,5 @@
 'use client';
+import { date as shortDate } from '../lib/fmt';
 
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Bookmark, BriefcaseBusiness, ChevronRight, Clock3, Compass, FileText, Globe2, GraduationCap, HeartHandshake, Inbox, Languages, Laptop, LoaderCircle, MapPin, MessageSquare, PhoneOutgoing, ScanLine, Search, ShieldAlert, Sparkles, TrendingUp, Users, X } from 'lucide-react';
@@ -92,7 +93,7 @@ function urlFromQuery(query: Query): string {
   return qs ? `?${qs}` : window.location.pathname;
 }
 
-const date = (value: string | null) => value ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' }).format(new Date(value)) : 'Fecha no indicada';
+const date = (value: string | null) => value ? shortDate(value) : 'Fecha no indicada';
 // Frescura relativa: es lo primero que se mira en un portal de empleo. Sin fecha no se inventa
 // («Fecha no indicada»), y a partir de 7 días se dice la fecha exacta para no dar aire de nueva.
 const freshness = (value: string | null) => {

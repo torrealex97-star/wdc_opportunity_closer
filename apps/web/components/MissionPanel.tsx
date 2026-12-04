@@ -10,10 +10,9 @@ import { CAUSE_LABEL, STATE_LABEL } from '../lib/sourceIncidents';
 // ANOMALÍAS y decidir los PRÓXIMOS AJUSTES. Reglas de `dashboard-design`: sin dato = «—» con su causa, error ≠ vacío (con reintentar),
 // color nunca como única señal (la severidad va escrita), barras con base en 0 y tabla alternativa. Las definiciones viven en
 // `lib/missionMetrics.ts`; esta pieza solo las pinta.
-const day = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const label = (iso: string) => day.format(new Date(`${iso}T00:00:00Z`));
-const usd = new Intl.NumberFormat('es', { style: 'currency', currency: 'USD', maximumFractionDigits: 3 });
-const num = new Intl.NumberFormat('es', { maximumFractionDigits: 1 });
+import { date, dateTime, dec, pct, usd } from '../lib/fmt';
+const label = (iso: string) => date(`${iso}T00:00:00Z`, 'UTC');
+const usdFmt = (value: number) => usd(value, 3);
 const dash = (v: number | null, f: (n: number) => string = n => String(n)) => v === null ? '—' : f(v);
 const delta = (cur: number | null, prev: number | null) => cur === null || prev === null ? '—' : cur === prev ? '=' : `${cur > prev ? '+' : '−'}${Math.abs(cur - prev)}`;
 
@@ -65,10 +64,10 @@ export default function MissionPanel({ onSessionLost, go }: { onSessionLost: () 
     <div className="stat-strip" data-testid="mission-kpis" style={{ margin: '8px 0 0' }}>
       <span><strong>{dash(t.valid)}</strong>válidas nuevas hoy ({dash(y.valid)} ayer)</span>
       <span><strong>{dash(w.valid)}</strong>válidas en 7 días ({dash(p.valid)} los 7 anteriores: {delta(w.valid, p.valid)})</span>
-      <span><strong>{dash(t.cost, usd.format)}</strong>coste de hoy{t.cost === null ? ': hay ejecuciones sin importe o no se pudo leer' : ''}</span>
-      <span><strong>{dash(t.cpov, usd.format)}</strong>coste por oferta válida hoy{t.cpov === null ? (t.valid === 0 ? ': sin válidas' : ': sin coste conocido') : ''}</span>
-      <span><strong>{dash(w.cpov, usd.format)}</strong>coste por válida en 7 días ({dash(p.cpov, usd.format)} antes)</span>
-      <span><strong>{dash(t.dupPct, n => `${n} %`)}</strong>duplicados evitados hoy (estimado){t.dupPct === null ? ': sin ingestas hoy' : ''}</span>
+      <span><strong>{dash(t.cost, usdFmt)}</strong>coste de hoy{t.cost === null ? ': hay ejecuciones sin importe o no se pudo leer' : ''}</span>
+      <span><strong>{dash(t.cpov, usdFmt)}</strong>coste por oferta válida hoy{t.cpov === null ? (t.valid === 0 ? ': sin válidas' : ': sin coste conocido') : ''}</span>
+      <span><strong>{dash(w.cpov, usdFmt)}</strong>coste por válida en 7 días ({dash(p.cpov, usdFmt)} antes)</span>
+      <span><strong>{dash(t.dupPct, n => pct(n, 1))}</strong>duplicados evitados hoy (estimado){t.dupPct === null ? ': sin ingestas hoy' : ''}</span>
       <span data-testid="mission-grades"><strong>{g ? `${g.A} · ${g.B} · ${g.C}` : '—'}</strong>A · B · C en 7 días{g ? '' : ': no se pudieron leer las ofertas'}</span>
     </div>
     <p className="card-meta" style={{ margin: '4px 0 0' }}>A = válida con remuneración publicada · B = válida sin remuneración publicada · C = solo le falta la fecha de publicación (pendiente, no entra en el listado verificado).</p>
@@ -88,7 +87,7 @@ export default function MissionPanel({ onSessionLost, go }: { onSessionLost: () 
     <details style={{ marginTop: 8 }}><summary className="card-meta">Ver tabla por día</summary>
       <div className="table-wrap"><table className="data-table" data-testid="mission-days"><caption className="card-meta" style={{ textAlign: 'left' }}>Válidas, coste y duplicados por día</caption>
         <thead><tr><th scope="col">Día</th><th scope="col" className="num">Closer</th><th scope="col" className="num">Comercial</th><th scope="col" className="num">Coste</th><th scope="col" className="num">Duplicados (est.)</th></tr></thead>
-        <tbody>{m.series.days.map((d, i) => <tr key={d}><th scope="row" style={{ fontWeight: 400 }}>{label(d)}</th><td className="num">{m.series.closer[i]}</td><td className="num">{m.series.comercial[i]}</td><td className="num">{dash(m.series.cost[i], usd.format)}</td><td className="num">{dash(m.series.dupPct[i], n => `${n} %`)}</td></tr>)}</tbody></table></div></details>
+        <tbody>{m.series.days.map((d, i) => <tr key={d}><th scope="row" style={{ fontWeight: 400 }}>{label(d)}</th><td className="num">{m.series.closer[i]}</td><td className="num">{m.series.comercial[i]}</td><td className="num">{dash(m.series.cost[i], usdFmt)}</td><td className="num">{dash(m.series.dupPct[i], n => pct(n, 1))}</td></tr>)}</tbody></table></div></details>
 
     {f && <p className="card-meta" data-testid="mission-funnel">Últimos 7 días: {f.approved} aprobadas de closer/comercial, {f.valid} cumplen los 5 criterios ({f.closer} closer · {f.comercial} comercial). {failText ? `Por qué las demás no cuentan (una oferta puede fallar en varios): ${failText}.` : ''}</p>}
 
@@ -101,7 +100,7 @@ export default function MissionPanel({ onSessionLost, go }: { onSessionLost: () 
       <div className="table-wrap"><table className="data-table" data-testid="mission-sources"><caption className="card-meta" style={{ textAlign: 'left' }}>Válidas, coste y coste por oferta válida por fuente; ± frente a los 7 días anteriores</caption>
         <thead><tr><th scope="col">Fuente</th><th scope="col" className="num">Válidas</th><th scope="col" className="num">Cambio</th><th scope="col" className="num">Nuevas</th><th scope="col" className="num">Ejec.</th><th scope="col" className="num">Coste</th><th scope="col" className="num">Coste/válida</th></tr></thead>
         <tbody>{m.sources.map(s => <tr key={s.source}><th scope="row" style={{ fontWeight: 400 }}>{s.source}</th><td className="num">{dash(s.valid7)}</td><td className="num">{delta(s.valid7, s.valid7prev)}</td><td className="num">{dash(s.new7)}</td><td className="num">{s.runs7}</td>
-          <td className="num">{dash(s.cost7, usd.format)}{s.costPartial ? ' *' : ''}</td><td className="num">{dash(s.cpov7, usd.format)}</td></tr>)}</tbody></table>
+          <td className="num">{dash(s.cost7, usdFmt)}{s.costPartial ? ' *' : ''}</td><td className="num">{dash(s.cpov7, usdFmt)}</td></tr>)}</tbody></table>
         <p className="card-meta">— = no medido. * = hay ejecuciones sin importe: el coste real es mayor o desconocido. «Coste/válida» solo con alguna válida y coste conocido.</p></div>}
 
     <h4 style={{ marginTop: 16 }}>Incidencias de fuentes</h4>
@@ -116,8 +115,8 @@ export default function MissionPanel({ onSessionLost, go }: { onSessionLost: () 
     {m.terms.length === 0 ? <p className="card-meta" data-testid="mission-terms-empty">Aún sin datos: el término y las ofertas nuevas por ejecución se empezaron a guardar el 29 nov 2026; se llenará con los próximos crones.</p> :
       <div className="table-wrap"><table className="data-table" data-testid="mission-terms"><caption className="card-meta" style={{ textAlign: 'left' }}>Ejecuciones de Apify por término</caption>
         <thead><tr><th scope="col">Término</th><th scope="col" className="num">Ejec.</th><th scope="col" className="num">Ofertas nuevas</th><th scope="col" className="num">Coste</th><th scope="col" className="num">Coste/nueva</th><th scope="col">Ventanas (h)</th><th scope="col">Estado</th></tr></thead>
-        <tbody>{m.terms.map(r => <tr key={r.query}><th scope="row" style={{ fontWeight: 400 }}>{r.query}</th><td className="num">{r.runs}</td><td className="num">{dash(r.items_new)}</td><td className="num">{dash(r.cost, usd.format)}</td><td className="num">{dash(r.costPerNew, usd.format)}</td><td>{r.windows.length ? r.windows.join(', ') : '—'}</td><td>{r.stale ? 'Agotado: se prueba en otra fecha' : 'Activo'}</td></tr>)}</tbody></table></div>}
+        <tbody>{m.terms.map(r => <tr key={r.query}><th scope="row" style={{ fontWeight: 400 }}>{r.query}</th><td className="num">{r.runs}</td><td className="num">{dash(r.items_new)}</td><td className="num">{dash(r.cost, usdFmt)}</td><td className="num">{dash(r.costPerNew, usdFmt)}</td><td>{r.windows.length ? r.windows.join(', ') : '—'}</td><td>{r.stale ? 'Agotado: se prueba en otra fecha' : 'Activo'}</td></tr>)}</tbody></table></div>}
     </details>
-    <p className="card-meta">Generado {new Date(m.generated_at).toLocaleString('es', { timeZone: 'UTC' })} UTC. Estimado = calculado a partir de lo recibido y lo nuevo; no es un contador exacto de la ingesta.</p>
+    <p className="card-meta">Generado {dateTime(m.generated_at)} UTC. Estimado = calculado a partir de lo recibido y lo nuevo; no es un contador exacto de la ingesta.</p>
   </article>;
 }

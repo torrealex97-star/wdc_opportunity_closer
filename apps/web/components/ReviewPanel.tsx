@@ -1,12 +1,13 @@
 'use client';
+import { date } from '../lib/fmt';
 import { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronRight, ExternalLink, Eye, FileWarning, LoaderCircle, RefreshCcw, Send, ShieldCheck, X } from 'lucide-react';
 import { request } from './client';
 import { ROLE_EVAL_ORDER, ROLE_LABELS } from '../lib/vocabulary';
+import { isApprovedStatus, lifecycleLabel, offerStateLabel, type OfferState } from '../lib/offerStates';
 
-// Estados y vocabulario espejo de career/domain.py: nunca se inventa un estado.
-const EDITORIAL: Record<string, string> = { draft: 'Borrador', needs_review: 'A revisar', approved: 'Aprobada', published: 'Publicada', withdrawn: 'Retirada' };
-const ACTIVITY: Record<string, string> = { active: 'Activa', verifying: 'Verificando', closed: 'Cerrada' };
+// Vocabulario espejo de career/domain.py: nunca se inventa un estado. El nombre de cada uno sale del diccionario
+// único (`lib/offerStates`), no de un mapa propio de esta pantalla.
 const CONNECTION: Record<string, string> = { direct_partner: 'Socio directo', direct_recruiter: 'Reclutador directo', direct_company: 'Empresa directa', external_application: 'Candidatura externa', marketplace_application: 'Marketplace', community_opportunity: 'Comunidad' };
 const APPLICATION: Record<string, string> = { company_ats: 'ATS de la empresa', external_platform: 'Plataforma externa', marketplace: 'Marketplace', wdc_referral: 'Referida WDC', email: 'Email', contact_form: 'Formulario de contacto', community_contact: 'Contacto de comunidad', unknown: 'Sin determinar' };
 // El rol guardado llega como texto libre del motor: se compara contra la lista canónica.
@@ -26,7 +27,7 @@ type Payload = {
 };
 type Item = {
   id: string; job_id: string; version: number | null;
-  editorial_status: keyof typeof EDITORIAL; opportunity_status: keyof typeof ACTIVITY;
+  editorial_status: OfferState; opportunity_status: string;
   status_reason: string | null; connection_type: keyof typeof CONNECTION; locale: string;
   last_verified_at: string | null; verified_until: string | null;
   version_payload: Payload; eligibility: { employer_country: string | null; customer_markets: string[]; allowed_worker_countries: string[]; excluded_worker_countries: string[]; residency_required: boolean | null; work_authorization_requirements: string | null; timezone_overlap: string | null; backfilled: boolean };
@@ -37,7 +38,6 @@ type Detail = Item & { job_snapshot: Item['job_snapshot'] & { description: strin
 type Verification = { result: 'open' | 'closed' | 'unknown'; method: string; checked_at: string; valid_until: string | null; reason_code: string; evidence_raw_id: string | null; opportunity_status: string; next_step_enabled: boolean; status_reason: string | null };
 const VERDICT: Record<string, string> = { open: 'Activa en el origen', closed: 'Cerrada en el origen', unknown: 'No verificable ahora' };
 
-const date = (value?: string | null) => value ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' }).format(new Date(value)) : '—';
 const tag = (status: string) => ({ draft: 'source-tag', needs_review: 'review-tag', approved: 'source-tag ok', published: 'source-tag ok', withdrawn: 'source-tag' }[status] || 'source-tag');
 
 export default function ReviewPanel() {
@@ -106,7 +106,7 @@ export default function ReviewPanel() {
       <span className="muted">Aprobar o publicar es siempre una decisión humana; el borrador nunca se publica solo.</span>
       <div className="source-actions">
         <label className="result-search" style={{ maxWidth: 200 }}><select aria-label="Filtrar por estado editorial" value={filter} onChange={e => setFilter(e.target.value as typeof filter)}>
-          {FILTERS.map(f => <option key={f} value={f}>{f ? EDITORIAL[f] : 'Todos los estados'}</option>)}
+          {FILTERS.map(f => <option key={f} value={f}>{f ? offerStateLabel(f) : 'Todos los estados'}</option>)}
         </select></label>
         <button disabled={busy} onClick={() => refresh()}><RefreshCcw size={15} /> Actualizar</button>
       </div>
@@ -119,8 +119,8 @@ export default function ReviewPanel() {
           <div className="job-company">{item.job_snapshot.company} <span>· v{item.version} · {item.job_snapshot.source}</span></div>
           <button className="job-title" onClick={() => open(item)}>{item.version_payload.headline}<ChevronRight size={16} /></button>
           <div className="job-signals">
-            <span className={tag(item.editorial_status)}>{EDITORIAL[item.editorial_status]}</span>
-            <span className="source-tag">{ACTIVITY[item.opportunity_status]}</span>
+            <span className={tag(item.editorial_status)}>{offerStateLabel(item.editorial_status)}</span>
+            <span className="source-tag">{lifecycleLabel(item.opportunity_status)}</span>
             <span className="source-tag">{CONNECTION[item.connection_type]}</span>
             {item.version_payload.short_summary && <span className="source-tag family">Resumen editado</span>}
           </div>
@@ -130,7 +130,7 @@ export default function ReviewPanel() {
       {detail && <div className="detail">
         <div className="detail-top"><span className="eyebrow">REVISIÓN EDITORIAL · v{detail.version}</span>
           <button className="icon-button" aria-label="Cerrar revisión" onClick={() => setDetail(null)}><X size={20} /></button></div>
-        <p className="job-company">{detail.job_snapshot.company} · {ACTIVITY[detail.opportunity_status]} · {CONNECTION[detail.connection_type]}</p>
+        <p className="job-company">{detail.job_snapshot.company} · {lifecycleLabel(detail.opportunity_status)} · {CONNECTION[detail.connection_type]}</p>
         <h2>{detail.version_payload.headline}</h2>
         <div className="detail-signals">
           <h3><FileWarning size={16} /> Trazabilidad del borrador</h3>
@@ -166,7 +166,7 @@ export default function ReviewPanel() {
             {verification.result === 'open' && verification.valid_until ? ` · vigente hasta ${date(verification.valid_until)}` : ''}
           </span>}
         </div>
-        <p className="muted" style={{ fontSize: 12 }}>Vista previa de alumna: <strong>{detail.editorial_status === 'approved' || detail.editorial_status === 'published' ? 'disponible' : 'no disponible hasta aprobar'}</strong> (el backend la sirve solo para aprobadas/publicadas).</p>
+        <p className="muted" style={{ fontSize: 12 }}>Vista previa de alumna: <strong>{isApprovedStatus(detail.editorial_status) ? 'disponible' : 'no disponible hasta aprobar'}</strong> (el backend la sirve solo para aprobadas/publicadas).</p>
         <div className="detail-actions" style={{ flexWrap: 'wrap' }}>
           <button disabled={saving} onClick={() => submit('needs_review')}><Send size={14} /> Guardar como a revisar</button>
           <button disabled={saving} onClick={() => submit('draft')}>Guardar borrador</button>

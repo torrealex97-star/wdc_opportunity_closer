@@ -4,7 +4,7 @@ import { LoaderCircle, RefreshCcw } from 'lucide-react';
 
 // Bloque «Avisos de ofertas por email» (en Alumnas). Solo lectura: cada requisito se enseña con su causa y un recuento ilegible es «—», nunca 0.
 type Overview = { enabled: boolean; secret_set: boolean; key_saved: boolean; opted_in: number | null; week: Record<string, number> | null; last_failure: string | null; cap_per_day: number };
-const num = (n: number | null | undefined) => n === null || n === undefined ? '—' : new Intl.NumberFormat('es').format(n);
+import { int as num } from '../lib/fmt';
 
 export default function AlertsPanel({ onSessionLost }: { onSessionLost: () => void }) {
   const [data, setData] = useState<Overview | null>(null);

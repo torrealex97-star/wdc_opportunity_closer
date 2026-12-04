@@ -1,4 +1,5 @@
 'use client';
+import { dateYear } from '../lib/fmt';
 import { useCallback, useEffect, useState } from 'react';
 import { Activity, BriefcaseBusiness, Building2, CloudCog, Globe2, ChevronRight, FileCheck2, LayoutDashboard, ListChecks, KeyRound, LoaderCircle, LogOut, Mic, Plug, RefreshCcw, Search, ShieldCheck, SlidersHorizontal, Trash2, UserPlus, Users, GraduationCap, Target } from 'lucide-react';
 import CloudAdminPanel from './CloudAdminPanel';
@@ -14,6 +15,8 @@ import StudentsTab from './StudentsTab';
 import SourceScorecard from './SourceScorecard';
 import SummaryTab from './SummaryTab';
 import SourcesCenter from './SourcesCenter';
+import QualificationPanel from './QualificationPanel';
+import MasterSourcesTable from './MasterSourcesTable';
 import SourcesEngine from './SourcesEngine';
 import CompanyPages from './CompanyPages';
 import PracticeSettings from './PracticeSettings';
@@ -82,7 +85,7 @@ const statusClass = (s: string | null) => s === 'ok' || s === 'completed' ? 'sta
 type ExtSource = { source: string; live: number; approved: number; last_seen: string | null };
 type CloudSource = Overview['sources'][number];
 
-function SourcesTab({ onSessionLost, onOpenApis, owner }: { onSessionLost: () => void; onOpenApis: () => void; owner: boolean }) {
+function SourcesTab({ onSessionLost, onOpenApis, owner, go }: { onSessionLost: () => void; onOpenApis: () => void; owner: boolean; go: (tab: 'sources' | 'apify' | 'companies') => void }) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
@@ -100,9 +103,11 @@ function SourcesTab({ onSessionLost, onOpenApis, owner }: { onSessionLost: () =>
         {data.engine.last_run && <span>Última recogida <strong>{data.engine.last_run.day}</strong>{RUN[data.engine.last_run.status] ?? data.engine.last_run.status}</span>}</div> : <span />}
       <button disabled={busy} onClick={load}>{busy ? <LoaderCircle size={15} className="spin" /> : <RefreshCcw size={15} />} Actualizar</button>
     </div>
+    <MasterSourcesTable owner={owner} onSessionLost={onSessionLost} go={go} />
     {busy && !data ? <p className="muted"><LoaderCircle size={14} className="spin" /> Comprobando…</p> : data && <>
       <SourcesCenter sources={data.sources} external={data.external?.sources} paused={data.external?.paused} engineDown={data.engine === null}
         connections={data.connections} paid={data.paid} engine={data.engine} owner={owner} onOpenApis={onOpenApis} />
+      <QualificationPanel onSessionLost={onSessionLost} />
       <h2 className="section-title">Auditoría de enlaces JobToday{data.audit ? ` · ${data.audit.day}` : ''}</h2>
       {!data.audit ? <p className="muted">Sin auditoría disponible hoy.</p> : <div className="table-wrap"><table className="data-table">
         <thead><tr><th>Fuente</th><th>Enlace</th><th>Estado</th><th className="num">HTTP</th></tr></thead>
@@ -155,7 +160,7 @@ function UsersTab({ me, onSessionLost }: { me: Me; onSessionLost: () => void }) 
       <tbody>{users.map(u => <tr key={u.email}>
         <td className="primary-cell"><strong>{u.email}{u.email === me.email && <span className="source-tag" style={{ marginLeft: 8 }}>tú</span>}</strong>{u.invited_by && u.invited_by !== 'bootstrap' && <span>invitado por {u.invited_by}</span>}</td>
         <td><span className={u.role === 'owner' ? 'status ok' : 'status'}>{u.role === 'owner' ? 'Propietario' : 'Administrador'}</span></td>
-        <td>{new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(u.created_at))}</td>
+        <td>{dateYear(u.created_at)}</td>
         <td style={{ textAlign: 'right' }}>{owner && u.email !== me.email && <button onClick={() => void remove(u.email)} aria-label={`Quitar acceso a ${u.email}`}><Trash2 size={14} /> Quitar</button>}</td></tr>)}</tbody></table></div>}
   </section>;
 }
@@ -285,7 +290,7 @@ export default function AdminShell() {
         {tab === 'review' && <CloudAdminPanel onSessionLost={lost} />}
         {tab === 'catalog' && <CatalogTab onSessionLost={lost} />}
         {tab === 'engine' && <SourcesEngine onSessionLost={lost} go={go} />}
-        {tab === 'sources' && <SourcesTab onSessionLost={lost} onOpenApis={() => go('apis')} owner={me.role === 'owner'} />}
+        {tab === 'sources' && <SourcesTab onSessionLost={lost} onOpenApis={() => go('apis')} owner={me.role === 'owner'} go={tab => go(tab)} />}
         {tab === 'companies' && <CompanyPages owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'voice' && <VoicePanel onSessionLost={lost} goApis={() => go('apis')} />}
         {tab === 'apis' && <ApisTab owner={me.role === 'owner'} onSessionLost={lost} />}

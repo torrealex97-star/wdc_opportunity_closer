@@ -7,7 +7,7 @@ import type { Funnel, FunnelMarket } from '../lib/funnel';
 // Embudo por fuente y mercado. Reglas de `dashboard-design`: sin dato = «—» con su causa, error ≠ vacío (con reintentar),
 // colores solo por tokens y tabla como representación principal (es un listado comparable, no un gráfico decorativo).
 const MARKET_LABEL: Record<FunnelMarket, string> = { ES: 'España', LATAM: 'LATAM', LATAM_DEFECTO: 'LATAM por defecto', US_LATINO: 'EE. UU. / dólares', SIN_MERCADO: 'Sin mercado' };
-const nf = new Intl.NumberFormat('es');
+import { int } from '../lib/fmt';
 
 export default function FunnelPanel({ onSessionLost }: { onSessionLost: () => void }) {
   const [f, setF] = useState<Funnel | null>(null);
@@ -26,14 +26,14 @@ export default function FunnelPanel({ onSessionLost }: { onSessionLost: () => vo
   const t = f.totals, nothing = t.new7 + t.approved7 + t.human7 + t.withdrawn7 + t.visible === 0;
   const reasons = Object.entries(t.reasons).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return <details className="search-panel" style={{ marginBottom: 16 }} data-testid="funnel" open={!nothing}>
-    <summary><strong>Embudo por fuente y mercado: {nf.format(t.new24)} nuevas en 24 h</strong> <span className="card-meta" style={{ margin: 0 }}>({nf.format(t.new7)} en 7 días · {nf.format(t.visible)} aprobadas y vigentes)</span></summary>
+    <summary><strong>Embudo por fuente y mercado: {int(t.new24)} nuevas en 24 h</strong> <span className="card-meta" style={{ margin: 0 }}>({int(t.new7)} en 7 días · {int(t.visible)} aprobadas y vigentes)</span></summary>
     {f.truncated && <div className="alert error" role="alert" data-testid="funnel-truncated">Hay más filas de las que se pudieron leer: las cifras son parciales y están por debajo de la realidad.</div>}
     {nothing ? <div className="empty" data-testid="funnel-empty"><h3>Sin movimiento en los últimos 7 días.</h3><p className="card-meta">No ha entrado ni se ha decidido ninguna oferta. Esto no significa que las fuentes funcionen: significa que no hay datos. Revisa que no estén pausadas y lanza una recogida.</p></div> : <>
       <div className="stat-strip">
-        <span><strong>{nf.format(t.new24)} / {nf.format(t.new7)}</strong>nuevas (24 h / 7 d)</span>
-        <span><strong>{nf.format(t.approved24)} / {nf.format(t.approved7)}</strong>aprobadas (24 h / 7 d)</span>
-        <span><strong>{nf.format(t.human24)} / {nf.format(t.human7)}</strong>a revisión humana (24 h / 7 d)</span>
-        <span><strong>{nf.format(t.withdrawn24)} / {nf.format(t.withdrawn7)}</strong>retiradas por reglas (24 h / 7 d)</span>
+        <span><strong>{int(t.new24)} / {int(t.new7)}</strong>nuevas (24 h / 7 d)</span>
+        <span><strong>{int(t.approved24)} / {int(t.approved7)}</strong>aprobadas (24 h / 7 d)</span>
+        <span><strong>{int(t.human24)} / {int(t.human7)}</strong>a revisión humana (24 h / 7 d)</span>
+        <span><strong>{int(t.withdrawn24)} / {int(t.withdrawn7)}</strong>retiradas por reglas (24 h / 7 d)</span>
       </div>
       <div className="table-wrap" style={{ marginTop: 12 }}><table className="data-table" data-testid="funnel-table"><caption className="card-meta" style={{ textAlign: 'left' }}>Por fuente y mercado. «Nuevas» = primera vez vista; «decididas» = fecha de la decisión; «vigentes» = aprobadas y no caducadas ahora (aprox.: la vista de alumna aplica además sus filtros de rol e idioma).</caption>
         <thead><tr><th scope="col">Fuente</th><th scope="col">Mercado</th><th scope="col" className="num">Nuevas 24 h</th><th scope="col" className="num">Nuevas 7 d</th><th scope="col" className="num">Aprobadas 7 d</th><th scope="col" className="num">A humano 7 d</th><th scope="col" className="num">Retiradas 7 d</th><th scope="col" className="num">Vigentes</th></tr></thead>

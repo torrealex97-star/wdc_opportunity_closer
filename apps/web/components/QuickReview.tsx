@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ExternalLink, LoaderCircle, MapPin, RefreshCcw, ShieldCheck, Undo2 } from 'lucide-react';
 import { draftFromDetail, sendable, type DetailLike } from '../lib/reviewPayload';
 import { spainSignal } from '../lib/esPlaces';
+import { offerStateLabel } from '../lib/offerStates';
 import { ROLE_LABELS, roleFromTitle, type RoleFamily } from '../lib/vocabulary';
 
 // Revisión rápida: decide muchas ofertas de una vez. Aprobar solo abre la puerta humana: la alumna ve una
@@ -102,7 +103,7 @@ export default function QuickReview({ onSessionLost }: { onSessionLost: () => vo
             const d = await detail(r.id);
             const draft = draftFromDetail(d, roleFromTitle(r.original_title));
             const res = await admin<{ version: number }>(`opportunities/${r.id}`, { method: 'PATCH', body: JSON.stringify({ editorial_status: patch[kind], version_payload: sendable(draft), locale: 'es', reviewed_by: 'admin-web-rapida' }) });
-            setResults(o => ({ ...o, [r.id]: { ok: true, text: `${kind === 'approve' ? 'Aprobada' : kind === 'draft' ? 'En borrador' : 'Retirada'} · v${res.version}` } })); ok++;
+            setResults(o => ({ ...o, [r.id]: { ok: true, text: `${offerStateLabel(kind === 'approve' ? 'approved' : kind === 'draft' ? 'draft' : 'withdrawn')} · v${res.version}` } })); ok++;
           }
         } catch (err) { if ((err as Error).message.includes('Sesión')) throw err; setResults(o => ({ ...o, [r.id]: { ok: false, text: (err as Error).message } })); }
       });
@@ -113,7 +114,7 @@ export default function QuickReview({ onSessionLost }: { onSessionLost: () => vo
   const spain = (i: Item) => spainSignal(i.original_title, snaps[i.id]?.location);
   return <section aria-label="Revisión rápida">
     <div className="search-panel admin-toolbar">
-      <label htmlFor="qr-status">Estado<select id="qr-status" value={status} onChange={e => setStatus(e.target.value)}><option value="draft">Borradores</option><option value="needs_review">A revisar</option><option value="approved">Aprobadas</option><option value="withdrawn">Retiradas</option></select></label>
+      <label htmlFor="qr-status">Estado<select id="qr-status" value={status} onChange={e => setStatus(e.target.value)}><option value="draft">Sin clasificar</option><option value="needs_review">Necesita criterio humano</option><option value="approved">Aprobadas</option><option value="withdrawn">Retiradas</option></select></label>
       <label htmlFor="qr-role">Perfil (por el título)<select id="qr-role" value={role} onChange={e => setRole(e.target.value as typeof role)}><option value="">Todos</option>{Object.entries(ROLE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}<option value="none">Sin perfil claro</option></select></label>
       <label htmlFor="qr-source">Fuente<select id="qr-source" value={source} onChange={e => setSource(e.target.value)}><option value="">Todas</option>{sources.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
       <label className="grow" htmlFor="qr-q">Buscar<input id="qr-q" placeholder="Título o empresa" value={text} onChange={e => setText(e.target.value)} /></label>

@@ -17,7 +17,7 @@ const VERDICT: Record<Replacement['verdict'], { text: string; cls: string }> = {
   unverified: { text: 'Sin verificar', cls: 'status' },
   invalid: { text: 'No utilizable', cls: 'status bad' },
 };
-const int = (value: number | null) => value === null ? '—' : value.toLocaleString('es');
+import { int } from '../lib/fmt';
 
 export default function PortalActors({ portal, owner, busy, post, run }: {
   portal: PortalActorsView; owner: boolean; busy: boolean;

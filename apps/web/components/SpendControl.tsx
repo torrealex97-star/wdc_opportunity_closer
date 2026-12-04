@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, Save } from 'lucide-react';
+import { dateTime, int, month } from '../lib/fmt';
 import { usd } from '../lib/money';
 
 // Control de inversión: el gasto del mes y el tope de TODOS los proveedores de pago en una sola tabla.
@@ -22,7 +23,7 @@ type Payload = {
 const ORIGIN: Record<Row['cap_source'], string> = {
   tabla: 'guardado por el propietario', propietario: 'guardado por el propietario', entorno: 'variable de entorno', defecto: 'valor por defecto (nadie lo ha fijado)',
 };
-const date = (value: string | null) => value ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : null;
+const date = dateTime;
 const pctOf = (spent: number | null, cap: number) => spent === null || cap <= 0 ? null : Math.min(100, Math.round((spent / cap) * 1000) / 10);
 
 export default function SpendControl({ owner, onSessionLost }: { owner: boolean; onSessionLost: () => void }) {
@@ -81,7 +82,7 @@ export default function SpendControl({ owner, onSessionLost }: { owner: boolean;
     {notice && <div className="auth-note" role="status" style={{ marginBottom: 16 }}>{notice}</div>}
     {busy === 'load' ? <p className="muted"><LoaderCircle size={14} className="spin" /> Leyendo el gasto del mes…</p> : data && <>
       <div className="source-dashboard">
-        <article className="dash-kpi is-money"><span className="eyebrow">GASTO DEL MES</span><strong>{totalSpent === null ? '—' : usd(totalSpent)}</strong><p>{totalSpent === null ? 'Algún proveedor no se pudo leer: no se suma un total parcial.' : `de ${usd(totalCap)} de topes sumados · desde ${new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long' }).format(new Date(data.month_from))}`}</p></article>
+        <article className="dash-kpi is-money"><span className="eyebrow">GASTO DEL MES</span><strong>{totalSpent === null ? '—' : usd(totalSpent)}</strong><p>{totalSpent === null ? 'Algún proveedor no se pudo leer: no se suma un total parcial.' : `de ${usd(totalCap)} de topes sumados · desde ${month(data.month_from)}`}</p></article>
       </div>
       {!data.table_ok && <p className="inline-hint" role="alert">No se pudo leer la tabla de topes (provider_budget): se usan las variables de entorno o los valores por defecto. Cambiar un tope desde aquí no funcionará hasta que la tabla esté disponible.</p>}
       {!data.spent_readable && <p className="inline-hint" role="alert">No se pudo leer el historial de gasto de Bright Data, SerpApi, ZenRows y ScrapingBee: la app no lanzará gasto nuevo con ellos hasta poder comprobarlo.</p>}
@@ -109,8 +110,8 @@ export default function SpendControl({ owner, onSessionLost }: { owner: boolean;
                   </>}
                   {row.remaining_usd !== null && <span className="card-meta" style={{ display: 'block' }}>Quedan {usd(row.remaining_usd)}</span>}
                 </td>
-                <td data-label="Peticiones" className="num">{row.requests === null ? '—' : row.requests.toLocaleString('es')}</td>
-                <td data-label="Origen del tope">{ORIGIN[row.cap_source]}{row.cap_updated_by ? <span className="card-meta" style={{ display: 'block' }}>{row.cap_updated_by}{date(row.cap_updated_at) ? `, ${date(row.cap_updated_at)}` : ''}</span> : null}</td>
+                <td data-label="Peticiones" className="num">{row.requests === null ? '—' : int(row.requests)}</td>
+                <td data-label="Origen del tope">{ORIGIN[row.cap_source]}{row.cap_updated_by ? <span className="card-meta" style={{ display: 'block' }}>{row.cap_updated_by}{row.cap_updated_at ? `, ${date(row.cap_updated_at)}` : ''}</span> : null}</td>
                 {owner && <td data-label="Cambiar tope (USD)">{row.editable
                   ? <form className="card-form" onSubmit={e => { e.preventDefault(); void save(row.provider); }}>
                     <input id={`cap-${row.provider}`} aria-label={`Tope mensual de ${row.name} en USD`} type="number" min={0} max={5000} step="0.5" placeholder={String(row.cap_usd)} value={caps[row.provider] ?? ''} onChange={e => setCaps(current => ({ ...current, [row.provider]: e.target.value }))} />

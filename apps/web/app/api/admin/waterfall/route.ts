@@ -12,6 +12,7 @@ import { rapidApiMaxRequests } from '../../../../lib/rapidapiCollect';
 import { companyPages, companyPagesMax } from '../../../../lib/companyPagesCollect';
 import { planStages, type StageInput } from '../../../../lib/waterfall';
 import { readTarget, waterfallState, writeTarget } from '../../../../lib/waterfallStore';
+import { usd } from '../../../../lib/fmt';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -33,7 +34,7 @@ const reply = (auth: { setCookies: string[] }, body: unknown, status = 200) => w
 const room = (row: SpendRow | undefined): { ok: boolean; why: string | null } => {
   if (!row) return { ok: false, why: 'Proveedor desconocido.' };
   if (row.spent_usd === null) return { ok: false, why: `No se pudo leer lo gastado con ${row.name}: no se gasta.` };
-  if ((row.remaining_usd ?? 0) < row.usd_per_request) return { ok: false, why: `Tope mensual de ${row.name} agotado (quedan ${(row.remaining_usd ?? 0).toFixed(2)} USD).` };
+  if ((row.remaining_usd ?? 0) < row.usd_per_request) return { ok: false, why: `Tope mensual de ${row.name} agotado (quedan ${usd(row.remaining_usd ?? 0)}).` };
   return { ok: true, why: null };
 };
 

@@ -1,4 +1,5 @@
 import { ORG } from './external';
+import { isApprovedStatus } from './offerStates';
 import { pagedRest } from './supabaseAuth';
 import { readSamples } from './sourceSample';
 import { routesForCatalog } from './sourceRoutes';
@@ -15,7 +16,6 @@ import { TARGET_SOURCES } from './sourceTargets';
 const BOARD_ATS = [{ id: 'greenhouse', name: 'Greenhouse' }, { id: 'ashby', name: 'Ashby' }, { id: 'smartrecruiters', name: 'SmartRecruiters' }, { id: 'recruitee', name: 'Recruitee' }, { id: 'teamtailor', name: 'Teamtailor' }] as const;
 export const WINDOW_DAYS = 7;
 type Recent = { source: string; editorial_status: string };
-const QUALIFIED = new Set(['approved', 'published']);
 
 type CatalogEntry = { code: string; name: string; category?: string | null };
 /** `seen`/`approved` por fuente de lo visto por primera vez en la ventana; `null` si no se pudo leer. */
@@ -26,7 +26,7 @@ export async function recentBySource(now = Date.now(), days = WINDOW_DAYS): Prom
   const out = new Map<string, { seen: number; approved: number; drafts: number }>();
   for (const row of rows.rows) {
     const entry = out.get(row.source) ?? { seen: 0, approved: 0, drafts: 0 };
-    entry.seen += 1; if (QUALIFIED.has(row.editorial_status)) entry.approved += 1; if (row.editorial_status === 'draft') entry.drafts += 1;
+    entry.seen += 1; if (isApprovedStatus(row.editorial_status)) entry.approved += 1; if (row.editorial_status === 'draft') entry.drafts += 1;
     out.set(row.source, entry);
   }
   return out;
@@ -59,8 +59,13 @@ export async function loadSourceControl(): Promise<SourceControlPayload | null> 
     const entry = byCode.get(row.source)!;
     const kind: SourceKind = kindOf({ code: entry.code, category: entry.category ?? null }, routes.get(row.source) ?? []);
     const window = recent ? recent.get(row.source) ?? { seen: 0, approved: 0, drafts: 0 } : null;
+    // `row.approved` es la muestra acumulada (la misma base que su coste): así el coste por cualificada no
+    // mezcla un gasto de siempre con aprobadas de 7 días. La vía de la fila es la primera del catálogo.
+    const first = (routes.get(row.source) ?? [])[0];
     return { source: row.source, name: entry.name, kind, health: row.health, seen7: window ? window.seen : null, approved7: window ? window.approved : null, engine: row.engine,
       reasons: reasons ? reasons.get(row.source) ?? [] : null, drafts7: window ? window.drafts : null,
+      cost_usd: row.cost_usd, sample_approved: row.approved,
+      route: first ? { id: first.id, label: first.label, provider: first.provider } : null,
       targets: TARGET_SOURCES[row.source] ? (targets ? targets.get(row.source) ?? 0 : null) : undefined };
   });
   // Los portales de Apify no están en el catálogo de fuentes (69 códigos, ningún `apify-*`): antes el control los omitía en silencio, justo

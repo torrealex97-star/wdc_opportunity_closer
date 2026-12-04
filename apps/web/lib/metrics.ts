@@ -1,4 +1,5 @@
 import { isHumanReviewer, ORG } from './external';
+import { isApprovedStatus } from './offerStates';
 import { pagedRest, serviceRest } from './supabaseAuth';
 import { tierOf, type Tier } from './sourceTiers';
 
@@ -31,7 +32,7 @@ export function computeMetrics(offers: OfferRow[], runs: RunRow[] | null, now: D
     const s = by.get(o.source) ?? { source: o.source, total: 0, good: 0, approved: 0, perDay: Array(windowDays).fill(0) };
     s.total++;
     if (isGood(o)) { s.good++; s.perDay[i]++; goodPerDay[days[i]]++; }
-    if (o.editorial_status === 'approved' || o.editorial_status === 'published') s.approved++;
+    if (isApprovedStatus(o.editorial_status)) s.approved++;
     by.set(o.source, s);
   }
   const apifyGood = offers.filter(o => o.source.startsWith('apify') && isGood(o) && (o.first_seen_at ? index.has(dayKey(o.first_seen_at)) : false)).length;

@@ -1,4 +1,5 @@
 import type { SourceHealth } from './sourceHealth';
+import { int } from './fmt';
 import type { EngineView } from './engineSources';
 import type { SourceKind } from './sourceKinds';
 
@@ -18,11 +19,22 @@ export type ControlInput = {
   reasons?: Array<{ why: string; n: number }> | null; drafts7?: number | null;
   /** Direcciones a vigilar activas de la fuente (Fuentes → «Direcciones a vigilar»); `null` = no se pudieron leer, `undefined` = la fuente no las usa. */
   targets?: number | null;
+  /** Coste YA registrado de la fuente (USD, acumulado). `null` = no hay importe registrado, no es gratis. */
+  cost_usd?: number | null;
+  /** Cualificadas ACUMULADAS de la muestra: la misma base que el coste, para que el cociente no mezcle ventanas. */
+  sample_approved?: number | null;
+  /** Primera vía del catálogo, la que se puede probar desde el panel. `null` = esta fuente no se prueba desde aquí. */
+  route?: { id: string; label: string; provider: string } | null;
 };
 export type ControlItem = {
   source: string; name: string; kind: SourceKind; state: ControlState; owner: Owner | null;
   collected: number | null; qualified: number | null; cause: string; next: string; done: boolean;
   reasons: Array<{ why: string; label: string; n: number }>; drafts: number | null;
+  /** Coste registrado (USD) y cuánto cuesta cada oferta cualificada, con la base que se usó. */
+  cost_usd: number | null; cost_per_qualified: number | null;
+  /** Solo se calcula si coste y cualificadas salen de la misma muestra acumulada; si no, `null` con su causa en el panel. */
+  cost_basis: 'muestra_acumulada' | null;
+  route: { id: string; label: string; provider: string } | null;
 };
 export type ControlSummary = {
   total: number; qualified: number; counts: Record<ControlState, number>; todo: ControlItem[]; items: ControlItem[];
@@ -55,13 +67,20 @@ export const REASONS: Record<string, { label: string; next: string }> = {
   tope_diario: { label: 'tope diario de aprobación', next: 'Subir el cupo diario si la calidad lo permite.' },
 };
 const reasonLabel = (why: string) => REASONS[why]?.label ?? why;
-const n = (v: number | null) => (v === null ? '—' : new Intl.NumberFormat('es').format(v));
+const n = (v: number | null) => int(v);
 
 export function classify(input: ControlInput): ControlItem {
   const { source, name, kind, health, engine } = input;
   const reasons = (input.reasons ?? []).slice().sort((a, b) => b.n - a.n).slice(0, 3).map(r => ({ why: r.why, label: reasonLabel(r.why), n: r.n }));
   const drafts = input.drafts7 ?? null;
-  const base = { source, name, kind, reasons, drafts };
+  // Coste por oferta cualificada: numerador y denominador de la MISMA base (muestra acumulada). Si falta uno,
+  // el cociente es «—» con su causa; nunca un 0 ni un coste dividido entre una ventana distinta.
+  const costUsd = input.cost_usd ?? null;
+  const sampleApproved = input.sample_approved ?? null;
+  const costBasis = costUsd !== null && sampleApproved !== null;
+  const costPerQualified = costBasis && sampleApproved > 0 ? Math.round((costUsd / sampleApproved) * 1e4) / 1e4 : null;
+  const base = { source, name, kind, reasons, drafts, cost_usd: costUsd, cost_per_qualified: costPerQualified,
+    cost_basis: costPerQualified === null ? null : 'muestra_acumulada' as const, route: input.route ?? null };
   const collected = engine ? engine.catalog : input.seen7;
   const qualified = engine ? engine.eligible : input.approved7;
   const blocked = BLOCKED[source];

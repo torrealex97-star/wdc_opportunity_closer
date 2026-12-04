@@ -8,9 +8,9 @@ import { TIER_LABEL, type Tier } from '../lib/sourceTiers';
 type Metrics = { perTier: Array<{ tier: Tier; total: number; good: number }>; days: string[]; goodPerDay: Record<string, number>; perSource: Array<{ source: string; total: number; good: number; approved: number }>;
   apify: { cost_usd: number | null; runs: number | null; good_offers: number; cost_per_good: number | null }; review: { human_decisions: number | null; ai_decisions: number | null; minutes: null } };
 
-const day = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const label = (iso: string) => day.format(new Date(`${iso}T00:00:00Z`));
-const usd = new Intl.NumberFormat('es', { style: 'currency', currency: 'USD', maximumFractionDigits: 3 });
+import { date, dec, usd } from '../lib/fmt';
+const label = (iso: string) => date(`${iso}T00:00:00Z`, 'UTC');
+const usd3 = (value: number) => usd(value, 3);
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)} %` : '—');
 
 // Barras verticales SVG con base en 0: valor máximo en el eje, fechas inicial/final y el día más alto etiquetado.
@@ -47,13 +47,13 @@ export default function MetricsPanel({ onSessionLost }: { onSessionLost: () => v
 
   const values = m.days.map(d => m.goodPerDay[d] ?? 0), total = values.reduce((a, b) => a + b, 0);
   const newOffers = m.perSource.reduce((a, s) => a + s.total, 0);
-  const perDay = (total / m.days.length).toFixed(1).replace('.', ',');
+  const perDay = dec(total / m.days.length, 1);
   return <details className="search-panel" style={{ marginBottom: 16 }} data-testid="metrics" open={newOffers > 0}>
     <summary><strong>Últimos 14 días: {total} ofertas buenas</strong> <span className="card-meta" style={{ margin: 0 }}>({perDay} al día · de {newOffers} nuevas)</span></summary>
     {newOffers === 0 ? <div className="empty" data-testid="metrics-empty"><h3>Sin ofertas nuevas en estos 14 días.</h3><p className="card-meta">Lanza una recogida desde «Recoger APIs ahora» o revisa que las fuentes no estén pausadas. Esto no significa que las fuentes funcionen: significa que no ha entrado nada.</p></div> : <>
       <div className="stat-strip">
-        <span><strong>{m.apify.runs && m.apify.cost_usd !== null ? usd.format(m.apify.cost_usd) : '—'}</strong>gasto Apify{m.apify.runs === null ? ': no se pudo leer' : m.apify.runs ? ` (${m.apify.runs} ejecuciones)` : ': sin ejecuciones'}</span>
-        <span><strong>{m.apify.cost_per_good === null ? '—' : usd.format(m.apify.cost_per_good)}</strong>{m.apify.cost_per_good === null ? (m.apify.runs === null ? 'por oferta buena de Apify: gasto no disponible' : m.apify.runs ? 'por oferta buena de Apify: aún sin ofertas buenas' : 'por oferta buena de Apify: sin ejecuciones') : 'por oferta buena de Apify'}</span>
+        <span><strong>{m.apify.runs && m.apify.cost_usd !== null ? usd3(m.apify.cost_usd) : '—'}</strong>gasto Apify{m.apify.runs === null ? ': no se pudo leer' : m.apify.runs ? ` (${m.apify.runs} ejecuciones)` : ': sin ejecuciones'}</span>
+        <span><strong>{m.apify.cost_per_good === null ? '—' : usd3(m.apify.cost_per_good)}</strong>{m.apify.cost_per_good === null ? (m.apify.runs === null ? 'por oferta buena de Apify: gasto no disponible' : m.apify.runs ? 'por oferta buena de Apify: aún sin ofertas buenas' : 'por oferta buena de Apify: sin ejecuciones') : 'por oferta buena de Apify'}</span>
         <span><strong>{m.review.human_decisions ?? '—'}</strong>decisiones humanas{m.review.human_decisions === null ? ': no se pudo leer' : ''}</span>
         <span><strong>{m.review.ai_decisions ?? '—'}</strong>decisiones del revisor IA{m.review.ai_decisions === null ? ': no se pudo leer' : ''}</span>
       </div>

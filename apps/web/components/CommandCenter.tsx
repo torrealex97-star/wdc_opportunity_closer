@@ -7,8 +7,7 @@ import { costPerApproved, paidFreeSplit, type PaidRow } from '../lib/commandCent
 
 // Centro de mando: la salud de la selección en pocos segundos. Embudo de 7 días, ofertas visibles por mercado y gasto con coste por oferta
 // aprobada. Cada bloque tiene su propio estado de carga/error: si uno falla, los otros siguen y el hueco se pinta «—» con su causa.
-const nf = new Intl.NumberFormat('es');
-const usd = (v: number | null) => v === null ? '—' : new Intl.NumberFormat('es', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(v);
+import { date, int, usd } from '../lib/fmt';
 const MARKET: Record<FunnelMarket, string> = { ES: 'España', LATAM: 'LATAM', LATAM_DEFECTO: 'LATAM por defecto', US_LATINO: 'EE. UU. / dólares', SIN_MERCADO: 'Sin mercado' };
 type Sample = { rows: Array<PaidRow & { approved_pct: number | null }>; cost_note: string | null };
 type Spend = { providers: Array<{ provider: string; name: string; spent_usd: number | null; cap_usd: number; used_pct: number | null }>; apify: { spent_usd: number | null; cap_usd: number } };
@@ -37,8 +36,8 @@ function Trend({ block }: { block: NonNullable<Funnel['range']> }) {
   const max = Math.max(1, ...rows.map(r => Math.max(r.new, r.approved)));
   const W = 560, H = 120, gap = 3, bar = Math.max(2, (W - gap * (rows.length - 1)) / rows.length / 2);
   const total = rows.reduce((s, r) => s + r.approved, 0);
-  const label = (start: string) => dateFmt.format(new Date(`${start}T00:00:00Z`));
-  return <div style={{ marginTop: 14 }} data-testid="cc-trend">
+  const label = (start: string) => date(`${start}T00:00:00Z`, 'UTC');
+  return <div style={{ marginTop: 14, display: 'block' }} data-testid="cc-trend">
     <svg viewBox={`0 0 ${W} ${H + 16}`} width="100%" role="img" aria-label={`Ofertas nuevas y aprobadas por ${block.bucket === 'dia' ? 'día' : 'semana'}: ${total} aprobadas en total`} style={{ maxWidth: W }}>
       <line x1="0" x2={W} y1={H} y2={H} stroke="var(--line)" />
       {rows.map((r, i) => { const x = i * (bar * 2 + gap); const hn = (r.new / max) * H, ha = (r.approved / max) * H; return <g key={r.start}>
@@ -49,14 +48,13 @@ function Trend({ block }: { block: NonNullable<Funnel['range']> }) {
     <details><summary className="card-meta">Ver tabla</summary>
       <div className="table-wrap"><table className="data-table" data-testid="cc-trend-table"><caption className="card-meta" style={{ textAlign: 'left' }}>Recogidas y aprobadas por {block.bucket === 'dia' ? 'día' : 'semana'}</caption>
         <thead><tr><th scope="col">{block.bucket === 'dia' ? 'Día' : 'Semana desde'}</th><th scope="col" className="num">Recogidas</th><th scope="col" className="num">Aprobadas</th></tr></thead>
-        <tbody>{rows.map(r => <tr key={r.start}><th scope="row" style={{ fontWeight: 400 }}>{label(r.start)}</th><td className="num">{nf.format(r.new)}</td><td className="num">{nf.format(r.approved)}</td></tr>)}</tbody></table></div></details>
+        <tbody>{rows.map(r => <tr key={r.start}><th scope="row" style={{ fontWeight: 400 }}>{label(r.start)}</th><td className="num">{int(r.new)}</td><td className="num">{int(r.approved)}</td></tr>)}</tbody></table></div></details>
   </div>;
 }
 
 const Failed = ({ text, retry, busy }: { text: string; retry: () => void; busy: boolean }) => <div className="alert error" role="alert"><span>{text}</span> <button onClick={retry} disabled={busy}><RefreshCcw size={14} /> Reintentar</button></div>;
 
 const RANGES: Array<{ days: number; label: string; text: string }> = [{ days: 1, label: 'Hoy', text: 'las últimas 24 horas' }, { days: 7, label: '7 días', text: 'los últimos 7 días' }, { days: 30, label: '30 días', text: 'los últimos 30 días' }, { days: 365, label: 'Año', text: 'el último año' }];
-const dateFmt = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 export default function CommandCenter({ onResolve, onSessionLost }: { onResolve: () => void; onSessionLost: () => void }) {
   const [days, setDays] = useState(7);
@@ -93,11 +91,11 @@ export default function CommandCenter({ onResolve, onSessionLost }: { onResolve:
         : <>
           {f?.truncated && <div className="alert error" role="alert">Hay más filas de las que se pudieron leer: las cifras son parciales y están por debajo de la realidad.</div>}
           <ol className="stat-strip" style={{ margin: '12px 0 0', listStyle: 'none', padding: 0 }} data-testid="cc-funnel">
-            <li><strong>{nf.format(t.new)}</strong>recogidas nuevas</li>
-            <li><strong>{nf.format(t.withdrawn)}</strong>retiradas por reglas</li>
-            <li><strong>{nf.format(t.approved)}</strong>aprobadas</li>
-            <li data-testid="cc-human"><strong>{nf.format(t.human)}</strong>a criterio humano</li>
-            <li><strong>{nf.format(t.visible)}</strong>visibles ahora</li>
+            <li><strong>{int(t.new)}</strong>recogidas nuevas</li>
+            <li><strong>{int(t.withdrawn)}</strong>retiradas por reglas</li>
+            <li><strong>{int(t.approved)}</strong>aprobadas</li>
+            <li data-testid="cc-human"><strong>{int(t.human)}</strong>a criterio humano</li>
+            <li><strong>{int(t.visible)}</strong>visibles ahora</li>
           </ol>
           <Trend block={t} />
           <p className="card-meta">«Recogidas» = vistas por primera vez; las demás son decisiones tomadas en la ventana elegida, así que no suman exactamente las recogidas. Lo descartado antes de guardarse o repetido entre fuentes no deja marca y no se reconstruye.</p>
@@ -108,13 +106,13 @@ export default function CommandCenter({ onResolve, onSessionLost }: { onResolve:
         {funnel.busy && !f ? <p className="muted" role="status">Leyendo…</p> : !f ? <p className="card-meta">—: {funnel.error || 'sin datos'}</p>
           : !markets.length ? <p className="card-meta">Ninguna oferta aprobada y vigente por ahora.</p>
           : <table className="data-table" style={{ marginTop: 8 }}><caption className="card-meta" style={{ textAlign: 'left' }}>Ofertas aprobadas y vigentes por mercado</caption><thead><tr><th scope="col">Mercado</th><th scope="col" className="num">Ofertas</th><th scope="col" aria-hidden="true" /></tr></thead>
-            <tbody>{markets.map(m => <tr key={m}><th scope="row" style={{ fontWeight: 400 }}>{MARKET[m]}</th><td className="num">{nf.format(byMarket[m])}</td>
+            <tbody>{markets.map(m => <tr key={m}><th scope="row" style={{ fontWeight: 400 }}>{MARKET[m]}</th><td className="num">{int(byMarket[m])}</td>
               <td style={{ width: '40%' }}><div style={{ height: 8, borderRadius: 99, background: 'var(--inset)', overflow: 'hidden' }}><div style={{ width: `${Math.round((byMarket[m] / maxVisible) * 100)}%`, height: '100%', background: 'var(--accent)' }} /></div></td></tr>)}</tbody></table>}
         <p className="card-meta">No hay una meta por mercado fijada: solo se enseña lo que hay.</p></article>
       <article className="source-card" data-testid="cc-split"><span className="eyebrow">GRATUITAS FRENTE A DE PAGO</span>
         {sample.busy && !sample.data ? <p className="muted" role="status">Leyendo…</p> : !split ? <p className="card-meta">—: {sample.error || 'sin datos'}</p>
           : <><div className="stat-strip" style={{ margin: '8px 0 0' }}><span><strong style={{ fontSize: 28 }}>{split.paid_share === null ? '—' : `${split.paid_share} %`}</strong>de las aprobadas vienen de fuentes de pago</span></div>
-            <p className="card-meta">{nf.format(split.free_approved)} aprobadas de fuentes gratuitas · {nf.format(split.paid_approved)} de pago{split.unknown ? ` · ${nf.format(split.unknown)} sin poder repartir` : ''}.{!costReadable ? ' No se pudo leer el coste registrado: no se reparte.' : ''}</p></>}</article>
+            <p className="card-meta">{int(split.free_approved)} aprobadas de fuentes gratuitas · {int(split.paid_approved)} de pago{split.unknown ? ` · ${int(split.unknown)} sin poder repartir` : ''}.{!costReadable ? ' No se pudo leer el coste registrado: no se reparte.' : ''}</p></>}</article>
     </div>
     <article className="source-card" data-testid="cc-spend"><span className="eyebrow">GASTO Y COSTE POR OFERTA APROBADA</span>
       {spend.error ? <Failed text={`Gasto del mes: ${spend.error}`} retry={spend.load} busy={spend.busy} />
@@ -124,7 +122,7 @@ export default function CommandCenter({ onResolve, onSessionLost }: { onResolve:
         : !paidRows.length ? <p className="card-meta">Ninguna fuente de pago tiene coste registrado todavía.</p>
         : <div className="table-wrap"><table className="data-table"><caption className="card-meta" style={{ textAlign: 'left' }}>Fuentes con coste registrado (acumulado). El coste por oferta aprobada es «—» si no hay aprobadas todavía: no se divide por cero.</caption>
           <thead><tr><th scope="col">Fuente</th><th scope="col" className="num">Coste</th><th scope="col" className="num">Recogidas</th><th scope="col" className="num">Aprobadas</th><th scope="col" className="num">Coste por aprobada</th></tr></thead>
-          <tbody>{paidRows.map(r => <tr key={r.source}><th scope="row" style={{ fontWeight: 400 }}>{r.source}</th><td className="num">{usd(r.cost_usd)}</td><td className="num">{r.seen === null ? '—' : nf.format(r.seen)}</td><td className="num">{r.approved === null ? '—' : nf.format(r.approved)}</td><td className="num">{usd(costPerApproved(r))}</td></tr>)}</tbody></table></div>}
+          <tbody>{paidRows.map(r => <tr key={r.source}><th scope="row" style={{ fontWeight: 400 }}>{r.source}</th><td className="num">{usd(r.cost_usd)}</td><td className="num">{r.seen === null ? '—' : int(r.seen)}</td><td className="num">{r.approved === null ? '—' : int(r.approved)}</td><td className="num">{usd(costPerApproved(r))}</td></tr>)}</tbody></table></div>}
     </article>
   </section>;
 }

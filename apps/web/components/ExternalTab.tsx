@@ -14,16 +14,14 @@ import AiModeSwitch from './AiModeSwitch';
 import RuleAuditList from './RuleAuditList';
 import SourceIdeas from './SourceIdeas';
 import { REVIEW_HINT, whyText } from '../lib/reviewReasons';
+import { OFFER_STATES, offerStateLabel } from '../lib/offerStates';
 type Offer = { id: string; source: string; title: string; company: string | null; location: string | null; url: string; salary: string | null; posted_at: string | null; first_seen_at: string; editorial_status: string; verified_result: string | null; role: string | null; spain: boolean | null; score: number; also_seen: string[]; ai_review?: AiReview | null; auto_review?: { why?: string; decision?: string; rule?: string; at?: string } | null; risk?: { level: 'WARNING' | 'BLOCKED'; flags: string[] } | null; tags?: OfferTags };
 type AiReview = { verdict: string; confidence: number; reasons: string[]; red_flags: string[]; would_decide: string; gate: string; mode: string; applied: boolean; audit_sample?: boolean; link?: { result: string; reason: string }; jev?: { verdict: string | null; score: number | null; note: string | null } };
 const WOULD: Record<string, string> = { approve: 'Aprobaría', withdraw: 'Retiraría', human: 'Cola humana' };
 type Data = { offers: Offer[]; total: number | null; page: number; page_size: number; counts: Record<string, number> | null; sources: Array<{ source: string; live: number; approved: number; last_seen: string | null }> | null; runs: Array<{ source: string; via: string; received: number; accepted: number; note: string | null; created_at: string }>; paused: string[]; auto?: { used_today: number | null; cap: number } };
-const STATUS: Record<string, string> = { draft: 'Borrador', needs_review: 'A revisar', approved: 'Aprobada', published: 'Publicada', withdrawn: 'Retirada' };
-const PLURAL: Record<string, string> = { draft: 'borradores', needs_review: 'a revisar', approved: 'aprobadas', published: 'publicadas', withdrawn: 'retiradas' };
 const VERDICT: Record<string, string> = { open: 'Activa', closed: 'Cerrada', unknown: 'No verificable' };
 const KNOWN = [['infojobs', 'InfoJobs', 'API oficial'], ['adzuna', 'Adzuna', 'API oficial'], ['jooble', 'Jooble', 'API oficial'], ['indeed', 'Indeed', 'JobSpy'], ['linkedin', 'LinkedIn', 'JobSpy'], ['glassdoor', 'Glassdoor', 'JobSpy'], ['google', 'Google Jobs', 'JobSpy']] as const;
-const fmt = (v: string | null) => v ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(v)) : '—';
-const nf = new Intl.NumberFormat('es');
+import { dateTime as fmt, int } from '../lib/fmt';
 const tone = (n: number) => n >= 70 ? 'status ok' : n >= 45 ? 'status' : 'status bad';
 
 async function call<T>(init?: RequestInit, query = ''): Promise<T> {
@@ -37,7 +35,7 @@ async function call<T>(init?: RequestInit, query = ''): Promise<T> {
 // métricas ni embudo, que viven en Motor de fuentes y Centro de mando.
 type InboxView = 'attention' | 'auto' | 'discarded';
 const INBOX: Array<{ id: InboxView; label: string; status: string }> = [
-  { id: 'attention', label: 'Requieren atención', status: 'needs_review' }, { id: 'auto', label: 'Auto-aprobadas (24 h)', status: 'approved' }, { id: 'discarded', label: 'Descartadas', status: 'withdrawn' },
+  { id: 'attention', label: OFFER_STATES.needs_review.label, status: 'needs_review' }, { id: 'auto', label: 'Auto-aprobadas (24 h)', status: 'approved' }, { id: 'discarded', label: OFFER_STATES.withdrawn.label, status: 'withdrawn' },
 ];
 
 export default function ExternalTab({ owner, onSessionLost, embedded = false }: { owner: boolean; onSessionLost: () => void; embedded?: boolean }) {
@@ -105,7 +103,7 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
         setVerdicts(old => ({ ...old, ...verdict })); setNotice(`Verificadas ${Object.keys(verdict).length} de ${ids.length}.`);
       } else {
         const r = await call<{ changed: number }>({ method: 'PATCH', body: JSON.stringify({ ids, editorial_status: kind }) });
-        setNotice(`${r.changed} oferta(s) → ${STATUS[kind]}.`); load();
+        setNotice(`${r.changed} oferta(s) → ${offerStateLabel(kind)}.`); load();
       }
     } catch (err) { lost(err as Error); } finally { setWorking(''); }
   }
@@ -152,7 +150,7 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
   }
   const csvColumns = [
     { header: 'Puntuación', value: (r: Offer) => r.score }, { header: 'Título', value: (r: Offer) => r.title }, { header: 'Empresa', value: (r: Offer) => r.company }, { header: 'Ubicación', value: (r: Offer) => r.location },
-    { header: 'Salario', value: (r: Offer) => r.salary }, { header: 'Fuente', value: (r: Offer) => [r.source, ...(r.also_seen ?? [])].join(' + ') }, { header: 'Estado', value: (r: Offer) => STATUS[r.editorial_status] ?? r.editorial_status },
+    { header: 'Salario', value: (r: Offer) => r.salary }, { header: 'Fuente', value: (r: Offer) => [r.source, ...(r.also_seen ?? [])].join(' + ') }, { header: 'Estado', value: (r: Offer) => offerStateLabel(r.editorial_status) },
     { header: 'Publicada', value: (r: Offer) => r.posted_at }, { header: 'Enlace', value: (r: Offer) => r.url },
   ];
   async function exportAll() {
@@ -172,7 +170,7 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     {notice && <div className="auth-note" role="status" style={{ marginBottom: 16 }}>{notice}</div>}
     <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
-      <div className="stat-strip" style={{ margin: 0, ...(embedded ? { display: 'none' } : {}) }}>{Object.entries(PLURAL).map(([k, l]) => <span key={k}><strong>{!data ? '…' : counts === null ? '—' : counts[k] ?? 0}</strong>{l}</span>)}{data && counts === null && <span className="card-meta" role="status">No se pudo leer el recuento por estado.</span>}</div>
+      <div className="stat-strip" style={{ margin: 0, ...(embedded ? { display: 'none' } : {}) }}>{Object.entries(OFFER_STATES).map(([k, s]) => <span key={k}><strong>{!data ? '…' : counts === null ? '—' : counts[k] ?? 0}</strong>{s.label}</span>)}{data && counts === null && <span className="card-meta" role="status">No se pudo leer el recuento por estado.</span>}</div>
         <div className="admin-toolbar" style={{ gap: 8, margin: 0 }}>
         {owner && <button disabled={working !== ''} onClick={() => void autoReview()} title="Reglas: perfil, mercado, español, puntuación y enlace vivo. Solo lo dudoso va a tu cola.">{working === 'auto' ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />} Aprobar las claras</button>}
         {owner && !embedded && <button disabled={working !== ''} onClick={() => void collect()}>{working === 'collect' ? <LoaderCircle size={15} className="spin" /> : <Download size={15} />} Recoger APIs ahora</button>}
@@ -182,7 +180,7 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
     {embedded && <div className="practice-rooms" role="tablist" aria-label="Estado de las ofertas" style={{ marginBottom: 16 }}>
       {INBOX.map(t => {
         const n = t.id === 'auto' ? null : data?.counts === null ? null : data?.counts?.[t.status] ?? (data ? 0 : null);
-        return <button key={t.id} type="button" role="tab" aria-selected={view === t.id} className={`practice-room-tab ${view === t.id ? 'is-active' : ''}`} onClick={() => { setView(t.id); setPage(1); }}>{t.label}{n !== null && <span className="card-meta" style={{ margin: '0 0 0 6px' }}>{nf.format(n)}</span>}</button>;
+        return <button key={t.id} type="button" role="tab" aria-selected={view === t.id} className={`practice-room-tab ${view === t.id ? 'is-active' : ''}`} onClick={() => { setView(t.id); setPage(1); }}>{t.label}{n !== null && <span className="card-meta" style={{ margin: '0 0 0 6px' }}>{int(n)}</span>}</button>;
       })}
     </div>}
     {!embedded && <>
@@ -202,7 +200,7 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
     {!!data?.runs.length && <p className="card-meta">Última entrada: {data.runs[0].source} vía {data.runs[0].via}, {data.runs[0].accepted} de {data.runs[0].received} guardadas · {fmt(data.runs[0].created_at)}</p>}
     </>}
     <div className="search-panel admin-toolbar">
-      {!embedded && <label htmlFor="ex-status">Estado<select id="ex-status" value={status} onChange={e => change(setStatus)(e.target.value)}>{Object.entries(STATUS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>}
+      {!embedded && <label htmlFor="ex-status">Estado<select id="ex-status" value={status} onChange={e => change(setStatus)(e.target.value)}>{Object.entries(OFFER_STATES).map(([v, s]) => <option key={v} value={v}>{s.label}</option>)}</select></label>}
       <label htmlFor="ex-role">Perfil (por el título)<select id="ex-role" value={role} onChange={e => change(setRole)(e.target.value as typeof role)}><option value="">Todos</option>{Object.entries(ROLE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}<option value="none">Sin perfil claro</option></select></label>
       <label htmlFor="ex-source">Fuente<select id="ex-source" value={source} onChange={e => change(setSource)(e.target.value)}><option value="">Todas</option>{(data?.sources ?? []).map(s => <option key={s.source} value={s.source}>{s.source}</option>)}</select></label>
       <label htmlFor="ex-min">Puntuación mínima<select id="ex-min" value={minScore} onChange={e => change(setMinScore)(Number(e.target.value))}><option value={0}>Cualquiera</option><option value={45}>≥ 45 (decente)</option><option value={60}>≥ 60 (buena)</option><option value={75}>≥ 75 (muy buena)</option></select></label>

@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, LoaderCircle, RefreshCcw } from 'lucide-react';
+import { offerStateLabel } from '../lib/offerStates';
 
 // Auditoría del catálogo: qué ofertas YA aprobadas retiraría hoy la regla, y por qué. Es SOLO LECTURA: no
 // cambia ninguna oferta ni gasta cupo. Sirve para revisar lo que aprobó una versión anterior de la regla (o una
@@ -9,7 +10,6 @@ import { ExternalLink, LoaderCircle, RefreshCcw } from 'lucide-react';
 type Match = { id: string; source: string; title: string; company: string | null; url: string; editorial_status: string; verified_result: string | null; reviewed_by: string | null; score: number | null; why: string };
 type Audit = { scanned: number; matches: Match[]; by_reason: Record<string, number>; truncated: boolean };
 const REASON: Record<string, string> = { no_es_oferta: 'Es un listado del portal, no una oferta', enlace_cerrado: 'El enlace ya está cerrado' };
-const STATUS: Record<string, string> = { approved: 'Aprobada', published: 'Publicada' };
 const REVIEWED: Record<string, string> = { 'auto-reglas': 'por las reglas', 'auto-vigencia': 'por la vigencia automática', 'auto-retira': 'por las reglas' };
 
 export default function RuleAuditList({ onSessionLost }: { onSessionLost: () => void }) {
@@ -45,7 +45,7 @@ export default function RuleAuditList({ onSessionLost }: { onSessionLost: () => 
           <tbody>{a.matches.map(m => <tr key={m.id}>
             <td><span className="status bad">{REASON[m.why] ?? m.why}</span></td>
             <td className="primary-cell"><strong>{m.title}</strong><span>{m.company ?? 'Empresa no indicada'}</span></td>
-            <td>{STATUS[m.editorial_status] ?? m.editorial_status}{m.reviewed_by ? <span className="sub">{REVIEWED[m.reviewed_by] ?? `por ${m.reviewed_by}`}</span> : null}</td>
+            <td>{offerStateLabel(m.editorial_status)}{m.reviewed_by ? <span className="sub">{REVIEWED[m.reviewed_by] ?? `por ${m.reviewed_by}`}</span> : null}</td>
             <td>{m.source}</td>
             <td style={{ textAlign: 'right' }}><a href={m.url} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${m.title}`}><ExternalLink size={14} /></a></td>
           </tr>)}</tbody></table></div>}

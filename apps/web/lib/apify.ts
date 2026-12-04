@@ -5,6 +5,7 @@ import { timeLeft, MIN_STEP_MS } from './cronBudget';
 import { countExact, ingest, MAX_CANDIDATES, ORG, type Candidate } from './external';
 import { getSecret } from './integrations';
 import { budgetLimitUsd } from './paidBudget';
+import { usd } from './fmt';
 import { serviceRest } from './supabaseAuth';
 import { activeUrls } from './sourceTargetsStore';
 import { TARGET_SOURCES, targetName } from './sourceTargets';
@@ -196,7 +197,7 @@ export async function startRun(actor: ActorRow, by: string, publicBase: string, 
   const [spent, runs] = await Promise.all([monthSpent(), listRuns(30)]);
   if (spent === null) return { ok: false, error: 'No se pudo leer el gasto del mes en Apify; por seguridad no se lanza la ejecución. Reintenta en un momento.' };
   const limit = await budgetLimitUsd();
-  if (spent + RESERVE_USD > limit) return { ok: false, error: `Presupuesto mensual agotado (${spent.toFixed(2)} de ${limit} USD). Súbelo en Apify → «Límite de gasto del mes».` };
+  if (spent + RESERVE_USD > limit) return { ok: false, error: `Presupuesto mensual agotado (${usd(spent)} de ${usd(limit)}). Súbelo en Apify → «Límite de gasto del mes».` };
   if (runs?.some(r => r.actor_id === actor.id && r.status === 'RUNNING' && Date.now() - Date.parse(r.started_at) < 2 * 3600 * 1000)) return { ok: false, error: 'Ya hay una ejecución en curso de este actor.' };
   const vars = varsFor(actor, { ...opts.vars, ...(opts.window ? { hours_old: opts.window } : {}) }); let input: Record<string, unknown>;
   // Fuentes que esperan direcciones (Facebook, Skool, Telegram): se leen las activas; sin tabla o sin respuesta, «sin direcciones».

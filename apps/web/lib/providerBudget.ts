@@ -5,6 +5,8 @@
 // único y un lector que suma lo ya registrado. El tope sale de `provider_budget` por organización
 // (`providerBudgetStore.readCaps`, una sola consulta) y, si la tabla no se puede leer o no tiene la fila,
 // del entorno con `capUsd`. Cuando cae al entorno, se declara el motivo; no se inventa un tope.
+
+import { usd } from './fmt';
 //
 // Un hueco no es un cero: sin tope legible o sin notas, el gasto devuelve `null` y el panel lo declara.
 
@@ -169,7 +171,7 @@ export function canSpend(provider: MeteredProvider, spentUsd: number | null, env
   if (spentUsd === null) return { ok: false, reason: 'No se pudo leer lo gastado este mes; por seguridad no se lanza gasto nuevo.', cap, spent: null };
   const worstCase = PROVIDER_METERS[provider].usdPerRequest * Math.max(1, requests);
   if (spentUsd + worstCase > cap) {
-    return { ok: false, reason: `Quedan ${Math.max(0, cap - spentUsd).toFixed(2)} USD de ${cap} USD este mes.`, cap, spent: spentUsd };
+    return { ok: false, reason: `Quedan ${usd(Math.max(0, cap - spentUsd))} de ${usd(cap)} este mes.`, cap, spent: spentUsd };
   }
   return { ok: true, cap, spent: spentUsd };
 }

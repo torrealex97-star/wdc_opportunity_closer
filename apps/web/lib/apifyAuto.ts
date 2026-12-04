@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { timeLeft, MIN_STEP_MS } from './cronBudget';
+import { usd as fmtUsd } from './fmt';
 import { dailyApify, listActors, listRuns, monthSpent, RUN_CAP_USD, startRun, TEST_CAP_USD, windowsFor, listRunsFor, type ActorRow, type HarvestResult, type RunRow } from './apify';
 import { approvedBySource, ORG } from './external';
 import { approvedPerUsd, measuredCost, readBudget } from './paidBudget';
@@ -263,8 +264,8 @@ export type PortalView = {
 };
 const priorityNote = (approved: number | null, usd: number, per: number | null, rank: number | null) => {
   if (approved === null) return 'Sin recuento de aprobadas: no se le supone rendimiento, así que va al final del reparto.';
-  if (per === null) return `${approved} aprobadas y ${usd > 0 ? `${usd.toFixed(2)} USD gastados` : 'ningún coste registrado'}: sin coste no hay rendimiento que comparar, así que va al final.`;
-  return `${approved} aprobadas por ${usd.toFixed(2)} USD (${per} por dólar)${rank ? ` · ${rank}º en el reparto del mes` : ' · aún sin búsqueda diaria'}.`;
+  if (per === null) return `${approved} aprobadas y ${usd > 0 ? `${fmtUsd(usd)} gastados` : 'ningún coste registrado'}: sin coste no hay rendimiento que comparar, así que va al final.`;
+  return `${approved} aprobadas por ${fmtUsd(usd)} (${per} por dólar)${rank ? ` · ${rank}º en el reparto del mes` : ' · aún sin búsqueda diaria'}.`;
 };
 const ago = (iso: string, now: number) => { const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60000)); return m < 60 ? `hace ${m} min` : m < 48 * 60 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
 // Mensajes técnicos → frase que entiende cualquiera.
@@ -303,7 +304,7 @@ export function portalViews(actors: ActorRow[], runs: RunRow[], now = Date.now()
     const failedN = recipes.filter(r => r.state === 'failed').length;
     let state: PortalView['state'], headline: string, detail: string;
     if (mine.some(isActive)) { state = 'running'; headline = 'Buscando ahora…'; detail = 'Tarda entre 1 y 5 minutos. Las ofertas aparecen solas en «Fuentes externas».'; }
-    else if (good && mine[0] === good && now - Date.parse(good.started_at) < 48 * 3600 * 1000) { state = 'ok'; headline = 'Funciona'; detail = `Última búsqueda ${last!.when}: ${last!.items} ofertas${last!.cost != null ? ` (${last!.cost.toFixed(2)} USD)` : ''}.`; }
+    else if (good && mine[0] === good && now - Date.parse(good.started_at) < 48 * 3600 * 1000) { state = 'ok'; headline = 'Funciona'; detail = `Última búsqueda ${last!.when}: ${last!.items} ofertas${last!.cost != null ? ` (${fmtUsd(last!.cost)})` : ''}.`; }
     else if (recipes.length && failedN === recipes.length) { state = 'down'; headline = 'Ahora mismo ningún buscador funciona'; detail = daily ? 'La app lo reintentará mañana sola. También puedes pulsar «Buscar ahora».' : 'Pulsa «Buscar ahora» para reintentar; la app probará todos los buscadores por orden.'; }
     else if (failedN > 0) { state = 'trying'; headline = 'Un buscador falló; se usa el siguiente'; detail = 'No tienes que hacer nada: la app cambia de buscador sola.'; }
     else if (!mine.length) { state = daily ? 'new' : 'off'; headline = daily ? 'Activado, aún sin primera búsqueda' : 'Sin probar'; detail = 'Pulsa «Probar con 10 ofertas»: cuesta céntimos y comprueba que todo funciona.'; }

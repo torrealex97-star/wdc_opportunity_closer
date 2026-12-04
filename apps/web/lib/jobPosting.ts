@@ -8,7 +8,7 @@
 
 import type { Candidate } from './external';
 
-export type DetectedJob = Candidate & { via: 'jsonld' | 'rss' | 'anchors' };
+export type DetectedJob = Candidate & { via: 'jsonld' | 'rss' | 'anchors' | 'factorial' };
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', laquo: '«', raquo: '»', ndash: '–', mdash: '—', hellip: '…' };
 
@@ -174,14 +174,19 @@ export function extractRssJobs(xml: string, baseUrl: string): DetectedJob[] {
   return jobs;
 }
 
-const JOB_PATH = /\/(?:jobs?|empleos?|ofertas?(?:-de-(?:empleo|trabajo))?|vacantes?|puestos?|posici[oó]n(?:es)?|trabajos?|careers?|carreras|positions?|openings?|vacancies|opportunit(?:y|ies)|join-us|trabaja-con-nosotros)\/[^/?#]{3,}/i;
+// Dos formas de empresa no llevan el slug detrás de una barra, sino en el propio segmento: Nuclio publica la oferta en
+// `nuclio.school/oferta-empleo-digital-sales/` y Bastida en `bastidafarina.com/equipo/candidatos-media-buyer` (o
+// `/equipo/captacion-candidatos-copywriter`). Sin ellas, las 10 ofertas a la vista de esas dos páginas se descartaban. El
+// listado y la navegación (`/oferta-empleo`, `/equipo/candidatos`, `/equipo/posiciones-abiertas`) no llevan `-<slug>` y
+// siguen fuera.
+const JOB_PATH = /\/(?:jobs?|empleos?|ofertas?(?:-de-(?:empleo|trabajo))?|vacantes?|puestos?|posici[oó]n(?:es)?|trabajos?|careers?|carreras|positions?|openings?|vacancies|opportunit(?:y|ies)|join-us|trabaja-con-nosotros)\/[^/?#]{3,}|\/oferta-empleo-[^/?#]{2,}|\/equipo\/(?:captacion-)?candidatos-[^/?#]{2,}/i;
 const NOT_A_ROLE = /^(?:ver|m[aá]s|saber|leer|aplicar|apply|inscri|enviar|volver|back|home|inicio|todas?|all|login|iniciar|registr|compartir|share|cookies?|pol[ií]tica|aviso|contacto|contact|suscr|newsletter|blog|noticias)\b/i;
 const FILE = /\.(?:pdf|docx?|jpe?g|png|gif|svg|webp|zip|xml|json|css|js)(?:$|\?)/i;
 const siteOf = (value: string) => { try { return new URL(value).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 
 /**
  * Último recurso para una página de empleo que no publica `JobPosting` ni RSS: los enlaces del propio sitio cuya ruta es
- * la de una oferta concreta (`/empleo/…`, `/jobs/…`, `/vacantes/…`). El título es el texto visible del enlace; la
+ * la de una oferta concreta (`/empleo/…`, `/jobs/…`, `/vacantes/…`, `/oferta-empleo-<slug>/`, `/equipo/candidatos-<slug>`). El título es el texto visible del enlace; la
  * empresa, solo la que indique el llamador (la de la lista verificada); lugar, sueldo y fecha quedan vacíos porque la
  * página no los da en un formato fiable. Se descartan enlaces a otro sitio, a archivos, al propio listado y los de
  * navegación («Ver todas», «Aplicar»…). Es una heurística: entra como borrador y pasa por la revisión de siempre.

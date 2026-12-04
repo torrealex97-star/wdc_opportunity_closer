@@ -1,4 +1,5 @@
 'use client';
+import { date, dateYear } from '../lib/fmt';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LineChart, LoaderCircle, Pause, Play, Trash2, UserPlus, X } from 'lucide-react';
 import { api } from './AdminShell';
@@ -12,7 +13,7 @@ type Row = { id: string; email: string; status: 'invited' | 'active' | 'paused';
 type Summary = { sessions: number; last_seen: string | null; practice: { count: number; avg: number | null }; training: { modules: string[]; examBest: number | null; examPassed: boolean }; apps?: { sent: number; responded: number } | null; streak: { current: number } };
 type Overview = { students: Row[]; students_truncated?: boolean; days: number; activity_available: boolean; applications_available?: boolean; applications_truncated?: boolean | null; activity: { student: { id: string }; summary: Summary }[]; totals: { entered7: number; active: number; practices: number; exams_passed: number } | null; truncated: boolean };
 const PERIODS = [7, 30, 90] as const;
-const when = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', timeZone: 'Europe/Madrid' });
+const when = (iso: string) => date(iso, 'Europe/Madrid');
 const LABEL = { invited: 'Invitada', active: 'Activa', paused: 'Pausada' } as const;
 
 import AlertsPanel from './AlertsPanel';
@@ -65,9 +66,9 @@ export default function StudentsTab({ owner, onSessionLost }: { owner: boolean; 
       <tbody>{rows.map(r => <tr key={r.id}>
         <td className="primary-cell"><strong>{r.email}</strong>{r.invited_by && <span>invitada por {r.invited_by}</span>}</td>
         <td><span className={r.status === 'active' ? 'status ok' : r.status === 'paused' ? 'status bad' : 'status'}>{LABEL[r.status]}</span></td>
-        <td>{new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(r.created_at))}</td>
+        <td>{dateYear(r.created_at, 'Europe/Madrid')}</td>
         {(() => { const a = summaries.get(r.id); return <>
-          <td>{!live ? '—' : a?.last_seen ? when.format(new Date(a.last_seen)) : 'Sin actividad'}</td>
+          <td>{!live ? '—' : a?.last_seen ? when(a.last_seen) : 'Sin actividad'}</td>
           <td className="num">{!live ? '—' : a ? `${a.practice.count}${a.practice.avg !== null ? ` · media ${a.practice.avg}` : ''}` : 0}</td>
           <td className="num">{!live ? '—' : `${a?.training.modules.length ?? 0}/${REVIEW_REFS.length}`}</td>
           <td>{!live ? '—' : a?.training.examBest == null ? 'Sin intentar' : `${a.training.examBest}/100 · ${a.training.examPassed ? 'superado' : 'no superado'}`}</td></>; })()}

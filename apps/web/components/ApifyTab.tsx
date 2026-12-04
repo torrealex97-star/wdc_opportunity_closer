@@ -1,4 +1,5 @@
 'use client';
+import { dateTime as fmt, usd } from '../lib/fmt';
 import { useCallback, useEffect, useState } from 'react';
 import PortalActors from './PortalActors';
 import { CircleCheck, CircleDashed, CircleX, CloudDownload, LoaderCircle, Pencil, Play, Plus, RefreshCcw, Trash2, TriangleAlert } from 'lucide-react';
@@ -15,7 +16,6 @@ const STATE_META = { ok: { cls: 'status ok', Icon: CircleCheck }, running: { cls
 type Data = { portals?: PortalView[]; actors: Actor[]; runs: Run[]; presets: Array<{ label: string; actor: string; source: string }>; budget: { spent: number | null; limit: number; source?: 'propietario' | 'entorno' | 'defecto'; updated_by?: string | null; updated_at?: string | null; error?: string | null }; has_key: boolean };
 type Form = { id?: string; label: string; actor: string; source: string; input_template: string; max_items: number; memory_mb: number; timeout_s: number; schedule_daily: boolean };
 const blank: Form = { label: '', actor: '', source: '', input_template: '', max_items: 500, memory_mb: 1024, timeout_s: 900, schedule_daily: false };
-const fmt = (v: string | null) => v ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(v)) : '—';
 const RUN: Record<string, string> = { RUNNING: 'Buscando…', SUCCEEDED: 'Terminada', FAILED: 'Falló', 'TIMED-OUT': 'Tardó demasiado', ABORTED: 'Cancelada' };
 
 async function call<T>(init?: RequestInit): Promise<T> {
@@ -77,7 +77,7 @@ export default function ApifyTab({ owner, onSessionLost, goApis }: { owner: bool
       </ol>
       <button onClick={goApis}>Ir a pegar la clave</button></div>}
     {data && <article className="source-card" style={{ marginBottom: 20 }}>
-      <div className="card-head"><div><span className="eyebrow">GASTO DEL MES EN APIFY</span><h3 style={{ marginTop: 4 }}>{data.budget.spent === null ? '—' : data.budget.spent.toFixed(2)} USD de {data.budget.limit} USD</h3>{data.budget.spent === null && <p className="card-meta" role="alert">No se pudo leer el gasto del mes: no se lanzará ninguna ejecución hasta poder comprobarlo.</p>}</div><span className={data.budget.spent === null ? 'status' : pct >= 90 ? 'status bad' : 'status'}>{data.budget.spent === null ? '—' : `${pct} %`}</span></div>
+      <div className="card-head"><div><span className="eyebrow">GASTO DEL MES EN APIFY</span><h3 style={{ marginTop: 4 }}>{usd(data.budget.spent)} de {usd(data.budget.limit)}</h3>{data.budget.spent === null && <p className="card-meta" role="alert">No se pudo leer el gasto del mes: no se lanzará ninguna ejecución hasta poder comprobarlo.</p>}</div><span className={data.budget.spent === null ? 'status' : pct >= 90 ? 'status bad' : 'status'}>{data.budget.spent === null ? '—' : `${pct} %`}</span></div>
       <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Gasto del mes" style={{ height: 8, borderRadius: 99, background: 'var(--inset)', marginTop: 14, overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: pct >= 90 ? 'var(--warning)' : 'var(--accent)' }} /></div>
       <p className="card-meta">Se suma el coste real de cada ejecución terminada y se reserva 1 USD por cada una en curso. Al llegar al tope no se lanza ninguna más. Es un límite de esta app: ponlo también en Apify (Settings → Billing → límite de gasto).</p>
       <p className="card-meta">{limitOrigin}{data.budget.error ? ` ${data.budget.error}` : ''}</p>
@@ -88,7 +88,7 @@ export default function ApifyTab({ owner, onSessionLost, goApis }: { owner: bool
         <button className="primary" disabled={working !== '' || !limit.trim() || Number(limit) < 1 || Number(limit) > 5000}>Guardar límite</button>
       </form>}
       <p className="card-meta" id="monthly-limit-hint">{dailyCount
-        ? `Se reparte entre los ${dailyCount} portales con búsqueda diaria: unos ${perPortal} USD por portal y mes, con un tope de ${RUN_CAP} USD por búsqueda. Van primero los que dan más ofertas aprobadas por dólar (lo recogido que no apruebas no justifica el gasto); si el mes no llega, la búsqueda se aplaza y la tarjeta del portal dice cuánto queda.`
+        ? `Se reparte entre los ${dailyCount} portales con búsqueda diaria: unos ${perPortal} USD por portal y mes, con un tope de ${usd(RUN_CAP)} por búsqueda. Van primero los que dan más ofertas aprobadas por dólar (lo recogido que no apruebas no justifica el gasto); si el mes no llega, la búsqueda se aplaza y la tarjeta del portal dice cuánto queda.`
         : 'En cuanto actives «Buscar cada día» en algún portal, el límite se reparte entre ellos por ofertas aprobadas por dólar.'}</p>
     </article>}
     {data?.portals && <>
@@ -105,7 +105,7 @@ export default function ApifyTab({ owner, onSessionLost, goApis }: { owner: bool
           <p className="card-meta" data-testid={`portal-priority-${p.id}`}><strong>Reparto del mes:</strong> {p.priority.note}</p>
           {owner ? <div className="admin-toolbar" style={{ margin: '8px 0' }}>
             <button disabled={working !== '' || !data.has_key} onClick={() => { if (window.confirm(`Prueba pequeña en ${p.name}: máximo 10 ofertas y un tope de ${TEST_CAP} USD. ¿Lanzarla?`)) void run(`test-${p.id}`, async () => (await post({ action: 'search_now', portal: p.id, test: true }) as { message: string }).message); }}>{working === `test-${p.id}` ? <LoaderCircle size={14} className="spin" /> : <Play size={14} />} Probar con 10 ofertas</button>
-            <button className="primary" disabled={working !== '' || !data.has_key} onClick={() => { if (window.confirm(`Buscar ofertas en ${p.name}. Gasta crédito de Apify: tope de ${RUN_CAP} USD por búsqueda (hasta ${p.maxItems} ofertas) y${data.budget.spent === null ? ' no se pudo leer lo gastado este mes' : ` este mes llevas ${data.budget.spent.toFixed(2)} de ${data.budget.limit} USD`}. ¿Seguir?`)) void run(`go-${p.id}`, async () => (await post({ action: 'search_now', portal: p.id }) as { message: string }).message); }}>{working === `go-${p.id}` ? <LoaderCircle size={14} className="spin" /> : <CloudDownload size={14} />} Buscar ahora</button>
+            <button className="primary" disabled={working !== '' || !data.has_key} onClick={() => { if (window.confirm(`Buscar ofertas en ${p.name}. Gasta crédito de Apify: tope de ${usd(RUN_CAP)} por búsqueda (hasta ${p.maxItems} ofertas) y${data.budget.spent === null ? ' no se pudo leer lo gastado este mes' : ` este mes llevas ${usd(data.budget.spent)} de ${usd(data.budget.limit)}`}. ¿Seguir?`)) void run(`go-${p.id}`, async () => (await post({ action: 'search_now', portal: p.id }) as { message: string }).message); }}>{working === `go-${p.id}` ? <LoaderCircle size={14} className="spin" /> : <CloudDownload size={14} />} Buscar ahora</button>
             <label className="check-label" style={{ flexDirection: 'row', alignItems: 'center' }}><input type="checkbox" checked={p.daily} disabled={working !== ''} onChange={e => { const on = e.target.checked; /* se lee ya: React restaura el valor controlado antes de que termine la petición */ void run(`daily-${p.id}`, async () => { await post({ action: 'portal_daily', portal: p.id, on }); return on ? `Búsqueda diaria activada en ${p.name}.` : `Búsqueda diaria desactivada en ${p.name}.`; }); }} /> Buscar cada día</label></div>
             : <p className="card-meta">Solo el propietario puede lanzar búsquedas. Búsqueda diaria: <strong>{p.daily ? 'activada' : 'desactivada'}</strong>.</p>}
           <PortalActors portal={p} owner={owner} busy={working !== ''} post={post} run={run} />
@@ -154,6 +154,6 @@ export default function ApifyTab({ owner, onSessionLost, goApis }: { owner: bool
       <thead><tr><th>Inicio</th><th>Actor</th><th>Estado</th><th className="num">Recogidos</th><th className="num">Coste (USD)</th><th>Detalle</th></tr></thead>
       <tbody>{data.runs.map(r => <tr key={r.id}><td>{fmt(r.started_at)}</td><td>{actorName(r.actor_id)}</td>
         <td><span className={r.status === 'SUCCEEDED' && r.finished_at ? 'status ok' : r.status === 'RUNNING' || r.status === 'SUCCEEDED' ? 'status' : 'status bad'}>{r.status === 'SUCCEEDED' && !r.finished_at ? 'Recogiendo' : RUN[r.status] ?? r.status}</span></td>
-        <td className="num">{r.harvested}</td><td className="num">{r.cost_usd != null ? Number(r.cost_usd).toFixed(3) : '—'}</td><td>{r.error ?? (r.finished_at ? `Terminó ${fmt(r.finished_at)}` : '')}</td></tr>)}</tbody></table></div>}
+        <td className="num">{r.harvested}</td><td className="num">{r.cost_usd == null ? '—' : usd(Number(r.cost_usd), 3)}</td><td>{r.error ?? (r.finished_at ? `Terminó ${fmt(r.finished_at)}` : '')}</td></tr>)}</tbody></table></div>}
   </section>;
 }

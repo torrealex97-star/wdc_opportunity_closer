@@ -4,7 +4,7 @@ import { LoaderCircle, RefreshCcw } from 'lucide-react';
 import sourceCatalog from '../lib/sourceCatalog.json';
 import { routesForCatalog, type CatalogLite } from '../lib/sourceRoutes';
 import { KIND_LABEL, kindOf, type SourceKind } from '../lib/sourceKinds';
-import { fmtInt } from '../lib/formatInt';
+import { int as num, usd } from '../lib/fmt';
 
 // Motor de fuentes: UNA tabla de todas las fuentes, separada en De pago / Gratuitas / Empresas. Cada fila: cómo está conectada (con su causa), qué
 // ha recogido y aprobado, y cuánto ha costado. Un hueco es «—» con su causa, nunca 0. Las acciones (probar la vía, conectarla) están en «Fuentes».
@@ -19,8 +19,7 @@ const HEALTH: Record<Health['state'], { text: string; cls: string }> = {
   conectada: { text: 'Conectada', cls: 'status ok' }, sin_via: { text: 'Sin vía verificada', cls: 'status' }, sin_clave: { text: 'Falta clave o saldo', cls: 'status bad' },
   mal_conectada: { text: 'Mal conectada', cls: 'status bad' }, sin_programar: { text: 'Sin programar', cls: 'status bad' }, sin_juzgar: { text: 'Ofertas sin juzgar', cls: 'status bad' },
 };
-const num = (v: number | null) => v === null ? '—' : fmtInt(v);
-const usd = (v: number | null) => v === null ? '—' : `${new Intl.NumberFormat('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)} US$`;
+
 
 export default function SourcesEngine({ onSessionLost, go }: { onSessionLost: () => void; go: (tab: 'sources' | 'apify' | 'companies') => void }) {
   const [data, setData] = useState<Payload | null>(null);

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, RefreshCcw } from 'lucide-react';
-import { fmtInt } from '../lib/formatInt';
+import { int as num } from '../lib/fmt';
 
 // Control total de fuentes en el Resumen (criterio del propietario, 2026-11-24): cuántas fuentes dan ofertas CUALIFICADAS y cuáles hay que trabajar,
 // con la causa, el siguiente paso y de quién es. Una fuente solo está «hecha» si cualifica en la ventana; un dato sin leer es «—», nunca 0.
@@ -13,7 +13,7 @@ const LABEL: Record<State, string> = {
 };
 const ORDER: State[] = ['cualificadas', 'recoge_sin_cualificar', 'sin_recoger', 'rota', 'necesita_dato', 'sin_via'];
 const OWNER = { claude: 'Lo trabajo yo', propietario: 'Te toca a ti' } as const;
-const num = (v: number | null) => v === null ? '—' : fmtInt(v);
+
 const SHOWN = 12;
 
 export default function SourceControl({ onSessionLost, goEngine }: { onSessionLost: () => void; goEngine: () => void }) {

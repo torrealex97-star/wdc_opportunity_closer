@@ -1,5 +1,6 @@
 // Reglas puras del gasto en medios de pago: cuánto es un límite válido y cómo se reparte entre las rutas
 // que quieren gastar. Sin red y sin estado, para poder probarlas y para que las use cualquier proveedor.
+import { usd } from './fmt';
 export const MIN_MONTHLY_USD = 1, MAX_MONTHLY_USD = 5000, DEFAULT_MONTHLY_USD = 10;
 // Lo mínimo que merece la pena lanzar: por debajo, se aplaza y se dice, no se lanza una búsqueda raquítica.
 export const MIN_RUN_USD = 0.5;
@@ -52,7 +53,7 @@ export function spendPlan(limitUsd: number, spentUsd: number | null, routes: Rou
     const cap = Math.min(runCapUsd, share);
     if (cap < MIN_RUN_USD) {
       // Lo que queda no da para otra búsqueda: se dice cuánto queda y cuánto hace falta, no se lanza.
-      for (const rest of ranked.slice(i)) deferred.push({ code: rest.code, reason: `quedan ${remaining.toFixed(2)} USD de ${limitUsd} USD este mes (mínimo ${MIN_RUN_USD} USD por búsqueda)` });
+      for (const rest of ranked.slice(i)) deferred.push({ code: rest.code, reason: `quedan ${usd(remaining)} de ${usd(limitUsd)} este mes (mínimo ${usd(MIN_RUN_USD)} por búsqueda)` });
       break;
     }
     caps[route.code] = cap; order.push(route.code); remaining = round2(remaining - cap);
@@ -130,7 +131,7 @@ export function paceRoutes(args: {
     const expected = route.expected_usd ?? DEFAULT_EXPECTED_RUN_USD;
     if (route.expected_usd === null) assumed.push(route.code);
     if (expected > remaining + 1e-9) {
-      deferred.push({ code: route.code, reason: `hoy quedan ${remaining.toFixed(2)} USD del ritmo diario (${allowance.toFixed(2)} USD al día; mes ${spentMonthUsd.toFixed(2)} de ${limitUsd} USD) y esta búsqueda cuesta ~${expected.toFixed(2)} USD: se retoma mañana` });
+      deferred.push({ code: route.code, reason: `hoy quedan ${usd(remaining)} del ritmo diario (${usd(allowance)} al día; mes ${usd(spentMonthUsd)} de ${usd(limitUsd)}) y esta búsqueda cuesta ~${usd(expected)}: se retoma mañana` });
       continue;
     }
     caps[route.code] = Math.min(runCapUsd, Math.max(MIN_RUN_USD, remaining)); order.push(route.code);

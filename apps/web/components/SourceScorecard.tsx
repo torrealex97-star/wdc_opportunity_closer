@@ -20,8 +20,9 @@ type Payload = {
   cost: { fx: { eur_per_usd: number; source: 'EUR_PER_USD' | 'BCE'; date: string | null } | null; unattributed_usd: number | null; error: string | null; note: string };
 };
 
-const num = (value: number | null) => value === null ? '—' : String(value);
-const rate = (value: number | null) => value === null ? '—' : value.toLocaleString('es', { maximumFractionDigits: 1 });
+import { dec, int, pct } from '../lib/fmt';
+const num = int;
+const rate = (value: number | null) => dec(value, 1);
 // Vía de la fuente por su prefijo de proveedor. No es una estimación de coste: el importe real está en
 // la columna de coste y en «APIs». Una fuente del motor sin prefijo es gratuita; las de pago llevan su
 // proveedor en el nombre (`apify-…`, `serpapi-…`, `brightdata-…`).
@@ -64,7 +65,7 @@ export default function SourceScorecard({ onSessionLost }: { onSessionLost: () =
     <p className="card-meta">Denominador: <strong>{data.basis}</strong>. Una raya (—) significa que no hay denominador o que no hay dato, no que el resultado sea cero. Nada se retira solo: la decisión sigue siendo tuya.</p>
     <div className="scorecard-totals">
       <span><strong>{data.totals.sources}</strong> fuentes</span>
-      <span><strong>{data.totals.ingested.toLocaleString('es')}</strong> anuncios vivos</span>
+      <span><strong>{num(data.totals.ingested)}</strong> anuncios vivos</span>
       <span><strong>{data.totals.sent}</strong> enviadas</span>
       <span><strong>{data.totals.responded}</strong> respuestas</span>
       <span><strong>{data.totals.interviews}</strong> entrevistas</span>
@@ -75,9 +76,9 @@ export default function SourceScorecard({ onSessionLost }: { onSessionLost: () =
     </div>
     {data.truncated && <p className="inline-hint">Se leyó hasta el tope de candidaturas: las cifras son un mínimo, no el total.</p>}
     <div className="source-dashboard" data-testid="source-dashboard">
-      <article className="dash-kpi"><span className="eyebrow">ANUNCIOS VIVOS</span><strong>{data.totals.ingested.toLocaleString('es')}</strong><p>{data.totals.sources} fuentes con actividad · {data.totals.conclusive_sources} comparables (≥30 envíos)</p></article>
-      <article className="dash-kpi"><span className="eyebrow">ENVIADAS</span><strong>{data.totals.sent.toLocaleString('es')}</strong><p>{data.totals.prepared.toLocaleString('es')} candidaturas preparadas en el tablero</p></article>
-      <article className="dash-kpi"><span className="eyebrow">ENTREVISTAS</span><strong>{data.totals.interviews.toLocaleString('es')}</strong><p>{data.totals.responded.toLocaleString('es')} respuestas · {data.totals.offers.toLocaleString('es')} ofertas</p></article>
+      <article className="dash-kpi"><span className="eyebrow">ANUNCIOS VIVOS</span><strong>{num(data.totals.ingested)}</strong><p>{num(data.totals.sources)} fuentes con actividad · {num(data.totals.conclusive_sources)} comparables (≥30 envíos)</p></article>
+      <article className="dash-kpi"><span className="eyebrow">ENVIADAS</span><strong>{num(data.totals.sent)}</strong><p>{num(data.totals.prepared)} candidaturas preparadas en el tablero</p></article>
+      <article className="dash-kpi"><span className="eyebrow">ENTREVISTAS</span><strong>{num(data.totals.interviews)}</strong><p>{num(data.totals.responded)} respuestas · {num(data.totals.offers)} ofertas</p></article>
       <article className="dash-kpi is-money"><span className="eyebrow">GASTO REGISTRADO</span><strong>{money(data.totals.cost_eur)}{data.totals.cost_partial ? '*' : ''}</strong><p>{unit(data.totals.per_send_eur)} por envío · {unit(data.totals.per_interview_eur)} por entrevista</p></article>
     </div>
     <div className="dash-bars" data-testid="scorecard-bars">
@@ -166,7 +167,7 @@ export default function SourceScorecard({ onSessionLost }: { onSessionLost: () =
     {data.cost.error && <p className="inline-hint" role="alert">{data.cost.error}</p>}
     <p className="card-meta">{data.cost.note}</p>
     {fx
-      ? <p className="card-meta">Tipo de cambio: 1 USD = {fx.eur_per_usd.toLocaleString('es', { maximumFractionDigits: 4 })} € ({fx.source === 'BCE' ? `BCE${fx.date ? `, ${fx.date}` : ''}` : 'fijado en EUR_PER_USD'}).</p>
+      ? <p className="card-meta">Tipo de cambio: 1 USD = {dec(fx.eur_per_usd, 4)} € ({fx.source === 'BCE' ? `BCE${fx.date ? `, ${fx.date}` : ''}` : 'fijado en EUR_PER_USD'}).</p>
       : <p className="card-meta">Sin tipo de cambio EUR/USD: el coste queda en dólares registrados y las columnas en € en «—».</p>}
     {data.cost.unattributed_usd !== null && data.cost.unattributed_usd > 0 && <p className="card-meta">{usd(data.cost.unattributed_usd)} de Apify no se pudieron atribuir a una fuente (su actor ya no está en la tabla).</p>}
     {data.totals.cost_partial && <p className="card-meta">* Coste mínimo: alguna ejecución no informó su importe, así que el total real puede ser mayor.</p>}

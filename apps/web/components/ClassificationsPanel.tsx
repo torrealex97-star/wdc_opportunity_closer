@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { BrainCircuit, RefreshCcw } from 'lucide-react';
 import { request } from './client';
+import { dateTime, dec, int } from '../lib/fmt';
 import { ROLE_LABELS } from '../lib/vocabulary';
 import type { components } from '../../../packages/contracts/api';
 
@@ -9,7 +10,7 @@ type Item = { id: string; job_id: string; status: string; title: string; company
 type Status = components['schemas']['ClassificationStatus'];
 const FAMILIES: Record<string, string> = { ...ROLE_LABELS, not_sales: 'No comercial', uncertain: 'Sin base para decidir' };
 const STATES: Record<string, string> = { queued: 'En cola', running: 'Clasificando', completed: 'Completada', failed: 'Fallida', uncertain: 'Interrumpida' };
-const date = (value?: string | null) => value ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '—';
+const date = dateTime;
 
 // Admin overview of every AI classification: state, family, evidence, cost signals.
 // Nothing here silently treats the model as truth; failures stay visible.
@@ -33,7 +34,7 @@ export default function ClassificationsPanel() {
     {error && <div className="alert error" role="alert">{error}</div>}
     <div className="run-progress classification-summary">
       <strong>Motor: {status?.enabled ? 'activado' : 'desactivado'} <span className="muted">· {status?.has_token ? 'clave guardada' : 'sin clave'}</span> · {status?.model} · {status?.used_today}/{status?.daily_limit} hoy</strong>
-      <span className="muted">{completed.length} completadas · {failed.length} con aviso · {tokens.toLocaleString('es')} tokens acumulados</span>
+      <span className="muted">{completed.length} completadas · {failed.length} con aviso · {int(tokens)} tokens acumulados</span>
       <div className="source-actions"><button disabled={busy} onClick={refresh}><RefreshCcw size={15} /> Actualizar</button></div>
     </div>
     {!items.length && !busy ? <div className="empty"><BrainCircuit size={32} strokeWidth={1.3} /><h3>Todavía no hay clasificaciones.</h3><p>Usa «Clasificar con IA» en el detalle de una oferta cuyo título no encaje en el vocabulario.</p></div> :
@@ -46,7 +47,7 @@ export default function ClassificationsPanel() {
             <span className={`source-tag ${item.status === 'completed' ? 'ok' : ''}`}>{STATES[item.status] || item.status}</span>
             {item.result && <span className="source-tag family">{FAMILIES[item.result.role_family] || item.result.role_family}</span>}
             {item.result && <span className="source-tag">confianza {item.result.confidence}</span>}
-            {item.latency_ms != null && <span className="source-tag">{(item.latency_ms / 1000).toFixed(1)} s</span>}
+            {item.latency_ms != null && <span className="source-tag">{dec(item.latency_ms / 1000, 1)} s</span>}
             {item.usage && <span className="source-tag">{(item.usage.input_tokens || 0) + (item.usage.output_tokens || 0)} tokens</span>}
           </div>
           {item.result?.reason && <p className="muted" style={{ marginTop: 8, fontSize: 12 }}>{item.result.reason}</p>}

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, RefreshCw } from 'lucide-react';
-import { fmtInt } from '../lib/formatInt';
+import { date, dec, int as num, pct, usd } from '../lib/fmt';
 
 // Muestra por fuente: ofertas únicas recogidas frente al objetivo de 1.000 antes de juzgar una fuente de pago. Mientras no
 // se llegue, la lectura es «sin conclusión»: no se recorta ni se pausa nada. Una raya (—) es «no se pudo contar», no cero.
@@ -24,8 +24,7 @@ const HEALTH: Record<NonNullable<Row['health']>['state'], { text: string; cls: s
   sin_juzgar: { text: 'Ofertas sin juzgar', cls: 'status bad' },
 };
 
-const num = (value: number | null) => value === null ? '—' : fmtInt(value);
-const usd = (value: number | null) => value === null ? '—' : `${new Intl.NumberFormat('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)} US$`;
+
 const STATE: Record<Row['state'], { text: string; cls: string }> = {
   sin_dato: { text: 'Sin dato', cls: 'status' },
   sin_conclusion: { text: 'Sin conclusión', cls: 'status' },
@@ -56,12 +55,12 @@ export default function SourceSample({ onSessionLost }: { onSessionLost: () => v
   return <section aria-label="Muestra por fuente" data-testid="source-sample">
     <h2 className="section-title">Salud y muestra por fuente</h2>
     <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }}>
-      Antes de decidir si una fuente de pago rinde, hacen falta al menos {fmtInt(data?.target ?? 1000)} ofertas recogidas con búsquedas de closer bien hechas. Con menos, la lectura es «sin conclusión», no «rinde mal», y no se recorta ni se pausa nada. {data?.basis ? `Se cuenta: ${data.basis}.` : ''}
+      Antes de decidir si una fuente de pago rinde, hacen falta al menos {num(data?.target ?? 1000)} ofertas recogidas con búsquedas de closer bien hechas. Con menos, la lectura es «sin conclusión», no «rinde mal», y no se recorta ni se pausa nada. {data?.basis ? `Se cuenta: ${data.basis}.` : ''}
     </p>
     {error && <div className="alert error" role="alert"><span>{error}</span> <button className="ghost" onClick={load} disabled={busy}><RefreshCw size={14} /> Reintentar</button></div>}
     {busy && !data ? <p className="muted"><LoaderCircle size={14} className="spin" /> Contando lo recogido por fuente…</p>
       : data && (data.rows.length === 0
-        ? <p className="empty">Todavía no hay fuentes con ofertas recogidas. Cuando una fuente recoja, aparecerá aquí con su avance hacia las {fmtInt(data.target)}.</p>
+        ? <p className="empty">Todavía no hay fuentes con ofertas recogidas. Cuando una fuente recoja, aparecerá aquí con su avance hacia las {num(data.target)}.</p>
         : <>
           {data.cost_note && <p className="inline-hint" role="status">{data.cost_note}</p>}
           {data.health_note && <p className="inline-hint" role="status">{data.health_note}</p>}
@@ -70,22 +69,22 @@ export default function SourceSample({ onSessionLost }: { onSessionLost: () => v
               <caption>Conexión, ofertas únicas recogidas, aprobadas y coste registrado por fuente</caption>
               <thead><tr><th scope="col">Fuente</th><th scope="col">Conexión</th><th scope="col">Recogidas</th><th scope="col">Aprobadas</th><th scope="col">% aprobadas</th><th scope="col">Coste</th><th scope="col">Aprobadas por US$</th><th scope="col">Lectura</th></tr></thead>
               <tbody>{data.rows.map(row => {
-                const pct = row.seen === null ? null : Math.min(100, Math.round((row.seen / data.target) * 100));
+                const share = row.seen === null ? null : Math.min(100, Math.round((row.seen / data.target) * 100));
                 return <tr key={row.source} data-source={row.source}>
-                  <th scope="row">{row.source}{row.since ? <span className="card-meta" style={{ display: 'block' }}>Desde {new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' }).format(new Date(row.since))}</span> : null}</th>
+                  <th scope="row">{row.source}{row.since ? <span className="card-meta" style={{ display: 'block' }}>Desde {date(row.since)}</span> : null}</th>
                   <td data-label="Conexión">{row.health ? <><span className={HEALTH[row.health.state].cls} data-health={row.health.state}>{HEALTH[row.health.state].text}</span><span className="card-meta" style={{ display: 'block' }}>{row.health.cause}{row.health.state === 'conectada' ? '' : ` Siguiente paso: ${row.health.next}`}</span></> : '—'}</td>
                   <td data-label="Recogidas" className="num">
                     {row.seen === null ? '—' : <div>
                       <div role="progressbar" aria-valuemin={0} aria-valuemax={data.target} aria-valuenow={Math.min(row.seen, data.target)} aria-label={`Recogidas de ${row.source}: ${num(row.seen)} de ${num(data.target)}`} style={{ height: 8, borderRadius: 99, background: 'var(--inset)', overflow: 'hidden', minWidth: 80 }}>
-                        <div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent)' }} />
+                        <div style={{ width: `${share}%`, height: '100%', background: 'var(--accent)' }} />
                       </div>
                       <span className="card-meta" style={{ display: 'block' }}>{num(row.seen)} de {num(data.target)}</span>
                     </div>}
                   </td>
                   <td data-label="Aprobadas" className="num">{num(row.approved)}</td>
-                  <td data-label="% aprobadas" className="num">{row.approved_pct === null ? '—' : `${row.approved_pct.toLocaleString('es')} %`}</td>
+                  <td data-label="% aprobadas" className="num">{row.approved_pct === null ? '—' : pct(row.approved_pct)}</td>
                   <td data-label="Coste" className="num">{usd(row.cost_usd)}</td>
-                  <td data-label="Aprobadas por US$" className="num">{row.approved_per_usd === null ? '—' : row.approved_per_usd.toLocaleString('es')}</td>
+                  <td data-label="Aprobadas por US$" className="num">{row.approved_per_usd === null ? '—' : dec(row.approved_per_usd, 1)}</td>
                   <td data-label="Lectura"><span className={STATE[row.state].cls}>{STATE[row.state].text}</span><span className="card-meta" style={{ display: 'block' }}>{row.note}</span></td>
                 </tr>;
               })}</tbody>

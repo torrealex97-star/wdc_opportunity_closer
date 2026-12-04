@@ -4,6 +4,7 @@
 // de pago puede pasar días sin correr aunque esté bien conectada, y entonces nunca acumula muestra (1.000 ofertas) para
 // poder juzgarla. El mínimo diario hace que cada etapa conectada corra un poco CADA DÍA, con un tope propio pequeño: no es
 // una cuota de resultados, es muestra. Módulo puro: sin red, sin Supabase, sin entorno propio (el entorno entra por parámetro).
+import { usd } from './fmt';
 
 /** Horas sin una ejecución buena de la etapa a partir de las cuales toca su mínimo. */
 export const FLOOR_HOURS = 20;
@@ -36,7 +37,7 @@ export function globalCheck(parts: Array<number | null>, cap: number, nextUsd = 
   }
   const spent = (parts as number[]).reduce((sum, part) => sum + part, 0);
   if (spent + nextUsd > cap + 1e-9) {
-    return { ok: false, reason: `Tope global del mes: quedan ${Math.max(0, cap - spent).toFixed(2)} USD de ${cap} USD entre todos los proveedores.`, spent, cap };
+    return { ok: false, reason: `Tope global del mes: quedan ${usd(Math.max(0, cap - spent))} de ${usd(cap)} entre todos los proveedores.`, spent, cap };
   }
   return { ok: true, spent, cap };
 }

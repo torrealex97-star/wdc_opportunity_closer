@@ -42,7 +42,7 @@ const PROVIDER_NAMES: Record<string, string> = { brightdata: 'Bright Data', serp
 const PAID = new Set(['apify', 'brightdata', 'serpapi', 'zenrows', 'scrapingbee']);
 const GROUP_ORDER: SourceGroup[] = ['multi', 'keyed', 'google', 'apify', 'other', 'none'];
 // Seis decimales: un gasto de 0,0015 USD no puede pintarse como «0 USD» (el coste de una búsqueda real).
-const usd = (value: number | null | undefined) => value === null || value === undefined ? '—' : `${value.toLocaleString('es', { maximumFractionDigits: 6 })} USD`;
+import { usd } from '../lib/money';
 
 export default function SourcesCenter({ sources, external = [], paused = [], engineDown = false, connections = [], paid = [], engine = null, owner = false, onOpenApis }: {
   sources: CloudSource[]; external?: ExtSource[]; paused?: string[]; engineDown?: boolean;
@@ -325,7 +325,7 @@ export default function SourcesCenter({ sources, external = [], paused = [], eng
       <label htmlFor="src-filter">Mostrar<select id="src-filter" value={filter} onChange={e => setFilter(e.target.value as Filter)}><option value="all">Todas</option><option value="cloud">En el motor cloud</option><option value="failed">Con fallo</option><option value="local">Fuera del cloud</option></select></label>
       <label htmlFor="src-cat">Categoría<select id="src-cat" value={category} onChange={e => setCategory(e.target.value)}><option value="">Todas</option>{categories.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
     </div>
-    {!shown.length ? <div className="empty"><h3>Ninguna fuente con estos filtros.</h3></div> : <div className="table-wrap"><table className="data-table">
+    {!shown.length ? <div className="empty"><h3>Ninguna fuente con estos filtros.</h3></div> : <div className="table-wrap"><table className="data-table" data-testid="sources-catalog">
       <thead><tr><th>Fuente</th><th>Categoría</th><th>Método</th><th>Estado</th><th className="num">Leídas</th><th className="num">Catálogo</th><th className="num">Elegibles</th></tr></thead>
       <tbody>{shown.slice(0, limit).map(row => <tr key={row.code}>
         <td className="primary-cell"><strong>{row.website ? <a href={row.website} target="_blank" rel="noopener noreferrer">{row.name}</a> : row.name}</strong><span>{row.code}</span>

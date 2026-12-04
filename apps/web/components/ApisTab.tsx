@@ -8,7 +8,7 @@ import WaterfallPanel from './WaterfallPanel';
 import SourceSample from './SourceSample';
 
 type Connection = { provider: string; name: string; configured: boolean; last4: string | null; updated_by: string | null; updated_at: string | null; last_test_at: string | null; last_test_ok: boolean | null; last_test_detail: string | null };
-const fmt = (v: string | null) => v ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(v)) : '—';
+import { dateTime as fmt, dec } from '../lib/fmt';
 // Gasto y rendimiento ya medidos para cada proveedor (mismo dato que «Resultados por fuente», agrupado
 // por quién cobra). La ruta del marcador es la que lee Apify, el respaldo de SerpApi y el tipo del BCE.
 type PerfPayload = {
@@ -16,7 +16,7 @@ type PerfPayload = {
   truncated: boolean;
   cost: { fx: { eur_per_usd: number; source: 'EUR_PER_USD' | 'BCE'; date: string | null } | null; error: string | null; unattributed_usd: number | null; note: string };
 };
-const int = (value: number | null) => value === null ? '—' : value.toLocaleString('es');
+import { int } from '../lib/fmt';
 const SPEND = new Set(['brightdata', 'jsearch', 'zenrows', 'scrapingbee']);
 // Lo que cuesta UNA prueba real de cada proveedor que cobra por petición, para no anunciar 0,002 a uno que cobra 0,0025.
 const PROBE_COST: Record<string, string> = { brightdata: '0,0015', jsearch: '0,0025', zenrows: '0,002', scrapingbee: '0,002' };
@@ -117,7 +117,7 @@ export default function ApisTab({ owner, onSessionLost }: { owner: boolean; onSe
           {perf.cost.unattributed_usd !== null && perf.cost.unattributed_usd > 0 && <p className="card-meta">{usd(perf.cost.unattributed_usd)} de Apify no se pudieron atribuir a una fuente (su actor ya no está en la tabla) y no están en la columna de gasto.</p>}
           {perfTotals.cost_partial && <p className="card-meta">* Gasto mínimo: alguna ejecución no informó su importe, así que el total real puede ser mayor.</p>}
           {perf.cost.fx
-            ? <p className="card-meta">Tipo de cambio: 1 USD = {perf.cost.fx.eur_per_usd.toLocaleString('es', { maximumFractionDigits: 4 })} € ({perf.cost.fx.source === 'BCE' ? `BCE${perf.cost.fx.date ? `, ${perf.cost.fx.date}` : ''}` : 'fijado en EUR_PER_USD'}).</p>
+            ? <p className="card-meta">Tipo de cambio: 1 USD = {dec(perf.cost.fx.eur_per_usd, 4)} € ({perf.cost.fx.source === 'BCE' ? `BCE${perf.cost.fx.date ? `, ${perf.cost.fx.date}` : ''}` : 'fijado en EUR_PER_USD'}).</p>
             : <p className="card-meta">Sin tipo de cambio EUR/USD: el gasto queda en dólares registrados y las columnas en € en «—».</p>}
         </>}
     <h2 className="section-title">Claves y conexiones</h2>

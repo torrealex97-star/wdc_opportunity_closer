@@ -20,7 +20,7 @@ async function call<T>(init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-const fmt = (value: string | null) => value ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '—';
+import { dateTime as fmt } from '../lib/fmt';
 // La fecha se pinta solo si hay evidencia. Sin ella no se inventa una revisión ni se deja un guion
 // indistinguible de «no se pudo leer»: se dice qué pasa con esa vía.
 const reviewLabel = (company: Company) => company.last_review

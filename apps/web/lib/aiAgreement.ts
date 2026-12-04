@@ -1,5 +1,6 @@
 import { pagedRest } from './supabaseAuth';
 import { isHumanReviewer, ORG } from './external';
+import { isApprovedStatus } from './offerStates';
 // Puerta de salida propuesta de shadow → live (informativa: NO activa nada por sí sola).
 export const MIN_PAIRS = 30;
 export const MAX_FALSE_APPROVE_RATE = 0.05;
@@ -17,7 +18,7 @@ export type Agreement = {
 const humanDecision = (r: AgreementRow): 'approve' | 'withdraw' | null => {
   // Cualquier revisor automático (IA, reglas, vigencia, cola de excepciones) queda fuera: no es contraste humano.
   if (!isHumanReviewer(r.reviewed_by)) return null;
-  if (r.editorial_status === 'approved' || r.editorial_status === 'published') return 'approve';
+  if (isApprovedStatus(r.editorial_status)) return 'approve';
   if (r.editorial_status === 'withdrawn') return 'withdraw';
   return null;
 };

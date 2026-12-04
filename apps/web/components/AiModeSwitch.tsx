@@ -5,7 +5,8 @@ import { LoaderCircle, RefreshCcw } from 'lucide-react';
 // Interruptor del revisor IA: «shadow» (solo anota) ↔ «live» (aprueba y retira sola, dentro del cupo diario).
 // Se ve siempre; cambiarlo es del propietario. El estado se escribe en texto (no solo color) y un fallo de lectura no es «apagado».
 type State = { mode: 'shadow' | 'live'; source: 'tabla' | 'entorno' | 'defecto'; updated_by: string | null; updated_at: string | null; error: string | null; owner: boolean };
-const fmt = (iso: string | null) => (iso ? new Intl.DateTimeFormat('es', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso)) : null);
+import { dateTime } from '../lib/fmt';
+const fmt = (iso: string | null) => (iso ? dateTime(iso) : null);
 
 export default function AiModeSwitch({ onSessionLost }: { onSessionLost: () => void }) {
   const [state, setState] = useState<State | null>(null);

@@ -19,8 +19,8 @@ const DECISION: Record<Stage['decision'], { text: string; cls: string }> = {
   'if-gap': { text: 'Solo si aún falta', cls: 'status' },
   skip: { text: 'No se lanza', cls: 'status' },
 };
-const num = (value: number | null) => value === null ? '—' : value.toLocaleString('es');
-const date = (value: string | null) => value ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : null;
+import { dateTime, int as num } from '../lib/fmt';
+const date = (value: string | null) => value ? dateTime(value) : null;
 
 export default function WaterfallPanel({ owner, onSessionLost }: { owner: boolean; onSessionLost: () => void }) {
   const [data, setData] = useState<Payload | null>(null);

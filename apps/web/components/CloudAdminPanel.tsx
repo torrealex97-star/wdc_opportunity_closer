@@ -1,14 +1,14 @@
 'use client';
+import { date } from '../lib/fmt';
 import { useEffect, useState } from 'react';
 import { draftFromDetail, sendable, type VersionPayload } from '../lib/reviewPayload';
 import { ROLE_OPTIONS } from '../lib/vocabulary';
+import { DERIVED_MEASURES, isApprovedStatus, lifecycleLabel, OFFER_STATES, offerStateLabel } from '../lib/offerStates';
 import { Check, ChevronRight, ExternalLink, Eye, LoaderCircle, RefreshCcw, Send, Sparkles, X } from 'lucide-react';
 
 // Panel de administración contra el ENGINE CLOUD (port fase 4). El navegador solo
 // habla con /api/admin/* y /api/admin/session (cookie HttpOnly del operador); el
 // token X-Admin-Token del engine vive en el servidor y nunca cruza al cliente.
-const EDITORIAL: Record<string, string> = { draft: 'Borrador', needs_review: 'A revisar', approved: 'Aprobada', published: 'Publicada', withdrawn: 'Retirada' };
-const ACTIVITY: Record<string, string> = { active: 'Activa', verifying: 'Verificando', closed: 'Cerrada' };
 const APPLICATION: Record<string, string> = { company_ats: 'ATS de la empresa', external_platform: 'Plataforma externa', marketplace: 'Marketplace', wdc_referral: 'Referida WDC', email: 'Email', contact_form: 'Formulario de contacto', community_contact: 'Contacto de comunidad', unknown: 'Sin determinar' };
 // Familias y etiquetas vienen de lib/vocabulary; aquí solo se añade la opción «sin clasificar».
 const ROLES: Array<{ value: string; label: string }> = [
@@ -22,7 +22,6 @@ type Verification = { result: 'open' | 'closed' | 'unknown'; method: string; che
 const VERDICT: Record<string, string> = { open: 'Activa en el origen', closed: 'Cerrada en el origen', unknown: 'No verificable ahora' };
 type Detail = Item & { version: number | null; version_payload: VersionPayload | null; job_snapshot: { title: string | null; company: string | null; location: string | null; salary: string | null; posted_at: string | null; source_url: string | null; source: string }; vigencia: { expires_at: string | null; activa: boolean }; verificacion: { last_verified_at: string | null; verified_until: string | null; status_reason: string | null } };
 type Counts = Record<string, number>;
-const date = (value?: string | null) => value ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' }).format(new Date(value)) : '—';
 const tag = (status: string) => ({ draft: 'source-tag', needs_review: 'review-tag', approved: 'source-tag ok', published: 'source-tag ok', withdrawn: 'source-tag' }[status] || 'source-tag');
 
 async function admin<T>(path: string, init?: RequestInit): Promise<T> {
@@ -127,7 +126,7 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
         method: 'PATCH',
         body: JSON.stringify({ editorial_status: status, version_payload: sendable(draft), locale: 'es', reviewed_by: 'admin-web' }),
       });
-      setNotice(`Guardado: ${EDITORIAL[status]} · versión ${outcome.version} creada.`);
+      setNotice(`Guardado: ${offerStateLabel(status)} · versión ${outcome.version} creada.`);
       setDetail(null);
       refresh(filter);
     } catch (err) { setError((err as Error).message); }
@@ -144,15 +143,15 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
     {notice && <div className="toast" role="status"><Check size={16} />{notice}</div>}
     <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
       <div className="stat-strip" style={{ margin: 0 }}>
-        <span title="Borradores que la máquina aún no ha clasificado más los que esperan tu revisión. Es la cola de trabajo: baja al pulsar «Clasificar y publicar solas»."><strong>{pending}</strong>Pendiente de clasificar</span>
+        <span title={`${OFFER_STATES.draft.label} + ${OFFER_STATES.needs_review.label.toLowerCase()}: lo que la máquina no ha cerrado más lo que espera tu revisión. Es la cola de trabajo: baja al pulsar «Clasificar y publicar solas».`}><strong>{pending}</strong>Pendiente de revisar</span>
         <span title={servable !== null
           ? 'Ofertas aprobadas o publicadas que pasan las mismas puertas que la vista de alumna (rol, español, mercado y vigencia): es literalmente lo que ella recibiría ahora.'
-          : 'El motor desplegado aún no calcula esta cifra con la vista de alumna; se verá con el próximo despliegue del engine.'}><strong>{servable ?? '—'}</strong>Servible a la alumna</span>
-        <span title="Retiradas por la puerta determinista o por ti. No se borran: un PATCH puede devolverlas a revisión."><strong>{discarded}</strong>Descartado</span>
+          : 'El motor desplegado aún no calcula esta cifra con la vista de alumna; se verá con el próximo despliegue del engine.'}><strong>{servable ?? '—'}</strong>{DERIVED_MEASURES.servible.label}</span>
+        <span title="Retiradas por la puerta determinista o por ti. No se borran: un PATCH puede devolverlas a revisión."><strong>{discarded}</strong>{OFFER_STATES.withdrawn.label}</span>
       </div>
       <div className="admin-toolbar" style={{ margin: 0 }}>
         <label htmlFor="review-filter" style={{ minWidth: 200 }}><select id="review-filter" aria-label="Filtrar por estado editorial" value={filter} onChange={e => setFilter(e.target.value as typeof filter)}>
-          {FILTERS.map(f => <option key={f} value={f}>{f ? EDITORIAL[f] : 'Todos los estados'}</option>)}
+          {FILTERS.map(f => <option key={f} value={f}>{f ? offerStateLabel(f) : 'Todos los estados'}</option>)}
         </select></label>
         <button className="primary" disabled={activating || busy} onClick={() => void autoClassify()} title="Reglas deterministas: perfil, español, mercado, frescura y enlace vivo. Publica lo verificado y retira lo que no encaja; solo lo dudoso llega a tu cola.">
           {activating ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />} Clasificar y publicar solas
@@ -174,8 +173,8 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
           <div className="job-company">{item.company} <span>· {item.source}</span></div>
           <button className="job-title" onClick={() => open(item)}>{item.original_title} <ChevronRight size={16} /></button>
           <div className="job-signals">
-            <span className={tag(item.editorial_status)}>{EDITORIAL[item.editorial_status]}</span>
-            <span className="source-tag">{ACTIVITY[item.opportunity_status]}</span>
+            <span className={tag(item.editorial_status)}>{offerStateLabel(item.editorial_status)}</span>
+            <span className="source-tag">{lifecycleLabel(item.opportunity_status)}</span>
             <span className="source-tag">{date(item.created_at)}</span>
           </div>
         </div>
@@ -184,9 +183,9 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
       {detail && draft && <div className="detail">
         <div className="detail-top"><span className="eyebrow">REVISIÓN EDITORIAL · catálogo cloud{detail.version ? ` · v${detail.version}` : ''}</span>
           <button className="icon-button" aria-label="Cerrar revisión" onClick={() => setDetail(null)}><X size={20} /></button></div>
-        <p className="job-company">{detail.job_snapshot.company} · {ACTIVITY[detail.opportunity_status]} · vigencia: {detail.vigencia.activa ? `activa hasta ${date(detail.vigencia.expires_at)}` : 'sin vigencia activa'}
+        <p className="job-company">{detail.job_snapshot.company} · {lifecycleLabel(detail.opportunity_status)} · vigencia: {detail.vigencia.activa ? `activa hasta ${date(detail.vigencia.expires_at)}` : 'sin vigencia activa'}
           {detail.verificacion?.last_verified_at && <span className="muted" style={{ fontSize: 12 }}> · verificado: {date(detail.verificacion.last_verified_at)}{detail.verificacion.verified_until ? ` · vigente hasta: ${date(detail.verificacion.verified_until)}` : ''}{detail.verificacion.status_reason ? ` · ${detail.verificacion.status_reason}` : ''}</span>}</p>
-        {verification && <p className="muted" style={{ fontSize: 12 }} role="status">{VERDICT[verification.result]} · {verification.reason_code} · vigente hasta: {date(verification.valid_until)} → {ACTIVITY[verification.opportunity_status]}{verification.next_step_enabled ? ' · CTA habilitado' : ' · CTA deshabilitado'}</p>}
+        {verification && <p className="muted" style={{ fontSize: 12 }} role="status">{VERDICT[verification.result]} · {verification.reason_code} · vigente hasta: {date(verification.valid_until)} → {lifecycleLabel(verification.opportunity_status)}{verification.next_step_enabled ? ' · CTA habilitado' : ' · CTA deshabilitado'}</p>}
         <h2>{draft.headline}</h2>
         <label>Título (headline)<input maxLength={180} value={draft.headline} onChange={e => setDraft({ ...draft, headline: e.target.value })} /></label>
         <label>Rol<em className="muted" style={{ fontSize: 11 }}>Vocabulario canónico</em>

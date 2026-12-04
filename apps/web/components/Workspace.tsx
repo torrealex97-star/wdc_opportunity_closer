@@ -6,6 +6,7 @@ import Sources from './Sources';
 import CollectionPanel from './CollectionPanel';
 import AIAnalysis from './AIAnalysis';
 import JobClassification from './JobClassification';
+import { date as shortDate, int } from '../lib/fmt';
 import ClassificationsPanel from './ClassificationsPanel';
 import ReviewPanel from './ReviewPanel';
 import type { components } from '../../../packages/contracts/api';
@@ -18,7 +19,7 @@ type Saved = components['schemas']['SavedSearch'];
 const defaults: Query = { role: 'digital_sales', keywords: '', market: 'any', language: 'es', require_spanish: true, work_mode: 'remote_hybrid', days: 10, salary_min: 0, salary_currency: 'EUR', salary_mode: 'prefer', include_unknown: true, sources: ['himalayas', 'weworkremotely', 'remotive', 'remoteok', 'arbeitnow', 'getonbrd-public', 'workingnomads', 'virtualvocations', 'remotejobs', 'jobicy', 'remotefirstjobs', 'jobspresso', 'ats-greenhouse-stripe', 'ats-ashby-pennylane', 'ats-teamtailor-producthackers'] };
 const roles = { digital_sales: 'Closers, setters y comercial online', sales: 'Ventas · búsqueda amplia', closer: 'Closer de ventas', setter: 'Setter / ADR-BDR', cold_caller: 'Cold Caller', management: 'Mando comercial', sdr: 'SDR', account_executive: 'Account executive', custom: 'Otro puesto' };
 const statuses: Record<string, string> = { queued: 'En cola', running: 'Buscando', completed: 'Completada', partial: 'Resultados parciales', failed: 'No disponible', cancelled: 'Cancelada' };
-const date = (value?: string | null) => value ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' }).format(new Date(value)) : 'Fecha sin confirmar';
+const date = (value?: string | null) => value ? shortDate(value) : 'Fecha sin confirmar';
 const active = (run: Run | null) => !!run && ['queued', 'running'].includes(run.status);
 
 async function api<T>(path: string, body?: unknown, method = 'POST'): Promise<T> {
@@ -32,7 +33,7 @@ async function api<T>(path: string, body?: unknown, method = 'POST'): Promise<T>
 
 function compensation(job: Job) {
   if (!job.salary_min && !job.salary_max) return 'Compensación no publicada';
-  const amount = (n: number) => new Intl.NumberFormat('es', { maximumFractionDigits: 0 }).format(n);
+  const amount = int;
   const period: Record<string, string> = { annual: 'año', yearly: 'año', monthly: 'mes', hourly: 'hora', weekly: 'semana' };
   return `${job.salary_min ? amount(job.salary_min) : 'Hasta'}${job.salary_max ? ` – ${amount(job.salary_max)}` : ''} ${job.salary_currency || ''}${job.salary_period ? ` / ${period[job.salary_period] || job.salary_period}` : ''}`;
 }
