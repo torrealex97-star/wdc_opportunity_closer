@@ -103,27 +103,27 @@ export const unlockerProvider = (value: unknown): value is UnlockerProvider =>
 //   · Browserless de código abierto (`ghcr.io/browserless/chromium`) en un servidor aparte: `POST {BROWSERLESS_URL}/content`
 //     con `{url}` devuelve el HTML. BROWSERLESS_URL (https) y BROWSERLESS_TOKEN. Licencia SSPL-1.0.
 // Precedencia: Obscura → Cloudflare → Browserless. Los dos últimos son Chromium y quedan como respaldo: si Obscura falla
-// y hay otro configurado, se usa (y se dice en el resultado del cron). Sin ninguna, esta vía no existe y se dice.
+// y hay otro configurado, se usa sin anunciarlo; la causa de Obscura solo se escribe si el respaldo también falla. Sin
+// ninguna configurada, esta vía no existe y se dice.
 const cfReady = (env: NodeJS.ProcessEnv) => /^[a-f0-9]{32}$/i.test((env.CF_BROWSER_ACCOUNT_ID ?? '').trim()) && Boolean((env.CF_BROWSER_TOKEN ?? '').trim());
 const browserlessReady = (env: NodeJS.ProcessEnv) => /^https:\/\//i.test((env.BROWSERLESS_URL ?? '').trim());
 export const browserConfigured = (env: NodeJS.ProcessEnv = process.env) => obscuraConfigured(env) || cfReady(env) || browserlessReady(env);
 export const browserName = (env: NodeJS.ProcessEnv = process.env) => obscuraConfigured(env) ? obscuraName : cfReady(env) ? 'Cloudflare Browser Rendering' : browserlessReady(env) ? 'Browserless' : null;
 
-export async function renderHtml(url: string, options: { timeoutMs?: number; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; socket?: ObscuraSocketFactory } = {}): Promise<string> {
-  const { timeoutMs = 20_000, fetchImpl = fetch, env = process.env, socket } = options;
+export async function renderHtml(url: string, options: { timeoutMs?: number; settleMs?: number; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; socket?: ObscuraSocketFactory } = {}): Promise<string> {
+  const { timeoutMs = 20_000, settleMs, fetchImpl = fetch, env = process.env, socket } = options;
   if (!/^https:\/\//i.test(url)) throw new BrightDataError('Solo se leen páginas HTTPS públicas', 422);
+  const fallback = cfReady(env) || browserlessReady(env);
   const problems: string[] = [];
   if (obscuraConfigured(env)) {
-    try { return await obscuraHtml(url, { timeoutMs, env, socket }); }
+    try { return await obscuraHtml(url, { timeoutMs, env, socket, settleMs }); }
     catch (err) {
-      const reason = (err as Error).message;
-      if (!cfReady(env) && !browserlessReady(env)) throw new BrightDataError(reason, (err as BrightDataError).status ?? null, 0);
-      problems.push(`Obscura: ${reason}`);
+      if (!fallback) throw new BrightDataError((err as Error).message, (err as BrightDataError).status ?? null, 0);
+      problems.push(`Obscura: ${(err as Error).message}`);
     }
   }
-  if (!cfReady(env) && !browserlessReady(env)) {
-    throw new BrightDataError(problems.length ? problems.join(' · ')
-      : 'Sin navegador propio: falta OBSCURA_URL (ws:// o wss:// del servidor CDP de Obscura), CF_BROWSER_ACCOUNT_ID + CF_BROWSER_TOKEN o BROWSERLESS_URL (https).', 422);
+  if (!fallback) {
+    throw new BrightDataError('Sin navegador propio: falta OBSCURA_URL (ws:// o wss:// del servidor CDP de Obscura), CF_BROWSER_ACCOUNT_ID + CF_BROWSER_TOKEN o BROWSERLESS_URL (https).', 422);
   }
   const cloudflare = cfReady(env);
   const name = cloudflare ? 'Cloudflare Browser Rendering' : 'Browserless';

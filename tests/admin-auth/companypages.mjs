@@ -205,6 +205,12 @@ await step('Obscura primero: CDP sin Chromium, HTML pintado por Runtime.evaluate
   assert.equal(fake.messages[3].params.expression, 'document.readyState', 'primero espera al documento terminado');
   assert.equal(fake.closed, true);
 
+  // El margen de pintado que pide el llamador tiene que llegar a Obscura: si `renderHtml` se lo traga, se queda el de por
+  // defecto (250 ms) y una página que se pinta despacio se lee a medias sin decirlo. 700 ms > defecto: un 250 aquí es rojo.
+  const started = Date.now();
+  await renderHtml('https://x.test/empleo', { env, socket: async () => new FakeObscuraSocket(), settleMs: 700 });
+  assert.ok(Date.now() - started >= 680, 'el margen de pintado del llamador llega a Obscura');
+
   let host = null;
   await renderHtml('https://x.test/empleo', { env: { OBSCURA_URL: 'http://127.0.0.1:9222' }, socket: async (endpoint) => { host = endpoint; return new FakeObscuraSocket(); }, settleMs: 0 });
   assert.equal(host, 'ws://127.0.0.1:9222/devtools/browser', 'una URL http del servidor se entiende como CDP');

@@ -47,26 +47,34 @@ export const obscuraName = 'Obscura';
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
+/** Fallo de esta vía: sin código HTTP ni intentos cobrados (Obscura no cobra por petición). */
+const providerError = (message: string) => new BrightDataError(message, null, 0);
+
 /** Conexión por defecto: el token va en `Authorization: Bearer`, como pide el servidor. */
 const defaultSocket: ObscuraSocketFactory = async (endpoint, token) => {
-  const fail = (message: string) => new BrightDataError(message, null, 0);
   if (token) {
     // La API `WebSocket` del navegador/Worker no acepta cabeceras; el Upgrade por `fetch` sí, y devuelve el socket
     // en `response.webSocket` cuando el servidor contesta 101.
     let response: Response;
     try {
       response = await fetch(endpoint, { headers: { Upgrade: 'websocket', Connection: 'Upgrade', Authorization: `Bearer ${token}` } });
-    } catch (err) { throw fail(`No se pudo contactar con Obscura en ${endpoint}: ${(err as Error).message}`); }
+    } catch (err) { throw providerError(`No se pudo contactar con Obscura en ${endpoint}: ${(err as Error).message}`); }
     const socket = (response as unknown as { webSocket?: ObscuraSocket }).webSocket;
-    if (!socket) throw fail(`Obscura no aceptó la conexión con token en ${endpoint} (HTTP ${response.status})`);
+    if (!socket) throw providerError(`Obscura no aceptó la conexión con token en ${endpoint} (HTTP ${response.status})`);
     return socket;
   }
   return await new Promise<ObscuraSocket>((resolve, reject) => {
     let socket: ObscuraSocket;
-    try { socket = new WebSocket(endpoint) as unknown as ObscuraSocket; } catch (err) { reject(fail(`No se pudo abrir ${endpoint}: ${(err as Error).message}`)); return; }
-    const timer = setTimeout(() => reject(fail(`Obscura no aceptó la conexión en ${endpoint} a tiempo`)), 8_000);
+    try { socket = new WebSocket(endpoint) as unknown as ObscuraSocket; }
+    catch (err) { reject(providerError(`No se pudo abrir ${endpoint}: ${(err as Error).message}`)); return; }
+    // Si no abre a tiempo o falla, se cierra aquí: un socket a medio abrir no se queda vivo detrás del error.
+    const giveUp = (message: string) => {
+      try { socket.close(); } catch { /* el socket ya puede estar cerrado */ }
+      reject(providerError(message));
+    };
+    const timer = setTimeout(() => giveUp(`Obscura no aceptó la conexión en ${endpoint} a tiempo`), 8_000);
     socket.addEventListener('open', () => { clearTimeout(timer); resolve(socket); });
-    socket.addEventListener('error', () => { clearTimeout(timer); reject(fail(`No se pudo conectar con Obscura en ${endpoint}`)); });
+    socket.addEventListener('error', () => { clearTimeout(timer); giveUp(`No se pudo conectar con Obscura en ${endpoint}`); });
   });
 };
 
@@ -90,11 +98,10 @@ export async function obscuraHtml(url: string, options: ObscuraOptions = {}): Pr
   const endpoint = obscuraEndpoint(env);
   if (!endpoint) throw new BrightDataError('Sin navegador Obscura: falta OBSCURA_URL (ws:// o wss:// del servidor CDP).', 422);
   const token = (env.OBSCURA_CDP_TOKEN ?? '').trim() || null;
-  const fail = (message: string) => new BrightDataError(message, null, 0);
 
   let ws: ObscuraSocket;
   try { ws = await socket(endpoint, token); }
-  catch (err) { throw err instanceof BrightDataError ? err : fail(`No se pudo conectar con Obscura en ${endpoint}: ${(err as Error).message}`); }
+  catch (err) { throw err instanceof BrightDataError ? err : providerError(`No se pudo conectar con Obscura en ${endpoint}: ${(err as Error).message}`); }
 
   const deadline = Date.now() + Math.max(timeoutMs, 1_000);
   const pending = new Map<number, Command>();
@@ -107,45 +114,47 @@ export async function obscuraHtml(url: string, options: ObscuraOptions = {}): Pr
     const command = pending.get(message.id);
     if (!command) return;
     pending.delete(message.id);
-    if (message.error) command.reject(fail(`Obscura ${command.method}: ${message.error.message ?? `error ${message.error.code}`}`));
+    if (message.error) command.reject(providerError(`Obscura ${command.method}: ${message.error.message ?? `error ${message.error.code}`}`));
     else command.resolve(message.result ?? {});
   });
 
   const send = (method: string, params: Record<string, unknown> = {}, sessionId?: string) => new Promise<Record<string, unknown>>((resolve, reject) => {
     const remaining = deadline - Date.now();
-    if (remaining <= 0) { reject(fail(`Obscura no respondió a ${method} a tiempo`)); return; }
+    if (remaining <= 0) { reject(providerError(`Obscura no respondió a ${method} a tiempo`)); return; }
     const id = ++nextId;
-    const timer = setTimeout(() => { if (pending.delete(id)) reject(fail(`Obscura no respondió a ${method} en ${Math.round(timeoutMs / 1_000)} s`)); }, remaining);
+    const timer = setTimeout(() => { if (pending.delete(id)) reject(providerError(`Obscura no respondió a ${method} en ${Math.round(timeoutMs / 1_000)} s`)); }, remaining);
     pending.set(id, { method, resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } });
     try { ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })); }
-    catch (err) { pending.delete(id); clearTimeout(timer); reject(fail(`Obscura no aceptó ${method}: ${(err as Error).message}`)); }
+    catch (err) { pending.delete(id); clearTimeout(timer); reject(providerError(`Obscura no aceptó ${method}: ${(err as Error).message}`)); }
   });
+
+  /** Valor de una expresión leída en la pestaña; CDP lo devuelve en `result.result.value` con `returnByValue`. */
+  const evaluate = async (expression: string, sessionId: string) =>
+    ((await send('Runtime.evaluate', { expression, returnByValue: true }, sessionId)).result as { value?: unknown } | undefined)?.value;
 
   let targetId: string | null = null;
   try {
     const created = await send('Target.createTarget', { url: 'about:blank' });
     targetId = typeof created.targetId === 'string' ? created.targetId : null;
-    if (!targetId) throw fail('Obscura no devolvió la pestaña creada');
+    if (!targetId) throw providerError('Obscura no devolvió la pestaña creada');
     const attached = await send('Target.attachToTarget', { targetId, flatten: true });
     const sessionId = typeof attached.sessionId === 'string' ? attached.sessionId : null;
-    if (!sessionId) throw fail('Obscura no abrió la sesión de la pestaña');
+    if (!sessionId) throw providerError('Obscura no abrió la sesión de la pestaña');
     await send('Page.navigate', { url }, sessionId);
 
     // Se espera al documento terminado, con su propio presupuesto: si no llega, se lee lo que haya y, si está vacío,
     // el error lo dice. Una página que nunca termina no bloquea el cron.
     const settleDeadline = Math.min(deadline, Date.now() + Math.max(3_000, Math.floor(timeoutMs / 2)));
     while (Date.now() < settleDeadline) {
-      const state = await send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }, sessionId)
-        .then(result => (result.result as { value?: unknown } | undefined)?.value)
-        .catch(() => undefined);
+      // Un fallo al preguntar no corta la espera: el bucle ya está topado por el plazo y la lectura final da la causa.
+      const state = await evaluate('document.readyState', sessionId).catch(() => undefined);
       if (state === 'complete') break;
       await sleep(150);
     }
     if (settleMs > 0) await sleep(settleMs);
 
-    const evaluated = await send('Runtime.evaluate', { expression: 'document.documentElement.outerHTML', returnByValue: true }, sessionId);
-    const html = (evaluated.result as { value?: unknown } | undefined)?.value;
-    if (typeof html !== 'string' || !html.trim()) throw fail('Obscura devolvió una página vacía');
+    const html = await evaluate('document.documentElement.outerHTML', sessionId);
+    if (typeof html !== 'string' || !html.trim()) throw providerError('Obscura devolvió una página vacía');
     return html;
   } finally {
     if (targetId) await send('Target.closeTarget', { targetId }).catch(() => undefined);
