@@ -4,7 +4,11 @@
 // Uso: node --experimental-strip-types tests/engine/activate.mjs
 // No necesita red ni Cloudflare: el worker se importa desde el repo y D1 es un stub que
 // anota cada sentencia. Lo que se comprueba es la CONDUCTA de la ruta (qué escribe y qué
-// deja intacto), no la sintaxis de D1.
+// deja intacto), no la sintaxis de D1. La de la ventana SÍ se validó aparte contra D1 real de
+// workerd (2026-12-04, wrangler 4.149): 283 borradores → 283 filas, 510 → 400 (267 recientes +
+// 133 antiguos, sin solape), filtros de fuente e ids correctos. Ahí se vio que D1 rechaza un
+// `ORDER BY … LIMIT` suelto en la primera rama de un `UNION`, así que las dos ramas van envueltas
+// y la prueba fija esa forma.
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -203,6 +207,14 @@ const withdrawals = db => writes(db).filter(entry => /SET editorial_status='with
   assert.match(sweeps[0].sql, /ORDER BY c\.first_seen_at DESC/, 'la mayoría de la ventana son los recientes');
   assert.match(sweeps[0].sql, /ORDER BY c\.first_seen_at ASC/, 'un tercio de la ventana va a los más antiguos');
   assert.match(sweeps[0].sql, /UNION/, 'los dos tramos van en la misma consulta');
+  // Forma que D1 acepta de verdad: cada tramo envuelto en su subconsulta. Suelta, la primera rama
+  // con `ORDER BY … LIMIT` da «ORDER BY clause should come after UNION not before: SQLITE_ERROR».
+  const tramos = sweeps[0].sql.split(/\sUNION\s/);
+  assert.equal(tramos.length, 2, 'UNION (no UNION ALL): el borrador que cae en los dos tramos se juzga una vez');
+  for (const [tramo, orden] of [[tramos[0], 'DESC'], [tramos[1], 'ASC']]) {
+    assert.ok(tramo.trimStart().startsWith('SELECT * FROM ('), 'cada tramo va envuelto en su subconsulta');
+    assert.match(tramo, new RegExp(`ORDER BY c\\.first_seen_at ${orden} LIMIT \\d+\\)`), `la rama ${orden} lleva su LIMIT dentro`);
+  }
   assert.equal(body.considered, pool.length, 'un borrador presente en los dos tramos se juzga una vez');
 }
 
