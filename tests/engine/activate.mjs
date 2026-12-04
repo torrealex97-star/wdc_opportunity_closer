@@ -190,4 +190,20 @@ const withdrawals = db => writes(db).filter(entry => /SET editorial_status='with
   assert.match(versiones[0].sql, /WHERE EXISTS \(SELECT 1 FROM opportunities WHERE org_id=\? AND id=\? AND editorial_status=\?\)/, 'la versión tampoco se inserta si ya no es borrador');
 }
 
+// El barrido reserva parte de la ventana a los borradores MÁS ANTIGUOS. Solo por `first_seen_at DESC`
+// cada pasada volvía a mirar los mismos 400 más nuevos y el resto del pool no se juzgaba nunca: la
+// cola no bajaba por mucho que se pulsara «Clasificar y publicar solas».
+{
+  const pool = [row('old-1', offer('Closer de ventas', 'Madrid, España', SPAIN_TEXT)), row('new-1', offer('Closer de ventas', 'Madrid, España', SPAIN_TEXT))];
+  const db = fakeDb(pool);
+  const { status, body } = await activate(db, { dry_run: true });
+  assert.equal(status, 200);
+  const sweeps = db.log.filter(entry => entry.kind === 'all' && /FROM opportunities o/.test(entry.sql));
+  assert.equal(sweeps.length, 1, 'una sola lectura por pasada: la cuota del plan cuenta subrequests');
+  assert.match(sweeps[0].sql, /ORDER BY c\.first_seen_at DESC/, 'la mayoría de la ventana son los recientes');
+  assert.match(sweeps[0].sql, /ORDER BY c\.first_seen_at ASC/, 'un tercio de la ventana va a los más antiguos');
+  assert.match(sweeps[0].sql, /UNION/, 'los dos tramos van en la misma consulta');
+  assert.equal(body.considered, pool.length, 'un borrador presente en los dos tramos se juzga una vez');
+}
+
 console.log('PASS  motor: retira lo descartado en bloque, con motivo, y solo toca borradores');

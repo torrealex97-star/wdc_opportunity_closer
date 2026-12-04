@@ -63,6 +63,16 @@ bloqueado: no se programa sin ver la respuesta real); coste final de 5 ejecucion
 
 **Te toca a ti:** aprobar (o no) la prueba de `valig/linkedin-jobs-scraper` ≤ 0,50 USD como sustituto del actor de LinkedIn; decidir si se
 permite `search.torre.co`/`torre.ai` para el conector gratuito; `DAILY_CAP` sigue siendo decisión tuya.
+## 2026-12-04 · clasificación: por qué los números del panel no cuadraban
+
+- **Medido** (solo lectura, motor de producción, 11:06 UTC): `raw_items` 35.231 (31.586 de recogida + 3.645 de verificación), `catalog_entries` vigentes **9.312**, embudo **revisadas 2.393 · catálogo 9.312 · elegible 27 · seleccionada 5**. El panel del operador mostraba **13.933 borrador · 1.021 a revisar · 2.555 publicada · 13.743 retirada**.
+- **Causa 1 (de lectura):** el panel cuenta `COUNT(*) GROUP BY editorial_status` sobre `opportunities` sin mirar vigencia, cierre ni las puertas del embudo. Suma histórico: por eso «Publicada 2.555» no puede cuadrar con las ~450 que ve la alumna ni bajar al caducar anuncios.
+- **Causa 2 (defecto corregido):** `close-expired` solo cerraba `draft` y `needs_review`; una oferta **publicada** cuyo anuncio caducaba se quedaba en «Publicada» para siempre. Ahora incluye `approved` y `published` (prueba en rojo contra `HEAD`, verde con el cambio).
+- **Causa 3 (defecto corregido):** la activación barría siempre los 400 borradores **más recientes** (`first_seen_at DESC`), así que los antiguos no se juzgaban nunca y la cola no bajaba por muchas pasadas. Ahora la ventana reserva un tercio a los más antiguos —mismo reparto que `OLDEST_SHARE` en el backend— en **una sola consulta** (`UNION` de dos tramos), para no gastar un subrequest más por pasada.
+- **Panel:** contador nuevo **«Con anuncio vigente»** (aprobadas o publicadas que además conservan entrada de catálogo) y una nota que dice que los estados son histórico y que la clasificación trabaja por lotes (400 por pasada y cuota de escrituras).
+- **Verificación:** 26/26 pruebas de motor, `typecheck`, `npm run design`, `next build` y `handoff` en verde; la forma SQL de la ventana validada contra SQLite real (2 recientes + 1 antiguo, sin duplicados).
+- **Límites:** **no desplegado**: sin deploy el panel y el motor siguen como estaban. No se ha ejecutado `close-expired` ni una activación contra producción (no hay autorización). Y el hueco **27 elegibles frente a 2.555 publicadas** sigue sin explicar: falta medir las puertas del embudo una a una.
+
 ## 2026-12-04 · semilla: URLs muertas corregidas y ofertas contadas (directa vs Obscura)
 
 - **Corregidas o retiradas en su origen** (`apps/api/career/data/company_targets.json`, semilla regenerada con `scripts/export_company_pages.py`; pasa de 14 a 13 páginas): `le-wagon` cambia `join.com/companies/lewagon2` (404) por `https://lewagon.teamtailor.com/jobs` (HTTP 200, 177 KB, «Opportunities at Le Wagon», comprobado el 2026-12-04); `ironhack` e `ironhack-espana` se retiran a `manual` con la causa escrita, porque `jobs.ironhack.com` es un Teamtailor sin board (404 en `/`, `/jobs` y `/jobs.rss`) y no se encontró página propia viva. La base del motor no se toca: el cambio entra cuando se vuelvan a sembrar los objetivos.

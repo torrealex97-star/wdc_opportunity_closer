@@ -2118,9 +2118,9 @@ function activationBudget(env) {
 // desconocidos explícitos como 'No especificado'—, verifica la vigencia y PUBLICA
 // solo las verificadas `open`; el resto queda `needs_review` con la razón escrita.
 // `dry_run` (por defecto) no escribe nada: devuelve el plan para que el operador decida.
-// Cerrar lo caducado (petición del propietario, 2026-11-18): un borrador o una oferta de la cola
-// humana cuyo anuncio ya no está en el catálogo no puede salir a la alumna por mucha revisión que
-// reciba. Se retira con su motivo para que el panel no cuente como pendiente lo que nunca se
+// Cerrar lo caducado (petición del propietario, 2026-11-18): un borrador, una oferta de la cola
+// humana o una YA PUBLICADA cuyo anuncio ya no está en el catálogo no puede salir a la alumna por
+// mucha revisión que reciba. Se retira con su motivo para que el panel no cuente lo que nunca se
 // servirá. Reversible (UPDATE, no DELETE), idempotente (repetir devuelve 0) y declara el corte.
 const EXPIRED_REASON = 'caducada en el catálogo: la vista de alumna no la puede servir';
 async function handleAdminCloseExpired(request, env) {
@@ -2133,9 +2133,13 @@ async function handleAdminCloseExpired(request, env) {
   } catch { body = {}; }
   const dryRun = body.dry_run !== false;
   const limit = Math.min(Math.max(Number(body.limit) || 2000, 1), 5000);
-  const counts = { draft: 0, needs_review: 0, total: 0, withdrawn: 0 };
-  const truncated = { draft: false, needs_review: false };
-  for (const status of ['draft', 'needs_review']) {
+  // Publicadas y aprobadas incluidas (2026-12-04): antes solo se cerraban borradores y cola humana,
+  // así que «Publicada» seguía contando para siempre anuncios que la vista de alumna ya no podía
+  // servir. El panel decía 2.555 publicadas mientras el embudo solo servía decenas, y la cifra no
+  // bajaba nunca.
+  const counts = { draft: 0, needs_review: 0, approved: 0, published: 0, total: 0, withdrawn: 0 };
+  const truncated = { draft: false, needs_review: false, approved: false, published: false };
+  for (const status of ['draft', 'needs_review', 'approved', 'published']) {
     const rows = await db.prepare(`
       SELECT o.id AS id FROM opportunities o
       JOIN catalog_entries c ON c.org_id=o.org_id AND c.job_id=o.job_id
@@ -2208,7 +2212,14 @@ async function handleAdminActivate(request, env) {
   // lo que nunca se consideró.
   const days = 10; // la misma ventana de frescura de la superficie de alumna
 
-  const rows = await db.prepare(`
+  // Ventana del barrido: los más recientes Y una parte reservada a los más antiguos, en UNA sola
+  // consulta (una lectura por pasada: el plan cuenta subrequests). Solo por `first_seen_at DESC` se
+  // re-verificaban los mismos 400 más nuevos en cada pasada y el resto del pool (miles) no se
+  // juzgaba nunca: la cola de borradores no bajaba por mucho que se pulsara el botón. Es el mismo
+  // reparto que ya usa la clasificación del backend (`OLDEST_SHARE`).
+  const scanNewest = SCAN_LIMIT - Math.floor(SCAN_LIMIT / 3);
+  const scanOldest = Math.floor(SCAN_LIMIT / 3);
+  const poolSelect = `
     SELECT o.id AS opportunity_id, o.job_id, o.current_version_id, o.editorial_status, o.opportunity_status,
            p.id AS posting_id, p.source, p.payload AS posting_payload, c.expires_at, c.first_seen_at
       FROM opportunities o
@@ -2216,9 +2227,14 @@ async function handleAdminActivate(request, env) {
       JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
       JOIN catalog_entries c ON c.org_id=o.org_id AND c.job_id=o.job_id
      WHERE o.org_id=? AND o.editorial_status='draft' AND o.opportunity_status <> 'closed' AND c.expires_at > ?
-       ${source ? 'AND p.source=?' : ''} ${ids ? `AND o.id IN (${[...ids].map(() => '?').join(',')})` : ''}
-     ORDER BY c.first_seen_at DESC LIMIT ${SCAN_LIMIT}`)
-    .bind(ORG, now(), ...(source ? [source] : []), ...(ids ? [...ids] : [])).all();
+       ${source ? 'AND p.source=?' : ''} ${ids ? `AND o.id IN (${[...ids].map(() => '?').join(',')})` : ''}`;
+  const poolArgs = [ORG, now(), ...(source ? [source] : []), ...(ids ? [...ids] : [])];
+  // `UNION` (no `UNION ALL`) descarta el borrador que cae en los dos tramos: se juzga una vez.
+  const rows = await db.prepare(`
+    SELECT * FROM (${poolSelect} ORDER BY c.first_seen_at DESC LIMIT ${scanNewest})
+    UNION
+    SELECT * FROM (${poolSelect} ORDER BY c.first_seen_at ASC LIMIT ${scanOldest})`)
+    .bind(...poolArgs, ...poolArgs).all();
 
   const items = [];
   const counters = { published: 0, needs_review: 0, skipped: 0, withdrawn: 0, deferred: 0 };
@@ -12591,13 +12607,24 @@ export default {
          ORDER BY o.created_at DESC LIMIT ?`).bind(ORG, ...(status ? [status] : []), ...(source ? [source] : []), limit).all();
       const counter = await env.DB.prepare(`
         SELECT editorial_status, COUNT(*) AS n FROM opportunities WHERE org_id=? GROUP BY editorial_status`).bind(ORG).all();
+      // El recuento por estado suma HISTÓRICO: no baja cuando un anuncio caduca y por eso no cuadra
+      // con lo que ve la alumna. Este segundo número dice cuántas aprobadas o publicadas conservan
+      // anuncio vigente en el catálogo, que es el techo real de lo que se puede servir.
+      const servable = await env.DB.prepare(`
+        SELECT COUNT(*) AS n FROM opportunities o
+          JOIN catalog_entries c ON c.org_id=o.org_id AND c.job_id=o.job_id
+         WHERE o.org_id=? AND o.editorial_status IN ('approved','published') AND c.expires_at > ?`).bind(ORG, now()).all();
       const items = rows.results.map(r => {
         const payload = JSON.parse(r.payload);
         return { id: r.opportunity_id, job_id: r.job_id, original_title: payload.title ?? null, company: payload.company ?? null, source_url: payload.url ?? null,
           source: r.source, editorial_status: r.editorial_status, opportunity_status: r.opportunity_status,
           connection_type: r.connection_type, created_at: r.created_at, updated_at: r.updated_at };
       });
-      return Response.json({ items, total: rows.results.length, counts: Object.fromEntries(counter.results.map(c => [c.editorial_status, c.n])) }, { headers: corsHeaders(request) });
+      return Response.json({
+        items, total: rows.results.length,
+        counts: Object.fromEntries(counter.results.map(c => [c.editorial_status, c.n])),
+        servable: Number(servable.results?.[0]?.n ?? 0),
+      }, { headers: corsHeaders(request) });
     }
     if (url.pathname === '/api/offers') {
       // Refresco perezoso: si la última recogida es vieja, lanza una en segundo plano sin bloquear la lectura.

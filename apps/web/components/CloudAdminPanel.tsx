@@ -35,6 +35,9 @@ async function admin<T>(path: string, init?: RequestInit): Promise<T> {
 export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () => void }) {
   const [items, setItems] = useState<Item[]>([]);
   const [counts, setCounts] = useState<Counts>({});
+  // Aprobadas o publicadas con anuncio vigente: el techo de lo que la alumna puede recibir. Sin este
+  // número, «Publicada» se lee como «ofertas disponibles» y no cuadra con la vista de alumna.
+  const [servable, setServable] = useState<number | null>(null);
   const [total, setTotal] = useState(0);
   // La cola humana son las excepciones: los borradores los clasifica la máquina.
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('needs_review');
@@ -53,8 +56,8 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
 
   function refresh(status: (typeof FILTERS)[number] = filter) {
     setBusy(true);
-    admin<{ items: Item[]; total: number; counts: Counts }>(`opportunities?limit=50${status ? `&status=${status}` : ''}`)
-      .then(d => { setItems(d.items); setTotal(d.total); setCounts(d.counts ?? {}); setError(''); })
+    admin<{ items: Item[]; total: number; counts: Counts; servable?: number }>(`opportunities?limit=50${status ? `&status=${status}` : ''}`)
+      .then(d => { setItems(d.items); setTotal(d.total); setCounts(d.counts ?? {}); setServable(typeof d.servable === 'number' ? d.servable : null); setError(''); })
       .catch(err => { if ((err as Error).message.includes('Sesión')) onSessionLost(); setError((err as Error).message); })
       .finally(() => setBusy(false));
   }
@@ -131,7 +134,10 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     {notice && <div className="toast" role="status"><Check size={16} />{notice}</div>}
     <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
-      <div className="stat-strip" style={{ margin: 0 }}>{Object.entries(counts).map(([k, n]) => <span key={k}><strong>{n}</strong>{EDITORIAL[k] ?? k}</span>)}</div>
+      <div className="stat-strip" style={{ margin: 0 }}>
+        {Object.entries(counts).map(([k, n]) => <span key={k}><strong>{n}</strong>{EDITORIAL[k] ?? k}</span>)}
+        {servable !== null && <span title="Aprobadas o publicadas que además conservan anuncio vigente en el catálogo. Los estados de al lado cuentan todo el histórico y por eso no bajan cuando un anuncio caduca."><strong>{servable}</strong>Con anuncio vigente</span>}
+      </div>
       <div className="admin-toolbar" style={{ margin: 0 }}>
         <label htmlFor="review-filter" style={{ minWidth: 200 }}><select id="review-filter" aria-label="Filtrar por estado editorial" value={filter} onChange={e => setFilter(e.target.value as typeof filter)}>
           {FILTERS.map(f => <option key={f} value={f}>{f ? EDITORIAL[f] : 'Todos los estados'}</option>)}
@@ -142,6 +148,10 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
         <button disabled={busy || activating} onClick={() => refresh()}>{busy ? <LoaderCircle size={15} className="spin" /> : <RefreshCcw size={15} />} Actualizar</button>
       </div>
     </div>
+    <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
+      Los estados cuentan todo el histórico; «Con anuncio vigente» es lo que aún se puede servir a la alumna.
+      «Clasificar y publicar solas» trabaja por lotes: cada pasada mira hasta 400 borradores y verifica el enlace de los que caben en la cuota de escrituras.
+    </p>
     {progress && <p className="muted" role="status"><LoaderCircle size={14} className="spin" /> {progress}</p>}
     {busy && <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando…</p>}
     {!busy && !items.length ? <div className="empty"><Eye size={32} strokeWidth={1.3} /><h3>Nada que revisar con este filtro.</h3><p>El catálogo del engine llega aquí como borrador literal; sin textos inventados.</p></div> :

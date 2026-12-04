@@ -75,7 +75,7 @@ const writes = db => db.log.filter(entry => entry.kind === 'run' && /^UPDATE/.te
   const { status, body } = await closeExpired(db);
   assert.equal(status, 200);
   assert.equal(body.dry_run, true);
-  assert.deepEqual(body.counts, { draft: 2, needs_review: 1, total: 3, withdrawn: 0 });
+  assert.deepEqual(body.counts, { draft: 2, needs_review: 1, published: 0, approved: 0, total: 3, withdrawn: 0 });
   assert.equal(writes(db).length, 0, 'un plan no escribe');
 }
 
@@ -109,6 +109,28 @@ const writes = db => db.log.filter(entry => entry.kind === 'run' && /^UPDATE/.te
   const { body } = await closeExpired(db, { dry_run: true, limit: 2 });
   assert.equal(body.counts.draft, 2);
   assert.equal(body.truncated.draft, true);
+}
+
+// 6) Una oferta PUBLICADA cuyo anuncio ya caducó también se retira. Si no, «Publicada» cuenta para
+// siempre lo que la alumna ya no puede recibir: el panel decía 2.555 publicadas mientras el embudo
+// solo servía unas decenas, y la cifra no bajaba nunca.
+{
+  const db = fakeDb({ draft: [], needs_review: [], published: ['p1', 'p2'], approved: ['a1'] });
+  const { body } = await closeExpired(db, { dry_run: false });
+  assert.equal(body.counts.published, 2, 'las publicadas caducadas se cuentan');
+  assert.equal(body.counts.approved, 1, 'las aprobadas caducadas también');
+  assert.equal(body.counts.withdrawn, 3);
+  assert.equal(writes(db).length, 2, 'una escritura por estado con filas, no una por oferta');
+  for (const update of writes(db)) assert.match(update.sql, /AND editorial_status=\?/);
+}
+
+// 7) Y en el plan se declaran igual, sin escribir.
+{
+  const db = fakeDb({ draft: [], needs_review: [], published: ['p1'], approved: [] });
+  const { body } = await closeExpired(db, { dry_run: true });
+  assert.equal(body.counts.published, 1);
+  assert.equal(body.truncated.published, false);
+  assert.equal(writes(db).length, 0);
 }
 
 console.log('expiredqueue: OK');
