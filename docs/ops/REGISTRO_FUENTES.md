@@ -46,6 +46,33 @@ Las pasadas extra de GitHub Actions no son fiables: la de las 12:37 corrió a la
 descarta los programados con carga).
 
 
+## Páginas de empresa sin ofertas: causa de las 12 (2026-12-04)
+
+Medido sobre las 16 páginas de la semilla del cron, con lectura directa (UA del cron), HTML renderizado por Obscura
+0.2.8 y el extractor real (`extractJobPostings` con enlaces). Cuatro dieron ofertas (TripleTen 40, Product Hackers 3,
+Monest 3, ConquerX 1); estas doce, ninguna. Una página de **marketing** no es un fallo; un **listado con enlaces que
+nuestra regla no reconoce** sí se puede arreglar sin tocar la fuente.
+
+| Página | Causa | Evidencia medida |
+|---|---|---|
+| keepcoding | Marketing sin ofertas | 0 palabras «oferta/vacante/puesto», 18 `href="#"`, el único enlace propio es la misma página |
+| medical-hair | Marketing sin ofertas | 0 palabras de oferta, 10 `href="#"`, único enlace propio la misma página |
+| nuclio-digital-school | Lista ofertas, enlaces no extraíbles | **5** ofertas en `/oferta-empleo-<slug>/`; `JOB_PATH` exige `oferta-empleo/` con barra y no reconoce el guion |
+| bastida-farina | Lista ofertas, enlaces no extraíbles | **5** puestos en `/equipo/candidatos-*` y `/equipo/captacion-candidatos-*`; `JOB_PATH` no incluye `equipo` ni `candidatos` |
+| big-school | Lista ofertas, enlaces no extraíbles | **5** enlaces a `linkedin.com/jobs/view/…`; el extractor solo acepta el mismo host |
+| adalab | Necesita extractor propio | **0** enlaces de oferta de Adalab; 28 enlaces a categorías del portal (`/ofertas-trabajo/abogado`, `/ofertas-trabajo/barcelona`…): la URL es un perfil de empresa, no un listado |
+| factoria-f5 | Necesita extractor propio | **0** enlaces de oferta propias; 3 a categorías del portal; mismo caso de perfil de empresa |
+| mioti-tech-business-school | Necesita extractor propio | **2** ofertas en `mioti.factorial.es/job_posting/…` (host externo) más JS de Factorial: requiere el extractor del ATS, no enlaces |
+| insparya | Necesita extractor propio | iframe `insparya.factorial.com/embed/jobs`: las vacantes llegan del ATS, la página solo tiene 1 enlace propio |
+| hack-a-boss | Necesita extractor propio | incrusta una vista de Airtable (`airtable.com/app…/shr…`) y deja 15 `href="#"`: las vacantes no están en el HTML |
+| ironhack | URL muerta | 404 de Teamtailor en `/`, `/jobs` y `/jobs.rss`; ya retirada del cron (2026-12-04) |
+| le-wagon | URL muerta | `join.com/companies/lewagon2` 404; corregida a `lewagon.teamtailor.com/jobs`, que ese día publicaba 0 |
+
+**Recuento:** 2 de marketing · 3 con enlaces que la regla no reconoce (10 ofertas a la vista: 5 + 5, más 5 en
+LinkedIn) · 5 que necesitan extractor propio (2 Factorial, 1 Airtable, 2 perfiles de portal) · 2 URLs muertas, ya
+atendidas. Arreglar `JOB_PATH` para `oferta-empleo-<slug>` y `/equipo/candidatos-*` recuperaría las 10 de Nuclio y
+Bastida sin tocar ninguna fuente; los enlaces a LinkedIn son una decisión aparte (esa vía ya entra por Google Jobs).
+
 ## Lectura del 2026-12-03 (7 días, ~12:10 UTC)
 
 Embudo por fuente (nuevas / con perfil / aprobadas / % sobre perfil), con los borradores aún sin juzgar aparte:
