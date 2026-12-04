@@ -1,5 +1,6 @@
-// Cerrar lo caducado: borradores y cola humana cuyo anuncio ya no está en el catálogo se retiran
-// con su motivo, para que el panel no enseñe como pendiente lo que la vista de alumna no servirá.
+// Cerrar lo caducado: borradores, cola humana y ofertas ya aprobadas o publicadas cuyo anuncio no
+// está en el catálogo se retiran con su motivo, para que el panel no cuente como pendiente ni como
+// servible lo que la vista de alumna no puede dar.
 // Sin red ni Cloudflare: worker importado y D1 simulado.
 // Uso: node --experimental-strip-types tests/engine/expiredqueue.mjs
 import assert from 'node:assert/strict';

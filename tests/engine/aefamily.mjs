@@ -104,7 +104,8 @@ const activate = async (db, body) => {
 const businessWrites = db => db.log.filter(entry => entry.kind === 'run' && /^(INSERT|UPDATE|DELETE)/.test(entry.sql)
   && !/schema_version|CREATE TABLE/.test(entry.sql));
 
-// 4) Un AE en el pool no se publica ni se retira: queda igual y no gasta verificación ni escrituras.
+// 4) Un AE **sin sueldo a la vista** no se publica ni se retira: queda igual y no gasta verificación
+// ni escrituras. (Con sueldo sí se publica: `activate.mjs`, bloque del 2026-12-04.)
 {
   const pool = [row('opp-ae', offer('Account Executive')), row('opp-closer', offer('Closer de ventas'))];
   const db = fakeDb(pool);

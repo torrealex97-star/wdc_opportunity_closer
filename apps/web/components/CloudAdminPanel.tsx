@@ -36,12 +36,9 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
   const [items, setItems] = useState<Item[]>([]);
   const [counts, setCounts] = useState<Counts>({});
   // Lo que la alumna puede recibir AHORA. Lo calcula el engine con la misma función que pinta su
-  // vista (rol, idioma, mercado y vigencia), así que no puede discrepar del embudo; si no llega, se
-  // pinta «—» y nunca 0.
+  // vista (rol, idioma, mercado y vigencia), así que no puede discrepar del embudo. Es `null`
+  // cuando el engine desplegado aún no lo calcula así: se pinta «—» con su causa, nunca 0.
   const [servable, setServable] = useState<number | null>(null);
-  // Sin esta marca, el número es el COUNT(*) histórico de un engine anterior: no se pinta.
-  const [servableSource, setServableSource] = useState<string | null>(null);
-  const [total, setTotal] = useState(0);
   // La cola humana son las excepciones: los borradores los clasifica la máquina.
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('needs_review');
   const [busy, setBusy] = useState(true);
@@ -59,11 +56,10 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
 
   function refresh(status: (typeof FILTERS)[number] = filter) {
     setBusy(true);
-    admin<{ items: Item[]; total: number; counts: Counts; servable?: number; servable_source?: string }>(`opportunities?limit=50${status ? `&status=${status}` : ''}`)
+    admin<{ items: Item[]; counts: Counts; servable?: number; servable_source?: string }>(`opportunities?limit=50${status ? `&status=${status}` : ''}`)
       .then(d => {
-        setItems(d.items); setTotal(d.total); setCounts(d.counts ?? {});
-        setServable(typeof d.servable === 'number' ? d.servable : null);
-        setServableSource(typeof d.servable_source === 'string' ? d.servable_source : null);
+        setItems(d.items); setCounts(d.counts ?? {});
+        setServable(d.servable_source === 'student-surface' && typeof d.servable === 'number' ? d.servable : null);
         setError('');
       })
       .catch(err => { if ((err as Error).message.includes('Sesión')) onSessionLost(); setError((err as Error).message); })
@@ -149,9 +145,9 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
     <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
       <div className="stat-strip" style={{ margin: 0 }}>
         <span title="Borradores que la máquina aún no ha clasificado más los que esperan tu revisión. Es la cola de trabajo: baja al pulsar «Clasificar y publicar solas»."><strong>{pending}</strong>Pendiente de clasificar</span>
-        <span title={servableSource === 'student-surface'
+        <span title={servable !== null
           ? 'Ofertas aprobadas o publicadas que pasan las mismas puertas que la vista de alumna (rol, español, mercado y vigencia): es literalmente lo que ella recibiría ahora.'
-          : 'El motor desplegado aún no calcula esta cifra con la vista de alumna; se verá con el próximo despliegue del engine.'}><strong>{servableSource === 'student-surface' && servable !== null ? servable : '—'}</strong>Servible a la alumna</span>
+          : 'El motor desplegado aún no calcula esta cifra con la vista de alumna; se verá con el próximo despliegue del engine.'}><strong>{servable ?? '—'}</strong>Servible a la alumna</span>
         <span title="Retiradas por la puerta determinista o por ti. No se borran: un PATCH puede devolverlas a revisión."><strong>{discarded}</strong>Descartado</span>
       </div>
       <div className="admin-toolbar" style={{ margin: 0 }}>

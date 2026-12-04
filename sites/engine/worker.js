@@ -2283,9 +2283,8 @@ async function handleAdminActivate(request, env) {
     if (!p) { reject(row.opportunity_id, 'payload ilegible'); continue; }
     if (!derivedRole) { reject(row.opportunity_id, 'sin perfil comercial reconocible'); continue; }
     // Perfil genérico (AE / comercial): decisión del propietario del 2026-12-04 — se publica solo si
-    // el anuncio trae **sueldo a la vista**. Antes se saltaba siempre y cada pasada lo devolvía al
-    // borrador, así que engordaba la cola sin que nadie pudiera sacarlo de ahí. Sin sueldo no gasta
-    // publicación y sigue disponible para el operador con `publish_account_executive: true`.
+    // el anuncio trae **sueldo a la vista**; sin sueldo se salta con su motivo y no gasta
+    // publicación. Antes se saltaba siempre y cada pasada lo devolvía al borrador.
     const salary = typeof p.salary === 'string' ? p.salary.trim() : '';
     if (derivedRole === 'account_executive' && body.publish_account_executive !== true && !salary) {
       skip('ejecutivo comercial sin sueldo a la vista: no gasta publicación (opción publish_account_executive)');
