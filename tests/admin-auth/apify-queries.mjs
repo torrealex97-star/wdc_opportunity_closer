@@ -152,9 +152,15 @@ step('los actores sin hueco de fecha no declaran ventanas (no se inventan)', () 
   // Solo declaran ventana los que llevan el hueco en su plantilla; el resto no la admite y no se le supone.
   const declares = PORTALS.flatMap(p => p.recipes).filter(r => windowsFor(r.inputTemplate).length);
   assert.deepEqual(declares.map(r => r.actor).sort(), [
-    'cheap_scraper/linkedin-job-scraper', 'khadinakbar/jobs-scraper', 'openclawai/job-board-scraper', 'valig/linkedin-jobs-scraper',
-  ], 'los cuatro con hueco de fecha, y ninguno más');
+    // `curious_coder/linkedin-jobs-scraper` es el Buscador A de LinkedIn: declara `{{linkedin_window}}` por país desde el 01-dic.
+    'cheap_scraper/linkedin-job-scraper', 'curious_coder/linkedin-jobs-scraper', 'khadinakbar/jobs-scraper',
+    'openclawai/job-board-scraper', 'valig/linkedin-jobs-scraper',
+  ], 'los cinco con hueco de fecha, y ninguno más');
   for (const r of PORTALS.flatMap(p => p.recipes).filter(r => !declares.includes(r))) assert.deepEqual(windowsFor(r.inputTemplate), [], r.name);
+  assert.deepEqual(windowsFor(null), []);
+  assert.ok([...declares.map(r => r.inputTemplate), { x: '{{hours_old}}' }].every(t => windowsFor(t).every(h => h < 240)), 'ninguna ventana llega a 10 días');
+});
+
 step('Talent pide la descripción completa (`includeDetails`) y solo ofertas de ≤ 10 días; cobra por resultado, así que no sube el coste', () => {
   // Sin `includeDetails` el actor devuelve una referencia en vez de la descripción: 154 de 154 ofertas de Talent llegaron vacías (2026-12-03).
   const extras = inputExtrasFor('blackfalcondata/talent-com-jobs-scraper');
@@ -163,6 +169,7 @@ step('Talent pide la descripción completa (`includeDetails`) y solo ofertas de 
   assert.deepEqual(inputExtrasFor('misceres/indeed-scraper'), {}, 'otros actores no cambian');
   const src = readFileSync(new URL('../../apps/web/lib/apify.ts', import.meta.url), 'utf8');
   assert.match(src, /input = \{ \.\.\.input, \.\.\.inputExtrasFor\(actor\.actor\) \}/, 'startRun añade los extras a la entrada, con plantilla o adaptada');
+});
 
 step('repuestos añadidos el 2026-12-03: van al final de su cascada y reciben el campo que pide su esquema', () => {
   const vars = varsFor({ max_items: 10 }, { query: 'closer de ventas' });
@@ -187,8 +194,6 @@ step('repuestos del 2026-12-03 (2): cada portal recibe el campo de su esquema y 
   assert.deepEqual(last('milanuncios', 'rastriq/milanuncios-scraper'), { keywords: 'closer de ventas', fetchDetails: true, maxItems: 10 });
   assert.deepEqual(last('skool', 'crustapi/skool-content-scraper'), { startUrls: [], scrapePosts: true, scrapeMembers: false, scrapeComments: false, scrapeClassroom: false, maxPosts: 10 }, 'Skool exige `startUrls` en TEXTOS (direcciones de Fuentes) y `maxPosts` FIJO en 10: cobra por publicación y el tope del portal (100) costaría 3,5 USD');
   assert.deepEqual(last('multi', 'khadinakbar/jobs-scraper'), { queries: ['closer de ventas'], locations: ['España'], platforms: ['indeed', 'linkedin', 'glassdoor', 'google'], country: 'ES', isRemote: true, hoursOld: 240, maxResults: 10 }, '`country` en ISO y listas donde el esquema pide listas');
-  assert.deepEqual(windowsFor(null), []);
-  assert.ok([...declares.map(r => r.inputTemplate), { x: '{{hours_old}}' }].every(t => windowsFor(t).every(h => h < 240)), 'ninguna ventana llega a 10 días');
 });
 // 2026-12-01 (ciclo SOFIA, medido 14 d): apify-linkedin 341 ofertas, 0 de España. «A» corría SIN plantilla y LinkedIn le devolvía
 // EE. UU. en inglés; Fantastic.jobs con filtro de español daba 0. El propietario mandó una búsqueda de LinkedIn España
@@ -230,8 +235,6 @@ step('la regla elige sobre la lista real de LinkedIn: término del día, y si es
   const empty = { query: first.query, window_hours: 168, started_at: new Date(now - 30 * 3_600_000).toISOString(), status: 'SUCCEEDED', items_new: 0 };
   const next = pickSearch(terms, [empty], { now, windows: [168, 24], startIndex: dayIndex(now) });
   assert.deepEqual([next.query, next.window_hours, next.rule], [first.query, 24, 'otra_fecha']);
-});
-
 });
 
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);
