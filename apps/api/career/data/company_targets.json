@@ -210,10 +210,11 @@
   "sector": "Edtech · Formación digital",
   "country": "España / internacional",
   "ticket": "",
-  "careers_url": "https://jobs.ironhack.com/",
+  "careers_url": "",
   "priority": 1,
   "score": 3,
-  "monitoring": "careers_page"
+  "monitoring": "manual",
+  "note": "Retirada del cron de páginas el 2026-12-04: jobs.ironhack.com es un Teamtailor sin board (404 en /, /jobs y /jobs.rss) y no se encontró ninguna página de empleo propia viva; sin URL verificada no se rastrea."
  },
  {
   "slug": "le-wagon",
@@ -222,10 +223,11 @@
   "sector": "Edtech · Formación digital",
   "country": "Francia / España / internacional",
   "ticket": "Desde 7.400€ (referencia pública de una aplicación; sede/edición no especificada)",
-  "careers_url": "https://join.com/companies/lewagon2",
+  "careers_url": "https://lewagon.teamtailor.com/jobs",
   "priority": 1,
   "score": 3,
-  "monitoring": "ats_page"
+  "monitoring": "ats_page",
+  "note": "Board Teamtailor propio comprobado el 2026-12-04 (HTTP 200, 177 KB, «Opportunities at Le Wagon»); el anterior join.com/companies/lewagon2 devolvía 404. Ese día no publicaba ninguna oferta (0 con el extractor del cron), así que la página queda vigilada y la ausencia se declara, no se cuenta."
  },
  {
   "slug": "4geeks-academy",
@@ -606,10 +608,11 @@
   "sector": "Edtech · Formación digital",
   "country": "España",
   "ticket": "6.250–7.500 € (cohortes publicadas)",
-  "careers_url": "https://jobs.ironhack.com/",
+  "careers_url": "",
   "priority": 2,
   "score": 2,
-  "monitoring": "careers_page"
+  "monitoring": "manual",
+  "note": "Retirada del cron de páginas el 2026-12-04: la misma URL muerta que la ficha «ironhack» (Teamtailor 404 en /, /jobs y /jobs.rss); sin página propia viva no se rastrea."
  },
  {
   "slug": "eneb-escuela-de-negocios-europea-de-barcelona",

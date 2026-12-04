@@ -63,6 +63,14 @@ bloqueado: no se programa sin ver la respuesta real); coste final de 5 ejecucion
 
 **Te toca a ti:** aprobar (o no) la prueba de `valig/linkedin-jobs-scraper` ≤ 0,50 USD como sustituto del actor de LinkedIn; decidir si se
 permite `search.torre.co`/`torre.ai` para el conector gratuito; `DAILY_CAP` sigue siendo decisión tuya.
+## 2026-12-04 · semilla: URLs muertas corregidas y ofertas contadas (directa vs Obscura)
+
+- **Corregidas o retiradas en su origen** (`apps/api/career/data/company_targets.json`, semilla regenerada con `scripts/export_company_pages.py`; pasa de 14 a 13 páginas): `le-wagon` cambia `join.com/companies/lewagon2` (404) por `https://lewagon.teamtailor.com/jobs` (HTTP 200, 177 KB, «Opportunities at Le Wagon», comprobado el 2026-12-04); `ironhack` e `ironhack-espana` se retiran a `manual` con la causa escrita, porque `jobs.ironhack.com` es un Teamtailor sin board (404 en `/`, `/jobs` y `/jobs.rss`) y no se encontró página propia viva. La base del motor no se toca: el cambio entra cuando se vuelvan a sembrar los objetivos.
+- **Ofertas extraídas con el extractor del cron** (`extractJobPostings` con enlaces), mismas 16 URLs: **7 con la lectura directa frente a 47 con el HTML de Obscura**. Todo el salto está en `tripleten` (Comeet), 0 → 40; `product-hackers` (3/3), `conquer-blocks-conquerx` (1/1) y `monest-capital` (3/3) no cambian. Ninguna página da menos ofertas con Obscura.
+- **La 403 evitada aún no da ofertas:** Insparya se lee entera con Obscura (209.453 caracteres, 102 enlaces), pero solo 4 enlaces apuntan a la propia página y no hay `JobPosting`: **0 ofertas** con este extractor. Queda como pendiente de extractor propio, no como fuente resuelta.
+- 12 de las 16 páginas no dieron ninguna oferta por ninguna vía (200 con página de marketing, o listado sin enlaces de oferta), y el board corregido de Le Wagon también estaba a 0 ese día.
+- **Límites:** medido desde esta IP doméstica, no desde el egreso del Worker; una sola pasada por página.
+
 ## 2026-12-04 · medido: Obscura frente a la lectura directa en 16 páginas reales
 
 - **Qué se midió y cómo:** binario real `obscura 0.2.8` (aarch64-macos-stealth, en `/tmp`, fuera del repo), `serve --port 9333 --host 127.0.0.1 --stealth` (CDP `ws://127.0.0.1:9333/devtools/browser`), y las 16 URLs que el cron lee: 14 de `companyPagesSeed` más `bastida-farina` y `monest-capital` de la watchlist. Paso 1 = `fetch` con el UA del cron (`WDC-jobs/1.0`, 8 s); paso 2 = `obscuraHtml` del repo (25 s, margen de pintado por defecto). Nada se escribió en la base ni en el repo.
