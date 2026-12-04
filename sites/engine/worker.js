@@ -2282,13 +2282,13 @@ async function handleAdminActivate(request, env) {
     // Un payload que no se puede leer no se arregla desde una cola humana: se retira y se declara.
     if (!p) { reject(row.opportunity_id, 'payload ilegible'); continue; }
     if (!derivedRole) { reject(row.opportunity_id, 'sin perfil comercial reconocible'); continue; }
-    // Presupuesto de publicación (decisión del propietario, 2026-11-18): la familia genérica AE
-    // no se publica sola. Cada publicación cuesta ~6 escrituras y una verificación de enlace, y
-    // la vista de alumna no la sirve salvo opt-in. Queda en su estado y se publica con
-    // `publish_account_executive: true` si el operador la quiere. Mando y SDR conservan su
-    // publicación: tienen selector propio.
-    if (derivedRole === 'account_executive' && body.publish_account_executive !== true) {
-      skip('ejecutivo comercial genérico: no gasta publicación (opción publish_account_executive)');
+    // Perfil genérico (AE / comercial): decisión del propietario del 2026-12-04 — se publica solo si
+    // el anuncio trae **sueldo a la vista**. Antes se saltaba siempre y cada pasada lo devolvía al
+    // borrador, así que engordaba la cola sin que nadie pudiera sacarlo de ahí. Sin sueldo no gasta
+    // publicación y sigue disponible para el operador con `publish_account_executive: true`.
+    const salary = typeof p.salary === 'string' ? p.salary.trim() : '';
+    if (derivedRole === 'account_executive' && body.publish_account_executive !== true && !salary) {
+      skip('ejecutivo comercial sin sueldo a la vista: no gasta publicación (opción publish_account_executive)');
       continue;
     }
     if (role && derivedRole !== role) { skip(`perfil ${derivedRole} distinto del pedido (${role})`); continue; }
@@ -2314,7 +2314,7 @@ async function handleAdminActivate(request, env) {
       what_they_are_looking_for: [],
       what_you_would_do: [],
       why_it_may_be_interesting: [],
-      compensation_summary: typeof p.salary === 'string' && p.salary.trim() ? p.salary.trim().slice(0, 300) : 'No especificado',
+      compensation_summary: salary ? salary.slice(0, 300) : 'No especificado',
       location_summary: asText(p.location) ?? 'No especificado',
       language_requirements: lang.langES ? ['Español'] : ['Anuncio en inglés'],
       experience_summary: 'No especificado',

@@ -206,4 +206,24 @@ const withdrawals = db => writes(db).filter(entry => /SET editorial_status='with
   assert.equal(body.considered, pool.length, 'un borrador presente en los dos tramos se juzga una vez');
 }
 
+// Perfil genérico (AE / comercial): el propietario decidió el 2026-12-04 publicarlo cuando el anuncio
+// trae sueldo a la vista. Antes se saltaba SIEMPRE y se quedaba en borrador en cada pasada, así que
+// engordaba la cola de miles sin que nadie pudiera sacarla de ahí.
+{
+  const pool = [
+    row('ae-con-sueldo', offer('Account Executive', 'Madrid, España', SPAIN_TEXT, { salary: '40.000 € brutos/año' })),
+    row('ae-sin-sueldo', offer('Account Executive', 'Madrid, España', SPAIN_TEXT)),
+  ];
+  const db = fakeDb(pool);
+  const { status, body } = await activate(db, { dry_run: false, verify: false, market: 'any' });
+  assert.equal(status, 200);
+  assert.equal(body.counts.published, 1, 'el AE con sueldo a la vista se publica solo');
+  assert.equal(body.counts.skipped, 1, 'el que no trae sueldo no gasta publicación');
+  const skip = body.items.find(i => i.id === 'ae-sin-sueldo');
+  assert.match(skip.reason, /sueldo/, 'el motivo dice qué falta, no «sin perfil»');
+  const publicado = body.items.find(i => i.id === 'ae-con-sueldo');
+  assert.ok(publicado, 'el que sí trae sueldo entra');
+  assert.notEqual(publicado.action, 'skipped', 'y no se descarta por ser AE');
+}
+
 console.log('PASS  motor: retira lo descartado en bloque, con motivo, y solo toca borradores');
