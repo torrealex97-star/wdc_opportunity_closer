@@ -57,22 +57,24 @@ nuestra regla no reconoce** sí se puede arreglar sin tocar la fuente.
 |---|---|---|
 | keepcoding | Marketing sin ofertas | 0 palabras «oferta/vacante/puesto», 18 `href="#"`, el único enlace propio es la misma página |
 | medical-hair | Marketing sin ofertas | 0 palabras de oferta, 10 `href="#"`, único enlace propio la misma página |
-| nuclio-digital-school | Lista ofertas, enlaces no extraíbles | **5** ofertas en `/oferta-empleo-<slug>/`; `JOB_PATH` exige `oferta-empleo/` con barra y no reconoce el guion |
-| bastida-farina | Lista ofertas, enlaces no extraíbles | **5** puestos en `/equipo/candidatos-*` y `/equipo/captacion-candidatos-*`; `JOB_PATH` no incluye `equipo` ni `candidatos` |
+| nuclio-digital-school | **Arreglado (04-dic)**: lista de ofertas, ya extraíble | **5** ofertas en `/oferta-empleo-<slug>/`; `JOB_PATH` reconoce el slug desde el 04-dic (prueba en `companypages.mjs`). Pendiente: ver cuántas cualifican |
+| bastida-farina | **Arreglado (04-dic)**: lista de ofertas, ya extraíble | **5** puestos en `/equipo/candidatos-*` y `/equipo/captacion-candidatos-*`; `JOB_PATH` los reconoce desde el 04-dic |
 | big-school | Lista ofertas, enlaces no extraíbles | **5** enlaces a `linkedin.com/jobs/view/…`; el extractor solo acepta el mismo host |
 | adalab | Necesita extractor propio | **0** enlaces de oferta de Adalab; 28 enlaces a categorías del portal (`/ofertas-trabajo/abogado`, `/ofertas-trabajo/barcelona`…): la URL es un perfil de empresa, no un listado |
 | factoria-f5 | Necesita extractor propio | **0** enlaces de oferta propias; 3 a categorías del portal; mismo caso de perfil de empresa |
-| mioti-tech-business-school | Necesita extractor propio | **2** ofertas en `mioti.factorial.es/job_posting/…` (host externo) más JS de Factorial: requiere el extractor del ATS, no enlaces |
-| insparya | **Retirada: el ATS no publica ofertas** | la página solo incrusta `insparya.factorial.com/embed/jobs`; renderizado con Obscura, embed y portal dan **0** `job_posting`, **0** `JobPosting` y sitemap de **256 B** con solo la raíz. Con la 403 ya resuelta, no hay nada que extraer |
-| hack-a-boss | Necesita extractor propio | incrusta una vista de Airtable (`airtable.com/app…/shr…`) y deja 15 `href="#"`: las vacantes no están en el HTML |
+| mioti-tech-business-school | **Arreglado (04-dic)**: extractor propio de Factorial | **2** ofertas servidas en el HTML (`/job_posting/…`) con título, lugar, jornada y descripción (4.383 y 3.841 caracteres); la de prácticas publica «700 € Mensual». Ambas son de marketing/coordinación, no de closer |
+| insparya | **Retirada y confirmada (04-dic)**: el ATS no publica ofertas | la página solo incrusta `insparya.factorial.com/embed/jobs`; renderizado con Obscura, embed y portal dan **0** `job_posting`, **0** `JobPosting` y sitemap con solo la raíz. El portal dice «¿No hay posiciones disponibles?» y su único `li.job-offer-item` es una **candidatura espontánea** sin `data-job-postings-url`: el extractor de Factorial no la cuenta como puesto |
+| hack-a-boss | Necesita clave o exportación del propietario | incrusta la vista `airtable.com/app8yNx5KdbyIXhql/shrCJoXDz7lo1VO7g/tblXEOwYDc6JTbsqp`; esa página llega con `window.initData` y **ninguna fila**, y `readSharedViewData` responde **401 «No cookie presented»** (medido el 04-dic, también con las cookies de la página y su `csrf-token`). Sin clave no hay columnas que mapear y no se inventan |
 | ironhack | URL muerta | 404 de Teamtailor en `/`, `/jobs` y `/jobs.rss`; ya retirada del cron (2026-12-04) |
 | le-wagon | URL muerta | `join.com/companies/lewagon2` 404; corregida a `lewagon.teamtailor.com/jobs`, que ese día publicaba 0 |
 
-**Recuento:** 2 de marketing · 3 con enlaces que la regla no reconoce (10 ofertas a la vista: 5 + 5, más 5 en
-LinkedIn) · 4 que necesitan extractor propio (Factorial MIOTI, Airtable HACK A BOSS, 2 perfiles de portal) · 3 sin
-nada que extraer o con URL muerta (Insparya por ATS vacío, Ironhack y Le Wagon por 404, ya atendidas). Arreglar
-`JOB_PATH` para `oferta-empleo-<slug>` y `/equipo/candidatos-*` recuperaría las 10 de Nuclio y Bastida sin tocar
-ninguna fuente; los enlaces a LinkedIn son una decisión aparte (esa vía ya entra por Google Jobs).
+**Recuento (actualizado el 04-dic, con los extractores):** 2 de marketing · **Nuclio y Bastida ya se extraen** —las 10
+ofertas a la vista, con `JOB_PATH` arreglado el 04-dic—; sus 5 enlaces a LinkedIn siguen siendo una decisión aparte (esa
+vía ya entra por Google Jobs) · **MIOTI ya se extrae** con el extractor propio de Factorial (2 ofertas, con descripción) ·
+**HACK A BOSS no se puede leer** sin clave de Airtable o una exportación de la vista (401 sin sesión) · quedan **2
+perfiles de portal** (Adalab y Factoría F5) que necesitan extractor propio · 3 sin nada que extraer o con URL muerta
+(Insparya por ATS vacío —y su único elemento es una candidatura espontánea, que no cuenta como puesto—, Ironhack y Le
+Wagon por 404, ya atendidas).
 
 **Insparya, cerrado (2026-12-04):** con la página ya legible por Obscura, el portal Factorial no tiene ni una oferta
 publicada. No se escribe extractor: se retira del cron con la causa en su ficha (`monitoring: manual`). Un extractor

@@ -1,3 +1,29 @@
+## Cifras consecuentes en toda la app: un formato único y un solo «aprobada» — 2026-12-04
+
+- **Orden del propietario**: «Normalízalos todos, en toda la app los números, métricas, gastos, KPIs, fuentes, todo debe ser consecuente».
+- **Un solo formato** (*tested*): `apps/web/lib/fmt.ts` define `int` (punto de millares siempre, «1.000»), `dec`, `pct` («85 %»), `usd` («0,30 US$»), `eur` («1.234,56 €»), `date` y `dateTime`, con «—» para todo hueco. `lib/money.ts` pasa a delegar en él. Se retiraron los formateadores locales de ~20 pantallas (`nf`, `num`, `int`, `usd`, `fmt`, `toFixed`, `toLocaleString`) —Bandeja, Catálogo, Resumen, Fuentes/Control, APIs, Apify, Voz, Misión, Embudo, Métricas, Gastos, Alumnas, Workspace, progreso— y de los `lib/` que escriben texto para el panel (`providerBudget`, `spendPlan`, `spendFloor`, `apify`, `integrations`, `missionMetrics`, `apifyAuto`, `sourceControl`). Antes la misma cifra salía «1.000» o «1000», y un coste «0,03 US$», «0.03 USD» o «0,025 USD» según la pantalla.
+- **Un solo «aprobada»** (*tested*): `isApprovedStatus()` en `lib/offerStates.ts` sustituye las definiciones repetidas de `metrics`, `funnel`, `sourceControlData`, `missionMetrics`, `aiAgreement` y de las pantallas (Catálogo, Bandeja). `lifecycleLabel()` sustituye las tres copias del mapa de vigencia (`ReviewPanel`, `CloudAdminPanel`, `CatalogTab`), y el resultado de las acciones rápidas usa los nombres del diccionario (antes decía «En borrador», que no existe).
+- **Prueba en rojo → verde** (*tested*): `offerstates.mjs` pasa a **7/7** con dos guardianes: falla si alguien vuelve a escribir «aprobada o publicada» a mano en `lib/` o en un componente, y si un componente trae su propio formateador de números. Palabras clave actualizadas a la convención nueva: `ui.mjs` («0,00 US$ de 5,00 US$», «0,070 US$»), `paid-budget` («0,30 US$ de 10,00 US$»), `spendpace` («0,32 US$»), `brightdata` («0,00 US$»), `mission` («1,20 US$»).
+- **Base y fechas (segunda pasada)**: `fmt.ts` se apoya en `lib/formatInt.ts` (enteros) y en `lib/money.ts` (`money`, `usd` 2–4 decimales, `unit` 4), que vuelve a ser independiente; se añaden `date`, `dateYear`, `dateTime` y `month` con zona opcional, y las siete pantallas que aún tenían `Intl.DateTimeFormat` propio (Gastos, Alumnas, Personas, Direcciones, Resumen/Embudo, Misión, Métricas) pasan a usarlas, conservando su zona (UTC en las series, `Europe/Madrid` en Alumnas). La precisión no cambia: el coste por oferta válida sigue a 3 decimales y el gasto por proveedor a 2–4; la prueba de `offerstates` ya vigila también las fechas del panel.
+- **Evidencia** (*tested*): `typecheck` **0**, `design` **OK**, `build` **exit=0**, interfaz **22/22** en navegador contra la app compilada con mocks, `offerstates` **7/7**, `companypages` **23/23**, y verdes `source-scorecard`, `sourcesample`, `spendfloor`, `spendpace`, `brightdata`, `mission` y `orphan-refs`.
+- **Límites**: no se ejecutó la suite completa (`run.sh`) ni `flow.mjs`. `tests/paid-budget.mjs` sigue **rojo por algo anterior a este cambio**: su línea 89 exige que `apifyAuto.ts` llame a `spendPlan(`, pero desde antes ya usa `paceRoutes` (comprobado con `git show HEAD:`); no lo toqué para no maquillar la prueba. Las fechas de la zona de alumna con calendario de Madrid (`StudentPractice`, `StudentChallenges`, `StudentsTab`) conservan su `Intl` con `Europe/Madrid` a propósito: unificarlas a la zona del navegador correría días. Las copias sin seguimiento `* 2.tsx`/`* 2.ts` del árbol siguen con los formateadores viejos: no las importa la app y no se editaron.
+
+## Panel, incremento 1 de la propuesta: un diccionario único de estados y un dueño por cifra — 2026-12-04
+
+- **Orden del propietario**: «Vale, impleméntalo» sobre la revisión de las 16 pantallas del panel. Se hace el **incremento 1** de los cinco propuestos en el documento (diccionario y dueños, sin tocar el layout); los otros cuatro siguen pendientes.
+- **Qué cambia** (*tested*): `apps/web/lib/offerStates.ts` es el único sitio donde se nombran los estados —`draft` «Sin clasificar», `needs_review` «Necesita criterio humano», `approved` «Aprobada», `published` «Publicada», `withdrawn` «Retirada»—, con su definición, las cifras derivadas («Servible», que **nunca** incluye perfiles extra, y «Visible ahora» con sus filtros al lado) y `METRIC_OWNERS`, la lista de aceptación «una cifra, un dueño». Las copias del mapa que había en `ReviewPanel`, `CatalogTab`, `CloudAdminPanel`, `ExternalTab` y `RuleAuditList` desaparecen: las pantallas pintan `offerStateLabel()` y un estado desconocido sale «—». Además: «Descartadas» → «Retirada», «Pendiente de clasificar» → «Pendiente de revisar» (y su ayuda dice que suma sin clasificar + criterio humano), «Servible a la alumna» → «Servible», «Por clasificar (automático)» → «Sin clasificar (automático)».
+- **Prueba en rojo → verde** (*tested*): `tests/admin-auth/offerstates.mjs` (**5/5**) comprueba el nombre y la definición de cada estado, que un estado desconocido sea «—», que «servible» diga que excluye perfiles extra, que no haya dos definiciones para el mismo nombre de cifra y —lo que vigila el punto 3.3 del documento— que **ningún componente** vuelva a definir su mapa de estados ni use los nombres viejos. Está registrada en `run.sh`.
+- **Evidencia** (*tested*): `npm run typecheck` **0**, `npm run design` **OK** (sin hex fuera de tokens), `npm run build` **OK** y **prueba de interfaz 22/22** en navegador real contra la app compilada con Supabase y motor simulados: incluye las pestañas renombradas («Necesita criterio humano», «Retirada») y el aviso «Guardado: Sin clasificar».
+- **Límites**: probado con los mocks del repo, **no** con la base real ni a 390 px (la comprobación visual sigue pendiente, como decía el documento). No se mueve ninguna tarjeta ni se retira ninguna pantalla: eso son los incrementos 2-5 (Resumen 3+1, una sola Bandeja, tabla maestra de fuentes y retirada de lo absorbido), sin empezar.
+
+## Extractor propio de Factorial (MIOTI e Insparya) y la vista de Airtable de HACK A BOSS — 2026-12-04
+
+- **Orden del propietario**: añadir extractor propio para las páginas que dependen de un ATS —Factorial (MIOTI e Insparya) y la vista de Airtable de HACK A BOSS—, con su prueba y declarando lo que no se pueda leer sin clave.
+- **Medido hoy contra el servicio real, solo lectura** (*verified*, 2026-12-04): `mioti.factorial.es` sirve la lista en el HTML con **2 ofertas** (`factorial-333359`, `factorial-258055`) y cada ficha `/job_posting/<slug>` llega con `h1`, metadatos (contrato, jornada, modalidad y lugar —en las prácticas también «700 € Mensual»—) y descripción (**4.383** y **3.841** caracteres). `insparya.factorial.com` da **0**: dice «¿No hay posiciones disponibles?» y su única tarjeta es una candidatura espontánea, sin URL de oferta. La vista de Airtable (`airtable.com/app8yNx5KdbyIXhql/shrCJoXDz7lo1VO7g`) devuelve la página con `window.initData` y **ninguna fila**, y `readSharedViewData` responde **401 «No cookie presented»**, también con las cookies de la página y su `csrf-token`.
+- **Cambio** (*tested*): `apps/web/lib/atsPages.ts` — `extractFactorialJobs` (solo los `li.job-offer-item` con `data-job-postings-url`; la sede, del `h3` que agrupa la lista) y `factorialJobDetails` (título, lugar, salario **solo si está impreso**, términos y descripción; el bloque de metadatos se filtra por sus clases para que no entren los del menú y se deduplica porque la ficha lo repite). `companyPagesCollect` usa ese extractor en hosts Factorial y lee la ficha de hasta 5 ofertas por página para traer la descripción; una vista de Airtable se detecta y deja su causa en el resultado, sin filas inventadas. `DetectedJob.via` admite `factorial`.
+- **Prueba en rojo → verde**: `tests/admin-auth/companypages.mjs` pasó de 18 a **23** pasos; sin el módulo el fichero ni arranca (`ERR_MODULE_NOT_FOUND`). Cubre la lista, la ficha (incluido el bloque duplicado y el menú), la candidatura espontánea (no es una oferta), la detección de Airtable con su causa y las dos pasadas por el cron (2 ofertas guardadas con descripción; 0 y causa para Airtable). **23/23, `exit=0`**; `npm run typecheck` **0**.
+- **Límites**: sin clave de API o una exportación del propietario no hay filas de Airtable, y el mapeo de columnas no se inventa. No se ha ejecutado el cron ni la ingesta real: no hay ninguna oferta de MIOTI en la base y sus dos puestos (growth marketing, coordinación de programas) no son de closer, así que no se espera que cualifiquen. Ni la lista ni la ficha imprimen fecha: `posted_at` queda `null`. **Te toca a ti**: si quieres las ofertas de HACK A BOSS, pasa una clave de Airtable (o la exportación de la vista) y se mapea con las columnas reales; sin eso la fuente se queda con la causa escrita.
+
 ## Plan aprobado del panel de fuentes, Bright Data y cascada con JobSpy al final: verificación completa — 2026-11-29
 
 - **Petición del propietario**: implementar el plan aprobado (panel de fuentes, Bright Data real, cascada por coste con JobSpy al final) y verificarlo, sin commit, push, PR ni merge.
@@ -4549,3 +4575,132 @@ Supabase/Auth/RLS, portal de alumnas, clasificación IA y gold set, publicación
 - *limits*: Bright Data se prueba contra el mock, no contra el servicio real (no hay clave ni gasto); la
   página de empresa se sirve del fixture. La migración `20261121_provider_budget.sql` se aplicó el 2026-11-21
   (sesión 282, versión 20261121180401); el tope efectivo sigue leyéndose del entorno.
+
+### Rediseño del Resumen con la retícula de referencia y branding WDC (2026-12-04)
+
+- El **Resumen del panel** pasa a la composición de la referencia (fila de KPI con icono, tarjeta grande
+  de gráfico, tarjeta lateral con anillo + leyenda, tabla de detalle) pero sobre el papel crema, burdeos,
+  salvia y ámbar de `docs/DESIGN.md`: sin tema oscuro ni neón ajenos. El resto de dashboards (Fuentes,
+  APIs, Gastos, Alumnas) no se toca en este incremento.
+- Nuevo `components/CatalogStateDonut.tsx`: anillo SVG de los estados del catálogo con leyenda numérica
+  y una barra por estado (el color no es la única señal). Si falta una cola, pinta «—» y lo explica en
+  vez de sumar un total parcial. Se alimenta del `overview` real: aprobadas/publicadas, criterio humano,
+  sin clasificar y retiradas.
+- La fila de KPIs conserva **las mismas cifras y los mismos textos**: visibles en España, excepciones
+  para ti, sin clasificar (automático), listas para aprobar, meta del día (24 h) y fuentes con fallo.
+  Cada tarjeta lleva icono y un botón que abre la pantalla donde se resuelve, así que ninguna cifra
+  queda sin salida. Los huecos siguen siendo «—» con su causa (`busy`, pausa del motor, lectura fallida).
+- `CommandCenter` (embudo, tendencia y tablas) va en la columna izquierda y una columna lateral lleva el
+  anillo y una tabla de fuentes externas (vivas/aprobadas) con su alternativa textual.
+- Bloques CSS nuevos `.dash*` al final de `globals.css`, solo con tokens; `.dash` fija una sola columna
+  `minmax(0,1fr)` para que nada ensanche la página en móvil.
+- *tested*: `npm run typecheck` PASS; `npm run design` PASS (sin hex fuera de `:root`); `npm run build`
+  PASS; `tests/admin-auth/ui.mjs` **22/22** contra `next start` y los servicios simulados, incluidos los
+  pasos de «Faltan 13», `progressbar` con `aria-valuenow=7`, los dos «—» con el motor en pausa y el
+  Resumen sin scroll horizontal a 390 px. Revisado a ojo con capturas a 1440 y 390 px: el botón
+  «Recalcular» ya no se parte en vertical y la leyenda de la tendencia deja de estrangularse en la
+  columna nueva.
+- *limits*: el mock devuelve sobre todo ceros, así que el anillo se ha visto con 3 ofertas sin clasificar
+  y el embudo vacío; no se ha comprobado con un catálogo grande ni con muchas fuentes externas. No se ha
+  revisado a 768 px ni en Safari/Firefox. `tests/paid-budget.mjs` sigue rojo por un cambio anterior
+  (`apifyAuto.ts` usa `paceRoutes`), no por este incremento.
+
+### Cualificación por fuente con ventana, motivos y tendencia (2026-12-04)
+
+- Incremento acotado del rediseño pedido (no las 16 pantallas): la pantalla **Fuentes** gana un panel
+  «¿Qué entra, qué se cualifica y por qué no?» con **ventana elegible 24 h / 7 d / 30 d**, cifras por
+  fuente, **motivo dominante** de descarte y **tendencia** nuevas/cualificadas por día o semana.
+- `lib/funnel.ts`: cada fila (y el total) lleva un bloque `win` con nuevas, cualificadas, a humano,
+  retiradas y motivos **de la ventana elegida**. Los campos de 24 h/7 d y sus motivos no cambian, así que
+  «Recogida y reglas» y la bandeja siguen leyendo lo mismo. Una sola lectura (`/api/admin/funnel?days=`)
+  alimenta las dos vistas: la cifra por fuente no puede discrepar entre pantallas.
+- `components/QualificationPanel.tsx`: fila de 6 cifras, barras nuevas vs cualificadas por fuente, tabla
+  con mercados, % cualificadas, a humano, retiradas, vigentes y motivo; lista de **fuentes que no
+  cualifican** con su motivo; tendencia con serie diaria/semanal y su **alternativa en tabla**.
+- Huecos declarados, no rellenados: la ingesta bruta solo existe a 24 h/7 d y **una lista de ingesta
+  vacía sale «—» con su causa**, no 0; lo descartado antes de guardar no deja fila con fuente; una oferta
+  sin motivo guardado se lee «sin motivo», nunca se le atribuye uno. «Cualificadas» cuenta decisiones de
+  la ventana, por lo que puede superar a las nuevas de su fila y la tabla lo dice en el pie.
+- *tested*: `tests/admin-auth/funnel.mjs` PASS (nuevo: `win` por fila y total, motivos dentro de 24 h/7 d/30 d,
+  que una vista de hace 12 días entre en 30 y no en 7); `npm run typecheck` exit 0; `npm run design` OK;
+  `npm run build` exit 0; `tests/admin-auth/ui.mjs` **23/23** (nuevo paso: la tabla pinta sus 9 columnas,
+  cambiar a «30 días» pide `days=30` y la serie tiene sus 30 tramos, sin scroll horizontal a 390 px).
+- **Corregido el mismo día:** las barras por fuente dividían por el pico de la serie diaria (otro gráfico), así que con más volumen que días podían pasarse de la pista. Ahora usan el máximo de las fuentes pintadas, el ancho se acota al 100 % y el pie dice esa escala (y cuántas fuentes se pintan de cuántas). La prueba de interfaz comprueba que ninguna barra desborda su pista.
+- *inspected*: capturas del panel a 1440 y 390 px con 5 ofertas sembradas (2 aprobadas, 1 a humano, 1
+  retirada, 1 borrador): las barras, el % y el motivo dominante salen como se esperaba; en 390 la tabla
+  se desplaza dentro de su contenedor.
+- *limits*: probado contra el Supabase y el motor simulados, **no** contra datos reales de hoy: no hay
+  ninguna cifra medida en este incremento y no se afirma que las fuentes cualifiquen. El coste por oferta
+  cualificada y el reparto gratis/pago de cada oferta **no** entran aquí (siguen en «Resultados por
+  fuente» y «APIs»): fusionarlos exige decidir un único dueño. Siguen pendientes del rediseño la Bandeja
+  única (3 vistas), la tabla maestra de fuentes con su ficha y retirar `FunnelPanel`/`MetricsPanel`.
+  No se ha revisado a 768 px ni en Safari/Firefox.
+
+### Tabla maestra de fuentes: estado, causa, dueño, coste por cualificada y probar ruta (2026-12-04)
+
+- Incremento acotado del rediseño: la pantalla **Fuentes** abre con **«Tabla maestra de fuentes»**, una
+  fila por fuente (102 con el catálogo simulado) que absorbe **los datos** que hoy estaban repartidos entre
+  «Panel de fuentes», «Fuentes» y «Búsqueda automática»: estado real, tipo, **causa y siguiente paso**,
+  recogidas y cualificadas de la ventana de 7 días, **coste** y **coste por oferta cualificada**, **dueño**
+  del siguiente paso y acción. Una sola lectura (`/api/admin/source-control`, la misma del control de
+  fuentes) alimenta la tabla, así que el estado no puede discrepar entre pantallas.
+- `lib/sourceControl.ts`: `ControlInput` acepta `cost_usd`, `sample_approved` y `route`; `ControlItem`
+  publica `cost_usd`, `cost_per_qualified`, `cost_basis` y `route`. El coste por cualificada es **coste
+  registrado ÷ cualificadas de la misma base** (muestra acumulada), redondeado a 4 decimales; si falta
+  cualquiera de los dos sale `null` y la celda pinta **«—»** con la causa, nunca 0.
+- `lib/sourceControlData.ts` pasa el coste, las aprobadas de la muestra y la primera vía del catálogo.
+- `components/MasterSourcesTable.tsx` (nuevo, montado en `SourcesTab` antes del centro de fuentes): buscador
+  «Filtrar por fuente», filtro Todas / A trabajar / Ya cualifican, 10 columnas con cabecera de alcance,
+  **tandas de 25** con «Mostrar 25 fuentes más» (las 102 de golpe eran 15.600 px de tabla) y pie que dice
+  cuántas se ven de cuántas. El color nunca va solo: el estado lleva texto («Rota», «Sin recoger», «Activa»)
+  además del punto, y la causa explica el hueco.
+- **«Probar ruta»** solo donde hay vía del catálogo y solo para el propietario (`POST
+  /api/admin/source-routes` con `{action:'test', source, route}`); la respuesta se queda en la fila. Donde
+  la fuente no tiene vía (portal Apify, ATS, empleadores) el botón dice **«Ver en Fuentes»** y lleva a su
+  pestaña en vez de simular una prueba que no existe.
+- *tested*: `tests/admin-auth/sourcecontrol.mjs` **15/15** (nuevos: coste por cualificada con su base y
+  hueco sin coste; vía y dueño del siguiente paso); `tests/admin-auth/ui.mjs` **24/24** con paso nuevo (la
+  tabla pinta sus 10 columnas, el filtro no añade filas, la búsqueda deja solo las que coinciden, el botón
+  prueba la ruta y muestra el resultado, y una fuente sin vía ofrece «Ver en Fuentes»); `npm run typecheck`
+  exit 0; `npm run design` OK; `npm run build` exit 0.
+- **Corregido durante la prueba:** la pantalla pasó a tener dos tablas y dos campos «Buscar», y varios pasos
+  de `ui.mjs` leían «la primera tabla» y «Buscar» sin distinguir. La tabla del catálogo lleva ahora
+  `data-testid="sources-catalog"` y los pasos la usan; el buscador nuevo se llama «Filtrar por fuente». No
+  se relajó ninguna comprobación: el paso del catálogo sigue afirmando el recuento de filas.
+- *inspected*: capturas a 1440/1600 y 390 px con el catálogo simulado: las 10 columnas caben sin recortar
+  cabeceras ni desbordar la tarjeta (`scrollWidth - clientWidth = 0`), «Probar ruta» se lee entero y en 390
+  la tabla se desplaza dentro de su caja (546 px de scroll interno) en vez de aplastarse.
+- *limits*: probado contra el Supabase y el motor simulados; **no** hay ninguna cifra real medida y no se
+  afirma que una fuente cualifique ni cuánto cuesta de verdad. El coste es el registrado por la ingesta y su
+  base es la muestra acumulada, así que no es comparable con el gasto mensual de «APIs». Esta tabla absorbe
+  **datos, no pantallas**: `SourcesEngine` («Panel de fuentes») y `SourcesCenter` siguen en pie hasta que el
+  plan (§6) autorice retirarlos, y la ficha de fuente por fila (historial, claves, pausar) aún no existe.
+  No se ha revisado a 768 px ni en Safari/Firefox. `tests/paid-budget.mjs` sigue rojo por un cambio anterior
+  (`apifyAuto.ts` usa `paceRoutes`), no por este incremento.
+
+### Cierre de sesión: todo lo pendiente en verde y a `main` (2026-12-04)
+
+- Cierra los tres incrementos de rediseño de este hilo (Resumen, cualificación por fuente, tabla maestra)
+  y deja el árbol listo para `main` sin dejar trabajo suelto (regla E17).
+- **Lo que estaba rojo y por qué no lo estaba el producto:** cuatro pruebas medían texto, no comportamiento.
+  `spendpace`, `brightdata`, `runoutcome`, `mission` y `interactive` esperaban `0,32 USD`/`0,0015 USD` con
+  espacio normal; el formateador (`Intl.NumberFormat('es', {currency:'USD'})`) escribe `0,32 US$` con
+  espacio duro (U+00A0). Y `interactive` seguía buscando el rótulo viejo «META DEL DÍA (24 H)», que el
+  rediseño cambió por «cualificadas hoy (24 h)». Se corrigieron las aserciones para medir el importe y la
+  cifra sin depender del carácter de espacio ni de la caja; ninguna comprobación se relajó ni se saltó.
+- *tested* (esta sesión, mismo árbol y mismo build): `bash tests/admin-auth/run.sh` **exit=0**, 784 líneas
+  `PASS`, `24/24 pasos de interfaz OK` y `18/18 flujos interactivos OK`; `npm run typecheck` exit 0;
+  `npm run design` OK; `npm run build` exit 0; `tests/admin-auth/sourcecontrol.mjs` 15/15.
+  Backend: `pytest -q` (ver nota al final de esta entrada).
+- *inspected*: árbol clasificado antes de commitear. De 207 rutas sin seguimiento, 135 eran copias del
+  Finder (`* 2.tsx`, `* 3.png`) y un `.next.broken-20261126-152725/`: **no** entran. Lo que entra son 65
+  archivos modificados, 7 nuevos de código (`MasterSourcesTable`, `QualificationPanel`, `CatalogStateDonut`,
+  `atsPages`, `fmt`, `offerStates`, prueba de estados) y 12 capturas de `docs/evidence/` ya citadas aquí.
+- **Aprendizajes nuevos** (tabla §1 de `LECCIONES_Y_METODO.md`, E18–E21): no comparar importes formateados
+  con espacio literal (U+00A0) ni texto que el CSS pasa a mayúsculas; cada tabla con `data-testid` y cada
+  campo con etiqueta única antes de añadir una segunda tabla a una pantalla; clasificar el árbol antes de
+  `git add` (copias del Finder); y tablas densas por tandas, con `min-width` heredados neutralizados.
+- *limits*: sigue siendo entorno simulado: **no** hay medición real de fuentes ni de gasto en esta sesión,
+  así que no se afirma que ninguna fuente cualifique. `tests/paid-budget.mjs` no está en `run.sh` y se
+  corrigió igual (misma causa E18) pero no se re-ejecutó aquí. No revisado a 768 px ni en Safari/Firefox.
+  El trabajo entra en `main` como commits directos, sin PR, por orden expresa del propietario.
