@@ -108,6 +108,19 @@ await step('nombres que existen en España y en LatAm: sin país gana España; c
     assert.equal(marketFor({ title: 'Closer', location: loc }).market, 'LATAM', loc);
 });
 
+await step('ubicaciones reales que se quedaban sin mercado (04-dic): departamentos de Colombia, estados de México y su abreviatura, «• a través de…»', async () => {
+  // Muestra real: 34 closers/setters de 7 días con mercado vacío y 0 aprobadas.
+  for (const loc of ['Sopetrán, Antioquia', 'Chía, Cundinamarca', 'Tuluá, Valle del Cauca', 'Xico, Ver.', 'Zapopan, Jal.', 'San Pedro Garza García, N.L.', 'León, Gto.', 'Mérida, Yuc.', 'Boca del Río, Veracruz', 'Hermosillo, Sonora', 'Mexicali, Baja California', 'Oaxaca de Juárez, Oaxaca'])
+    assert.equal(marketFor({ title: 'Closer de ventas', location: loc }).market, 'LATAM', loc);
+  assert.equal(marketFor({ title: 'Closer De Ventas (High Ticket)', location: 'La Coruña, A Coruña • a través de JobLeads' }).market, 'ES', 'el «• a través de» del agregador no tapa la ciudad');
+  assert.equal(marketFor({ title: 'Closer', location: 'Madrid · vía InfoJobs' }).market, 'ES');
+  // Sin falsos positivos: Durango (Bizkaia), Santander, Caldas de Reis o «Col.» en medio del texto no son México/Colombia.
+  assert.equal(marketFor({ title: 'Closer', location: 'Durango, Bizkaia' }).market, 'ES');
+  assert.equal(marketFor({ title: 'Closer', location: 'Santander, Cantabria' }).market, 'ES');
+  assert.equal(marketFor({ title: 'Closer para Meta Ads', location: 'Remoto' }).market, null);
+  assert.equal(marketFor({ title: 'Closer', location: 'Columbus, OH' }).market, null, 'una abreviatura de EE. UU. no es de México');
+});
+
 for (const [s, n, m] of results) console.log(`${s}  ${n}${m ? '\n      ' + m : ''}`);
 const failed = results.filter(r => r[0] === 'FAIL').length;
 console.log(`\n${results.length - failed}/${results.length} pasos OK`);

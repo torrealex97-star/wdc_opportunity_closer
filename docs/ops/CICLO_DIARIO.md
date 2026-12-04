@@ -2,6 +2,62 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-04 · ciclo 6 (tarea programada, Anexo B)
+
+Formato §19 de SOFIA v3 + puntos 5b-5f del Anexo B. Real = *verified* (base, solo lectura salvo `source_incidents`); hipótesis marcadas. Fase 0:
+Supabase y Tavily cargados, repo con push; hosts de Apify y torre.ai bloqueados por el proxy de la sesión (no se eluden).
+
+**1. KPIs (24 h).** Nuevas 249 · de perfil 206 · **aprobadas de perfil 51** (ayer 176 con el lote acumulado) · cola de borradores **0** (ayer
+520: la revisión ya va al día) · `needs_review` 198 (LinkedIn `score_bajo` 41, Google Jobs `idioma_dudoso` 25, Talent `sin_descripcion` 24 de antes
+del arreglo, Workana `sin_perfil` 24) · Apify 0,314 USD registrados con 5 ejecuciones aún RUNNING (coste final «—»).
+
+**2. Ranking (3 días, nuevas → de perfil → aprobadas · coste Apify):** LinkedIn 281 → 187 → 15 · 0,58 USD · Jooble 154 → 111 → 15 · 0 · Talent
+130 → 90 → 10 · 0,082 · **Trabajos 87 → 57 → 32 · 0,208 (CPOV ~0,007)** · Indeed 23 → 20 → 10 · 0,498 · Milanuncios 35 → 14 → 1 · 0,061 ·
+Elempleo 10 → 1 → 0 · 0,08 · InfoJobs y Upwork: 1 ejecución cada una sin terminar, 0 ofertas.
+
+**B1. Experimento de ayer (Talent con detalle) — KEEP.** 15 de 15 con descripción (objetivo ≥ 80 % ✓); 7 aprobadas de 9 de perfil (78 %, antes 3
+de 45). Objetivo ≥ 15 aprobadas por pasada ✗ por **volumen** (17 items con «setter» y `daysOld 10`), no por calidad. Siguiente: escalar volumen.
+Incidencias vencidas (9) revisadas con la cifra de hoy y reprogramadas.
+
+**5b. Embudo (mayor pérdida perfil → aprobada): LinkedIn (Apify).** 7 días: 335 de perfil → 18 aprobadas; 148 `comercial_sin_claridad`. Leídas 5
+reales: AE genéricos sin salario ni ubicación clara — la regla del propietario (28-nov) acierta. Causa = alcance: la búsqueda pública de LinkedIn
+es «AI-powered» e **ignora comillas y `f_WT=2`** (*inspected* con Tavily); la pasada «high ticket closer» trajo 96 AE y 2 closers. Sin cambio de
+código: no hay término que lo arregle. 78 de 400 llegan caducadas (igual en Trabajos 124/219 y Milanuncios 33/36: actores sin filtro de fecha).
+
+**5c. Cobertura (mercado × perfil, 7 días, < 5 aprobadas = hueco):** setter LATAM **3** de 25 · setter US_LATINO **0** de 53 (36 caducadas, 17
+`score_bajo`) · cold caller LATAM **0** de 3. Arreglo de hoy que cierra parte: ubicaciones reales sin mercado (ver 4).
+
+**4. Cambios de hoy (*tested* rojo → verde)**
+- *Mercado* (`market.ts`): ofertas de «Sopetrán, Antioquia», «Xico, Ver.», «Zapopan, Jal.», «León, Gto.» o «La Coruña • a través de JobLeads» se
+  quedaban sin mercado. Entran departamentos de Colombia y estados de México (con sus abreviaturas tras coma) y se quita el sufijo «• a través
+  de / vía». Excluidos los ambiguos (Santander, Córdoba, Meta, Durango de Bizkaia…). `market.mjs` paso nuevo (10/10).
+- *B4 · Jooble/Adzuna/InfoJobs API* (`collectors.ts`): «closer high ticket» sale (18 nuevas y 1 de perfil en 7 días) y entra **«agendador de
+  citas»** (hueco setter). Mismo número de consultas. `api-shapes.mjs` rojo → verde. Hipótesis: ≥ 3 setters de perfil por pasada; medir el 07-dic.
+
+**5d. Fuente nueva gratuita: Torre (torre.ai).** Explorada con Tavily: sus tableros públicos (`/sub/remote`, `/sub/remote-latam-saas`) tienen
+ofertas reales de perfil LATAM — Cold Caller/Appointment Setter (FAVA, 5-10 USD/h), Appointment Setter SDR B2B para Amazon México (en español),
+BDR/Sales Closer (1,5-1,8K USD/mes), B2B SaaS Sales Closer y ventas a comisión en español: **~7 de perfil** en 40 leídas. En la base hay **1**
+oferta de Torre en total → hueco real. Su API documentada es de reclutador (clave); la búsqueda pública (`search.torre.co`) está bloqueada desde
+la sesión, así que no se conecta a ciegas. Incidencia `torre` abierta (DISCOVERY_FAILURE) con revisión el 08-dic.
+
+**5e. Candidata de pago: `valig/linkedin-jobs-scraper`** (~0,4 USD/1K frente a ~2 USD/1K del actual: ~5× más barata, *inspected*). No registrada:
+falta leer el nombre exacto del campo de máximo de resultados y los hosts de Apify están bloqueados. Prueba ≤ 0,50 USD solo como **sustitución**
+del actor actual y con aprobación del propietario.
+
+**5f. Recall:** no toca (lunes y jueves; hoy viernes).
+
+**8. Incidencias:** 9 vencidas actualizadas (Trabajos e Indeed → IMPROVED; Talent → IMPROVED; LinkedIn, Jooble, Elempleo, InfoJobs, Upwork,
+cron de Apify con cifra y nueva fecha) + `torre` nueva.
+
+**9. Plan de mañana:** 1) Jooble: setters de «agendador de citas»; 2) Talent: más volumen sin subir coste por válida; 3) InfoJobs/Upwork: por
+qué la ejecución no termina; 4) Torre: forma de la búsqueda pública desde producción.
+
+**No hecho hoy:** recall (no toca); prueba de la candidata de pago (sin aprobación y hosts de Apify bloqueados); conector de Torre (host
+bloqueado: no se programa sin ver la respuesta real); coste final de 5 ejecuciones RUNNING; motor gratuito (proxy).
+
+**Te toca a ti:** aprobar (o no) la prueba de `valig/linkedin-jobs-scraper` ≤ 0,50 USD como sustituto del actor de LinkedIn; decidir si se
+permite `search.torre.co`/`torre.ai` para el conector gratuito; `DAILY_CAP` sigue siendo decisión tuya.
+
 ## 2026-12-03 · ciclo 5 (tarea programada)
 
 Formato §19 de SOFIA v3. Real = *verified* (base, solo lectura salvo lo indicado); hipótesis marcadas. Fase 0: Supabase y Tavily cargados, repo con push.
