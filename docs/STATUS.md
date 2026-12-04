@@ -4691,7 +4691,7 @@ Supabase/Auth/RLS, portal de alumnas, clasificación IA y gold set, publicación
 - *tested* (esta sesión, mismo árbol y mismo build): `bash tests/admin-auth/run.sh` **exit=0**, 784 líneas
   `PASS`, `24/24 pasos de interfaz OK` y `18/18 flujos interactivos OK`; `npm run typecheck` exit 0;
   `npm run design` OK; `npm run build` exit 0; `tests/admin-auth/sourcecontrol.mjs` 15/15.
-  Backend: `pytest -q` (ver nota al final de esta entrada).
+  Backend: `pytest -q` **exit=0**: 259 pasaron, 1 omitida (3 min 20 s).
 - *inspected*: árbol clasificado antes de commitear. De 207 rutas sin seguimiento, 135 eran copias del
   Finder (`* 2.tsx`, `* 3.png`) y un `.next.broken-20261126-152725/`: **no** entran. Lo que entra son 65
   archivos modificados, 7 nuevos de código (`MasterSourcesTable`, `QualificationPanel`, `CatalogStateDonut`,
