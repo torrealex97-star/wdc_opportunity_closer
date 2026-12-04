@@ -1,0 +1,80 @@
+import { fold } from './vocabulary';
+
+// Estados y ciudades de EE. UU. (y alias de España en inglés / islas que el gazetteer no trae) para decidir el mercado por la ubicación.
+// 04-dic (code review): las abreviaturas de estado mexicano («Mich.», «Col.») y los nombres «Sonora»/«Durango» se comían lugares de EE. UU.;
+// la regla es que el ÚLTIMO tramo de la ubicación (estado o país) manda sobre los nombres de ciudad.
+
+export const US_STATE_NAMES = [
+  'alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut', 'delaware', 'florida', 'georgia', 'hawaii', 'idaho',
+  'illinois', 'indiana', 'iowa', 'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan', 'minnesota',
+  'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire', 'new jersey', 'new mexico', 'new york', 'north carolina',
+  'north dakota', 'ohio', 'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota', 'tennessee', 'texas',
+  'utah', 'vermont', 'virginia', 'washington', 'west virginia', 'wisconsin', 'wyoming', 'district of columbia', 'washington dc', 'washington d c',
+  // En español, como los publican Google Jobs y LinkedIn en español
+  'nueva york', 'nueva jersey', 'nuevo mexico', 'carolina del norte', 'carolina del sur', 'dakota del norte', 'dakota del sur', 'virginia occidental',
+  'florida eeuu', 'tejas', 'misuri', 'nueva hampshire',
+  // Abreviaturas tradicionales con punto («Detroit, Mich.», «Tampa, Fla.»)
+  'mich', 'calif', 'fla', 'tex', 'penn', 'mass', 'wash', 'ill', 'colo', 'conn', 'ariz', 'ore', 'wis', 'minn', 'tenn', 'okla', 'kan', 'neb', 'nev', 'ala', 'miss', 'wyo',
+] as const;
+
+// Abreviaturas postales (se leen con la mayúscula original: «OR» es Oregón, «or» es una conjunción).
+const US_ABBR = new Set([
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS',
+  'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV',
+  'WI', 'WY', 'DC',
+]);
+// Códigos que también son el ISO de un país de LatAm (Argentina, Colombia, Panamá): «Bogotá, CO» no es Colorado. Solo cuentan como EE. UU. si el
+// resto de la ubicación no nombra un lugar de LatAm. («CA» o «DE» no chocan: Canadá y Alemania no son LatAm.)
+export const US_ABBR_ISO_CLASH = new Set(['AR', 'CO', 'PA']);
+
+export const US_CITIES = [
+  'miami', 'new york', 'nyc', 'brooklyn', 'manhattan', 'austin', 'los angeles', 'san francisco', 'chicago', 'boston', 'seattle', 'denver', 'atlanta',
+  'dallas', 'houston', 'phoenix', 'las vegas', 'san diego', 'philadelphia', 'san antonio', 'san jose california', 'fort worth', 'columbus',
+  'charlotte', 'indianapolis', 'detroit', 'el paso', 'memphis', 'nashville', 'baltimore', 'oklahoma city', 'louisville', 'portland', 'milwaukee',
+  'albuquerque', 'tucson', 'fresno', 'sacramento', 'kansas city', 'omaha', 'colorado springs', 'raleigh', 'long beach', 'virginia beach',
+  'oakland', 'minneapolis', 'tulsa', 'tampa', 'new orleans', 'wichita', 'cleveland', 'bakersfield', 'anaheim', 'honolulu',
+  'santa ana', 'riverside', 'corpus christi', 'stockton', 'saint paul', 'st paul', 'cincinnati', 'pittsburgh', 'greensboro',
+  'anchorage', 'orlando', 'irvine', 'newark', 'chula vista', 'toledo', 'fort wayne', 'st petersburg', 'laredo', 'jersey city',
+  'lubbock', 'scottsdale', 'reno', 'buffalo', 'winston salem', 'chesapeake', 'norfolk',
+  'hialeah', 'boise', 'spokane', 'baton rouge', 'tacoma', 'san bernardino', 'modesto', 'fontana', 'des moines',
+  'moreno valley', 'santa clarita', 'oxnard', 'port st lucie', 'grand rapids', 'huntsville', 'salt lake city',
+  'frisco', 'yonkers', 'amarillo', 'huntington beach', 'mckinney', 'akron', 'little rock', 'columbus ohio',
+  'overland park', 'grand prairie', 'tallahassee', 'cape coral', 'knoxville', 'shreveport', 'worcester', 'vancouver washington',
+  'sioux falls', 'chattanooga', 'brownsville', 'fort lauderdale', 'providence', 'newport news', 'rancho cucamonga', 'santa rosa', 'oceanside',
+  'elk grove', 'pembroke pines', 'eugene', 'garden grove', 'fort collins', 'hayward',
+  'clarksville', 'palmdale', 'sunnyvale', 'pomona', 'palo alto',
+  'mountain view', 'menlo park', 'redwood city', 'san mateo', 'santa monica', 'silicon valley', 'bay area', 'research triangle', 'tri state', 'doral',
+  'coral gables', 'boca raton', 'west palm beach', 'miami beach', 'kissimmee', 'sarasota', 'clearwater', 'brickell', 'wynwood',
+] as const;
+
+export const US_COUNTRY = ['united states', 'united states of america', 'estados unidos', 'eeuu', 'ee uu', 'ee. uu', 'usa', 'u.s.', 'u.s.a', 'us remote', 'remote us', 'remote usa', 'norteamerica', 'north america'] as const;
+
+export const norm = (s: string) => fold(s).replace(/[.]/g, ' ').replace(/\s+/g, ' ').trim();
+export const STATE_SET = new Set<string>(US_STATE_NAMES.map(norm));
+
+/** Tramos de la ubicación, en orden, conservando la mayúscula original (necesaria para las abreviaturas postales). */
+export const rawSegments = (location: string) => location.split(/[,;|()[\]{}·\n]+|\s[-–—]\s|\s\/\s/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+
+/** ¿El tramo es un estado de EE. UU. por su nombre completo o por su abreviatura postal (en mayúsculas, con o sin puntos)? */
+export function usStateSegment(seg: string): { kind: 'name' | 'abbr'; abbr?: string } | null {
+  const s = seg.trim();
+  const letters = s.replace(/[.\s]/g, '');
+  if (/^[A-Z]{2}$/.test(letters) && US_ABBR.has(letters) && /^[A-Z](?:\.\s?[A-Z]\.?|[A-Z]\.?)$/.test(s.replace(/\s/g, ''))) return { kind: 'abbr', abbr: letters };
+  const n = norm(s).replace(/^(?:estado de|state of)\s+/, '');
+  return STATE_SET.has(n) ? { kind: 'name' } : null;
+}
+
+// Aliases de España en inglés y islas que el gazetteer de municipios no trae como están en las ofertas en inglés.
+const ES_EXTRA = new Set([
+  'spain', 'catalonia', 'andalusia', 'andalucia', 'basque country', 'balearic islands', 'canary islands', 'islas canarias', 'canarias', 'islas baleares',
+  'illes balears', 'galicia', 'asturias', 'castile and leon', 'castile la mancha', 'valencian community', 'region of murcia', 'community of madrid',
+  'seville', 'saragossa', 'majorca', 'mallorca', 'minorca', 'ibiza', 'tenerife', 'gran canaria', 'las palmas de gran canaria', 'las palmas', 'la coruna', 'a coruna',
+  'corunna', 'san sebastian', 'donostia', 'pamplona', 'iruna', 'vitoria gasteiz', 'gasteiz', 'cordova spain', 'cadiz', 'malaga', 'marbella', 'costa del sol',
+  'costa blanca', 'costa brava', 'sevilla', 'valencia spain', 'alicante', 'benidorm', 'torremolinos', 'fuengirola', 'barcelona', 'madrid', 'bilbao',
+].map(norm));
+export const spainAlias = (location: string) => rawSegments(location).some(p => ES_EXTRA.has(norm(p)));
+export const US_COUNTRY_SET = new Set<string>([...US_COUNTRY, 'us', 'u s', 'u s a'].map(norm));
+// Países de LatAm como tramo completo de la ubicación: con ellos delante, un código de dos letras no es un estado de EE. UU.
+export const LATAM_COUNTRY_SET = new Set<string>(['mexico', 'colombia', 'argentina', 'chile', 'peru', 'ecuador', 'uruguay', 'venezuela', 'guatemala', 'costa rica', 'panama',
+  'bolivia', 'paraguay', 'republica dominicana', 'dominican republic', 'el salvador', 'honduras', 'nicaragua', 'puerto rico', 'cuba', 'brasil', 'brazil', 'latam',
+  'latinoamerica', 'latin america', 'america latina', 'centroamerica', 'sudamerica', 'suramerica', 'cdmx', 'ciudad de mexico', 'mexico city'].map(norm));

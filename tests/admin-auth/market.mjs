@@ -118,7 +118,30 @@ await step('ubicaciones reales que se quedaban sin mercado (04-dic): departament
   assert.equal(marketFor({ title: 'Closer', location: 'Durango, Bizkaia' }).market, 'ES');
   assert.equal(marketFor({ title: 'Closer', location: 'Santander, Cantabria' }).market, 'ES');
   assert.equal(marketFor({ title: 'Closer para Meta Ads', location: 'Remoto' }).market, null);
-  assert.equal(marketFor({ title: 'Closer', location: 'Columbus, OH' }).market, null, 'una abreviatura de EE. UU. no es de México');
+  assert.equal(marketFor({ title: 'Closer', location: 'Columbus, OH' }).market, 'US_LATINO', 'una abreviatura de EE. UU. no es de México');
+});
+
+// Exactitud por lugar (04-dic, code review): el último tramo (estado/país) manda sobre los nombres de ciudad, el código de país de LatAm gana a
+// la abreviatura de estado, y lo que no encaja en España ni en EE. UU. se queda en LatAm.
+await step('exactitud por lugar: el estado/país manda sobre la ciudad, el código de LatAm gana al de estado y lo que no encaja se queda en LatAm', async () => {
+  const m = (location) => marketFor({ title: 'Closer', location }).market;
+  const casos = {
+    US_LATINO: ['Detroit, Mich.', 'Denver, Col.', 'Sonora, California', 'Durango, Colorado', 'New Mexico, USA', 'Albuquerque, NM', 'Panama City, FL', 'Austin, TX',
+      'Portland, OR', 'Atlanta, GA, United States', 'Columbus, OH', 'Tampa, Fla.', 'Nueva York, Nueva York', 'Miami, Florida, EE. UU.', 'Washington, DC', 'Texas',
+      'Orlando, FL', 'Madison, WI', 'Sonora, CA', 'Lima, Ohio', 'Doral, FL'],
+    LATAM: ['Buenos Aires, AR', 'Bogota, CO', 'Ciudad de Panamá, PA', 'Sonora, México', 'Durango, México', 'Xico, Ver.', 'Zapopan, Jal.', 'Mexico', 'Lima, Perú',
+      'Medellín, Colombia', 'Cali, Valle del Cauca', 'San José, Costa Rica', 'Asunción, Paraguay', 'Santiago, Chile', 'Córdoba, Argentina', 'Pueblo Chico, Provincia X',
+      'London, UK', 'Toronto, ON', 'Quito', 'Sopetrán, Antioquia'],
+    ES: ['Catalonia, Spain', 'Illes Balears', 'Islas Canarias', 'Canary Islands', 'Andalusia', 'Seville', 'Majorca', 'Comunidad de Madrid', 'Región de Murcia',
+      'Castilla-La Mancha', 'Las Palmas de Gran Canaria', 'Durango, Bizkaia', 'Santander, Cantabria', 'Vigo, Pontevedra', 'Madrid · vía InfoJobs', 'A Coruña, Galicia',
+      'Córdoba, España', 'Guadalajara, España'],
+  };
+  for (const [esperado, lugares] of Object.entries(casos)) for (const lugar of lugares) assert.equal(m(lugar), esperado, `${lugar} → ${esperado}`);
+  // «Remoto» a secas no es un lugar: sigue sin mercado.
+  assert.equal(m('Remoto'), null);
+  assert.equal(m(null), null);
+  // Una palabra de EE. UU. en el título no mueve la oferta si la ubicación es otra.
+  assert.equal(marketFor({ title: 'Mobile sales closer', location: 'Bogotá, Colombia' }).market, 'LATAM');
 });
 
 for (const [s, n, m] of results) console.log(`${s}  ${n}${m ? '\n      ' + m : ''}`);

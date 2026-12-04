@@ -44,6 +44,12 @@ la sesión, así que no se conecta a ciegas. Incidencia `torre` abierta (DISCOVE
 falta leer el nombre exacto del campo de máximo de resultados y los hosts de Apify están bloqueados. Prueba ≤ 0,50 USD solo como **sustitución**
 del actor actual y con aprobación del propietario.
 
+**Corrección posterior (code review del mismo día).** El primer arreglo de `market.ts` clasificaba mal «Detroit, Mich.», «Denver, Col.»,
+«Sonora, California» y «Durango, Colorado» (LATAM/ES en vez de EE. UU.). Rehecho: manda el estado/país del último tramo (nombre, abreviatura
+postal o tradicional) sobre la ciudad; los códigos AR/CO/PA solo valen como estado si el resto no nombra un lugar de LatAm; alias de España en
+inglés (Catalonia, Seville, Canary Islands…); y, por orden del propietario, una ubicación concreta que no encaja en España ni en EE. UU. se queda
+en LatAm (`sin_senal`). «Remoto» a secas sigue sin mercado. Test de exactitud por lugar (60 casos).
+
 **5f. Recall:** no toca (lunes y jueves; hoy viernes).
 
 **8. Incidencias:** 9 vencidas actualizadas (Trabajos e Indeed → IMPROVED; Talent → IMPROVED; LinkedIn, Jooble, Elempleo, InfoJobs, Upwork,

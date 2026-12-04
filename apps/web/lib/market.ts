@@ -1,5 +1,6 @@
 import { spainSignal } from './esPlaces';
 import { fold } from './vocabulary';
+import { US_CITIES, US_COUNTRY, US_COUNTRY_SET, LATAM_COUNTRY_SET, US_ABBR_ISO_CLASH, usStateSegment, rawSegments, spainAlias, norm } from './usPlaces';
 
 // Criterio de «está en español»: el mismo que usan la puntuación, la revisión automática y la vista de alumna.
 const SPANISH = /\b(?:de|la|el|los|las|para|con|en|y|que|una|un|experiencia|ventas|empresa|buscamos|incorporar|comercial|trabajo|oferta|requisitos|funciones|salario|jornada)\b/g;
@@ -66,19 +67,14 @@ const LATAM_AMBIGUOUS = new Set([
   'durango', // Durango (Bizkaia)
 ]);
 // Abreviatura de estado mexicano al final de la ubicación, como la escribe Google Jobs: «Xico, Ver.», «Zapopan, Jal.», «Monterrey, N.L.».
-// Solo tras una coma y al final, para no confundirla con texto corriente ni con estados de EE. UU. («Columbus, OH»).
-const MX_STATE_ABBR = /,\s*(?:ver|jal|n\.?\s?l|gto|qro|pue|chih|son|sin|coah|tamps|yuc|q\.?\s?roo?|oax|chis|gro|mich|hgo|mor|ags|zac|dgo|nay|col|tab|camp|tlax|b\.?\s?c\.?(?:\s?s)?|edo\.?\s?mex|mex)\.?\s*$/;
+// Solo las formas inequívocas, tras una coma y al final. Fuera «Mich.», «Col.», «Sin», «Son», «Tab», «Mex», «Gro»…: son estados de EE. UU. o palabras.
+const MX_STATE_ABBR = /,\s*(?:ver|jal|n\.\s?l|gto|qro|chih|coah|tamps|yuc|q\.\s?roo?|oax|chis|ags|zac|dgo|b\.\s?c\.(?:\s?s\.?)?|edo\.?\s?mex|cdmx)\.?\s*$/;
 // Coletilla del agregador que Google Jobs y JSearch pegan a la ubicación («La Coruña, A Coruña • a través de JobLeads»): no es un lugar.
 const VIA_SUFFIX = /\s*[•·|]\s*(?:a trav[eé]s de|v[ií]a|through)\b.*$/i;
 const LATAM_STRONG = (LATAM as readonly string[]).filter(w => !LATAM_AMBIGUOUS.has(w));
 const LATAM_WEAK = (LATAM as readonly string[]).filter(w => LATAM_AMBIGUOUS.has(w));
 
-const US = [
-  'united states', 'estados unidos', 'ee. uu', 'ee uu', 'usa', 'u.s.', 'us remote', 'remote us',
-  'miami', 'new york', 'nueva york', 'nyc', 'austin', 'texas', 'california', 'florida', 'los angeles',
-  'san francisco', 'chicago', 'boston', 'seattle', 'denver', 'atlanta', 'dallas', 'houston',
-  'phoenix', 'washington dc', 'new jersey', 'las vegas', 'san diego', 'philadelphia',
-] as const;
+const US = [...US_COUNTRY, ...US_CITIES] as const;
 
 const EUR = /\u20ac|\b(?:eur|euros?|eura?)\b/i;
 const USD = /\$|\b(?:usd|us\$|dollars?|dolares?)\b/i;
@@ -114,20 +110,42 @@ const REMOTE_WORDS = /\b(?:100%|remoto|remota|remote|teletrabajo|a distancia|hom
 // Conserva las comas: `placeInSpain` separa por comas y compara cada tramo con el gazetteer.
 const placeOnly = (text?: string | null) => (text ?? '').toLowerCase().replace(REMOTE_WORDS, ' ').replace(/[^\p{L}\p{N},.\-]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s,.\-]+|[\s,.\-]+$/g, '') || null;
 
+// Un tramo de la ubicación que es estado de EE. UU. (nombre o abreviatura) o EE. UU. a secas decide antes que cualquier nombre de ciudad:
+// «Sonora, California» o «Durango, Colorado» son de EE. UU. aunque Sonora y Durango existan en México y España. Los códigos que también son ISO
+// de un país de LatAm («Bogotá, CO», «Buenos Aires, AR», «Ciudad de Panamá, PA») solo valen como estado si el resto no nombra un lugar de LatAm.
+function usByLocation(location: string, restLatam: boolean): boolean {
+  const segs = rawSegments(location);
+  if (!segs.length) return false;
+  if (segs.some(sg => US_COUNTRY_SET.has(norm(sg)))) return !segs.some(sg => LATAM_COUNTRY_SET.has(norm(sg)));
+  if (segs.some(sg => LATAM_COUNTRY_SET.has(norm(sg)))) return false;
+  return segs.some((sg, i) => {
+    const st = usStateSegment(sg);
+    if (!st) return false;
+    if (st.kind === 'name') return true;
+    if (segs.length < 2 || i !== segs.length - 1) return false;
+    return !(US_ABBR_ISO_CLASH.has(st.abbr!) && restLatam);
+  });
+}
+
 export function marketFor(input: { title?: string | null; location?: string | null; salary?: string | null; description?: string | null }): MarketVerdict {
   const location = (input.location ?? '').replace(VIA_SUFFIX, '');
-  const hay = fold(`${input.title ?? ''} ${location}`);
+  const hay = fold(`${input.title ?? ''} ${location}`).replace(/\b(?:new|nuevo) mexico\b/g, 'newmexico');
+  const locHay = fold(location).replace(/\b(?:new|nuevo) mexico\b/g, 'newmexico');
   const currency = currencyOf(input.salary, input.description);
+  const latamRest = hit(locHay, LATAM_STRONG) || hit(locHay, LATAM_WEAK);
+  if (usByLocation(location, latamRest)) return { market: 'US_LATINO', basis: 'ubicacion_estados_unidos', currency };
   if (hit(hay, LATAM_STRONG) || MX_STATE_ABBR.test(fold(location).trim())) return { market: 'LATAM', basis: 'ubicacion_latam', currency };
   const spain = spainSignal(placeOnly(input.title), placeOnly(location));
-  if (spain === true) return { market: 'ES', basis: 'ubicacion_espana', currency };
+  if (spain === true || (location && spainAlias(location))) return { market: 'ES', basis: 'ubicacion_espana', currency };
   if (hit(hay, LATAM_WEAK)) return { market: 'LATAM', basis: 'ubicacion_latam', currency };
-  if (hit(hay, US)) return { market: 'US_LATINO', basis: 'ubicacion_estados_unidos', currency };
+  if (hit(hay, US_COUNTRY as unknown as string[]) || hit(locHay, US_CITIES as unknown as string[])) return { market: 'US_LATINO', basis: 'ubicacion_estados_unidos', currency };
   if (currency === 'USD') return { market: 'US_LATINO', basis: 'moneda_usd', currency };
   if (currency === 'EUR') return { market: 'ES', basis: 'moneda_eur', currency };
+  // Ubicación concreta que no encaja en España ni en EE. UU. (ciudad pequeña, región sin listar): se queda en LatAm (orden del propietario,
+  // 2026-12-04). La base es `sin_senal` para distinguirla de un dato de ubicación reconocido. «Remoto» a secas no cuenta como lugar.
+  if (placeOnly(location)) return { market: 'LATAM', basis: 'sin_senal', currency };
   // Sin ubicación útil ni importe: si el anuncio está en español se asigna LATAM por defecto (decisión del
-  // propietario). La base sigue siendo `sin_senal`, así que se distingue de un dato de ubicación y se puede
-  // filtrar después. Sin español suficiente NO se inventa nada: queda desconocido.
+  // propietario). Sin español suficiente NO se inventa nada: queda desconocido.
   if (spanishWords(`${input.title ?? ''} ${input.description ?? ''}`) >= 3) return { market: 'LATAM', basis: 'sin_senal', currency };
   return { market: null, basis: 'sin_senal', currency };
 }
