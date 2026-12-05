@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowUpRight, ChevronDown, LoaderCircle, PlugZap, RefreshCcw, Route } from 'lucide-react';
 import sourceCatalog from '../lib/sourceCatalog.json';
 import { catalogCodeFor, groupByFamily } from '../lib/sourceFamilies';
+import { idiomaCell, type IdiomaRunRow } from '../lib/idiomaCounter';
 import { setupFor, type Setup } from '../lib/sourceSetup';
 import {
   AGENT_GAP_FILL, COST_LABEL, EVIDENCE_LABEL, GROUP_LABEL, groupForSource, hasFreeOperationalRoute, orderRoutes, planCascade, routeReadiness,
@@ -16,7 +17,7 @@ import SourceSetupGuide from './SourceSetupGuide';
 // fuente entra o no?» sin abrir tarjeta por tarjeta. El orden de las vías se ve en cada tarjeta y la
 // cascada explica por qué se salta un paso: nada se marca «conectado» por tener una clave guardada.
 
-type CloudSource = { code: string; name: string; run_status: string | null; fetched: number | null; catalog: number; eligible: number; selected: number; warning: string | null };
+type CloudSource = { code: string; name: string; run_status: string | null; fetched: number | null; catalog: number; eligible: number; selected: number; warning: string | null; idioma?: number | null; idioma_runs?: IdiomaRunRow[] | null };
 type ExtSource = { source: string; live: number; approved: number; last_seen: string | null };
 type Conn = { id: string; name: string; status: 'ok' | 'error' | 'not_configured'; detail: string; ms?: number };
 type Engine = { catalog_active: number; raw_items: number; raw_items_by_route: { collection: number | null; verification: number | null } | null; last_run: { day: string; status: string; completed_at: string | null } | null } | null;
@@ -326,7 +327,7 @@ export default function SourcesCenter({ sources, external = [], paused = [], eng
       <label htmlFor="src-cat">Categoría<select id="src-cat" value={category} onChange={e => setCategory(e.target.value)}><option value="">Todas</option>{categories.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
     </div>
     {!shown.length ? <div className="empty"><h3>Ninguna fuente con estos filtros.</h3></div> : <div className="table-wrap"><table className="data-table" data-testid="sources-catalog">
-      <thead><tr><th>Fuente</th><th>Categoría</th><th>Método</th><th>Estado</th><th className="num">Leídas</th><th className="num">Catálogo</th><th className="num">Elegibles</th></tr></thead>
+      <thead><tr><th>Fuente</th><th>Categoría</th><th>Método</th><th>Estado</th><th className="num">Leídas</th><th className="num">Catálogo</th><th className="num">Elegibles</th><th className="num" title="Anuncios con título en español y descripción en inglés que la regla de idioma aceptó, por fuente">Rescate idioma</th></tr></thead>
       <tbody>{shown.slice(0, limit).map(row => <tr key={row.code}>
         <td className="primary-cell"><strong>{row.website ? <a href={row.website} target="_blank" rel="noopener noreferrer">{row.name}</a> : row.name}</strong><span>{row.code}</span>
           {row.cloud?.warning && <span style={{ color: 'var(--warning)' }}>{row.cloud.warning}</span>}{!row.cloud && row.note && <span>{row.note}</span>}
@@ -342,7 +343,14 @@ export default function SourcesCenter({ sources, external = [], paused = [], eng
             </>;
           })()}</td>
         <td>{row.category ?? '—'}</td><td>{row.acquisition_method ?? '—'}{row.validation_status && <span className="sub">{row.validation_status}</span>}</td>
-        <td>{cell(row)}</td><td className="num">{row.cloud?.fetched ?? '—'}</td><td className="num">{row.cloud?.catalog ?? '—'}</td><td className="num">{row.cloud?.eligible ?? '—'}</td></tr>)}</tbody></table></div>}
+        <td>{cell(row)}</td><td className="num">{row.cloud?.fetched ?? '—'}</td><td className="num">{row.cloud?.catalog ?? '—'}</td><td className="num">{row.cloud?.eligible ?? '—'}</td>
+        <td className="num">{row.cloud ? (() => {
+          const idioma = idiomaCell(row.cloud.idioma ?? null, row.cloud.idioma_runs ?? null);
+          // Última pasada y, debajo, la serie de las últimas cinco (la más reciente primero). Un hueco
+          // es «—» con su causa en el título: nunca un 0 por comodidad.
+          return <span title={idioma.cause ?? `Título ES + cuerpo EN · ${idioma.label}, de la más reciente a la más vieja.`}>
+            {idioma.latest ?? '—'}{idioma.series && <span className="sub">{idioma.series}</span>}</span>;
+        })() : '—'}</td></tr>)}</tbody></table></div>}
     {shown.length > limit && <p className="card-meta" style={{ marginTop: 12 }}><button onClick={() => setLimit(value => value + 25)}>Mostrar {Math.min(25, shown.length - limit)} más</button> <span aria-live="polite">Mostrando {limit} de {shown.length}</span></p>}
 
     {(connections.length > 0 || paid.length > 0) && <>

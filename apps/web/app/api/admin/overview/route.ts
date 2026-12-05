@@ -84,7 +84,11 @@ export async function GET(request: NextRequest) {
         : null,
       last_run: status.latest_run ? { day: status.latest_run.day, status: status.latest_run.status, completed_at: status.latest_run.completed_at } : null,
     } : null,
-    sources: sources.map((s: Record<string, unknown>) => ({ code: s.code, name: s.name, run_status: s.run_status ?? null, fetched: s.revisadas ?? null, catalog: s.catalogo ?? 0, eligible: s.elegible ?? 0, selected: s.seleccionada ?? 0, roles: s.roles ?? {}, warning: s.fuente ?? null })),
+    sources: sources.map((s: Record<string, unknown>) => ({ code: s.code, name: s.name, run_status: s.run_status ?? null, fetched: s.revisadas ?? null, catalog: s.catalogo ?? 0, eligible: s.elegible ?? 0, selected: s.seleccionada ?? 0, roles: s.roles ?? {}, warning: s.fuente ?? null,
+      // Rescate de idioma (título ES + cuerpo EN) de la última pasada y su serie por run. `null` =
+      // el motor no lo publica (build anterior) o esa pasada no midió: el panel pinta «—» con la causa.
+      idioma: typeof s.idioma === 'number' && Number.isFinite(s.idioma) && s.idioma >= 0 ? s.idioma : null,
+      idioma_runs: Array.isArray(s.idioma_runs) ? s.idioma_runs : null })),
     pool: { eligible: funnel?.totales?.elegible ?? null, by_role: sources.reduce((acc: Record<string, number>, s: { roles?: Record<string, number> }) => { for (const [k, n] of Object.entries(s.roles ?? {})) acc[k] = (acc[k] ?? 0) + Number(n); return acc; }, {}) },
     // Recuentos exactos por estado (count=exact, solo ofertas vivas): antes se leían 500 filas y su longitud se
     // presentaba como total, así que por encima de 500 el panel decía «500 pendientes» aunque hubiera miles.

@@ -2,7 +2,11 @@
 // catálogo nombra PORTALES («himalayas», «freehire», «jobtoday»). Cruzarlos por código exacto hacía que el
 // panel enseñara «Himalayas · Fuera del cloud» mientras el motor la estaba recogiendo: una fuente conectada
 // que se lee como apagada. Aquí se agrupan los conectores por su portal y se suman sus cifras.
-export type CloudRow = { code: string; name: string; run_status: string | null; fetched: number | null; catalog: number; eligible: number; selected: number; warning: string | null };
+// `idioma` es el contador del rescate de idioma (título ES + cuerpo EN) de la última pasada y
+// `idioma_runs` su serie por run. Un build anterior no los publica: llegan ausentes o `null`, que no
+// es lo mismo que 0 y se pinta «—» (ver `lib/idiomaCounter.ts`).
+export type IdiomaRunRow = { id?: unknown; day?: unknown; status?: unknown; titulo_es_cuerpo_en?: unknown };
+export type CloudRow = { code: string; name: string; run_status: string | null; fetched: number | null; catalog: number; eligible: number; selected: number; warning: string | null; idioma?: number | null; idioma_runs?: IdiomaRunRow[] | null };
 export type FamilyRow = CloudRow & { connectors: number; connectors_detail: Array<{ code: string; run_status: string | null; fetched: number | null }> };
 
 // Portales con varios conectores: el código del motor empieza por el del catálogo.
@@ -47,6 +51,10 @@ export function groupByFamily(rows: CloudRow[]): Map<string, FamilyRow> {
       catalog: seen.catalog + row.catalog,
       eligible: seen.eligible + row.eligible,
       selected: seen.selected + row.selected,
+      // Lo rescatado por idioma se suma; la serie por run solo se conserva con un conector, porque
+      // pasadas de conectores distintos no se pueden alinear sin inventar el orden.
+      idioma: seen.idioma == null || row.idioma == null ? (seen.idioma ?? row.idioma ?? null) : seen.idioma + row.idioma,
+      idioma_runs: null,
       warning: [seen.warning, row.warning].filter(Boolean).join(' · ') || null,
       connectors: seen.connectors + 1,
       connectors_detail: [...seen.connectors_detail, { code: row.code, run_status: row.run_status, fetched: row.fetched }],

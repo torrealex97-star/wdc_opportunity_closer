@@ -667,7 +667,10 @@ await step('Apify: lanzar adapta la entrada al esquema, aplica límites, webhook
   const r = await start(jobspy); assert.equal(r.status, 202);
   const c = state.apifyCalls.at(-1);
   assert.equal(c.actor, 'aakash19~jobspy'); assert.equal(c.auth, 'good-key-1234');
-  assert.match(c.input.search_term, /"closer de ventas" OR "cerrador de ventas"/); assert.equal(c.input.location, 'España'); assert.equal(c.input.country_indeed, 'Spain');
+  // La rotación de JobSpy (69ffb33) dejó de ser dos términos y quitó el «comercial» genérico: se
+  // fijan las dos palabras de rol que deben ir siempre, no la lista entera.
+  assert.match(c.input.search_term, /"closer de ventas"/); assert.match(c.input.search_term, /"setter de ventas"/);
+  assert.doesNotMatch(c.input.search_term, /(^|OR )"comercial"( OR|$)/, 'sin el genérico «comercial»'); assert.equal(c.input.location, 'España'); assert.equal(c.input.country_indeed, 'Spain');
   assert.equal(c.input.results_wanted, 650); assert.equal(c.input.hours_old, 240); assert.deepEqual(c.input.site_name, ['indeed', 'linkedin', 'glassdoor', 'google']); assert.deepEqual(c.input.proxyConfiguration, { useApifyProxy: true });
   assert.deepEqual([c.query.memory, c.query.timeout, c.query.maxItems], ['1024', '900', '650']);
   const hook = JSON.parse(Buffer.from(c.query.webhooks, 'base64').toString()); assert.ok(hook[0].eventTypes.includes('ACTOR.RUN.SUCCEEDED')); assert.match(hook[0].requestUrl, /^https:\/\/app\.test\.dev\/api\/apify\/webhook\?t=[0-9a-f]{64}$/);

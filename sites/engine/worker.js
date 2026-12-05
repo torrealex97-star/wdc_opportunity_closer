@@ -12744,7 +12744,30 @@ async function handleFunnel(env) {
   const lease = runLeaseState(run, Date.now(), runLeaseMs(env));
   const postFor = new Map(((run && JSON.parse(run.sources)) || []).map(s => [s.code, s]));
   // Ninguna fuente de un run en curso pinta su 0 inicial como `revisadas`: va «—» con la causa.
-  const sources = [...bySource.values()].filter(r => r.catalogo || postFor.has(r.code)).map(r => funnelSourceRow(r, postFor.get(r.code), lease));
+  // El contador del rescate de idioma (`idioma.titulo_es_cuerpo_en`), por fuente y por RUN: la última
+  // pasada y la serie de las cinco últimas, para ver si la regla rescata algo en cuanto se despliegue.
+  // Un run que no lo midió (build anterior) publica `null`, no 0: el panel pinta «—» con su causa.
+  const recent = await db.prepare('SELECT id,day,status,created_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all();
+  const idiomaByCode = new Map();
+  for (const row of recent?.results ?? []) {
+    let parsed = [];
+    try { parsed = JSON.parse(row.sources) || []; } catch { parsed = []; }
+    for (const item of parsed) {
+      if (!item?.code) continue;
+      const value = item.idioma?.titulo_es_cuerpo_en;
+      const list = idiomaByCode.get(item.code) ?? [];
+      list.push({ id: row.id, day: row.day ?? null, status: row.status ?? null,
+        titulo_es_cuerpo_en: typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null });
+      idiomaByCode.set(item.code, list);
+    }
+  }
+  const sources = [...bySource.values()].filter(r => r.catalogo || postFor.has(r.code)).map(r => {
+    const post = postFor.get(r.code);
+    const rescate = post?.idioma?.titulo_es_cuerpo_en;
+    return { ...funnelSourceRow(r, post, lease),
+      idioma: typeof rescate === 'number' && Number.isFinite(rescate) && rescate >= 0 ? rescate : null,
+      idioma_runs: idiomaByCode.get(r.code) ?? [] };
+  });
   return Response.json({
     engine: 'closer-ia-ops-engine', org: ORG,
     generated_at: now(),
@@ -12789,10 +12812,16 @@ async function handleStatus(env) {
     try { parsed = JSON.parse(row.sources) || []; } catch { parsed = []; }
     const measured = {};
     for (const s of parsed) if (s?.ingest) measured[s.code] = s.ingest;
+    // Contador del rescate de idioma de ESTA pasada, por fuente (sin 0 inventado para quien no midió).
+    const idioma = {};
+    for (const s of parsed) {
+      const n = s?.idioma?.titulo_es_cuerpo_en;
+      if (typeof n === 'number' && Number.isFinite(n) && n >= 0) idioma[s.code] = n;
+    }
     // Mismo criterio que `latest_run`: la lista tampoco repite `running` de un run que dejó de latir.
     const rowLease = runLeaseState(row, Date.now(), runLeaseMs(env));
     return { id: row.id, day: row.day, status: rowLease?.status ?? row.status, phase: rowLease?.phase ?? null,
-      completed_at: row.completed_at, measured: Object.keys(measured).length, sources: measured };
+      completed_at: row.completed_at, measured: Object.keys(measured).length, sources: measured, idioma };
   });
   return Response.json({
     engine: 'closer-ia-ops-engine', org: ORG,

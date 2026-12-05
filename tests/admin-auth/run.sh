@@ -164,6 +164,10 @@ node --experimental-strip-types tests/engine/writeshape.mjs
 node --experimental-strip-types tests/engine/ingeststep.mjs
 # /api/status publica ese desglose por fuente, y `null` en la que no corrió (nunca ceros inventados).
 node --experimental-strip-types tests/engine/status.mjs
+# Contador del rescate de idioma por fuente y por RUN en /api/funnel y /api/status (hueco = null, no 0).
+node --experimental-strip-types tests/engine/funnelidioma.mjs
+# Panel de fuentes: la celda del rescate de idioma dice «—» con su causa cuando no hay medida.
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/idiomacounter.mjs
 # Idioma con título y cuerpo por separado: «título ES + cuerpo EN» entra como español y se cuenta.
 node --experimental-strip-types tests/engine/language.mjs
 # Rol por título o cuerpo: solo se descarta cuando ninguno lo menciona, y se declara dónde se vio.
