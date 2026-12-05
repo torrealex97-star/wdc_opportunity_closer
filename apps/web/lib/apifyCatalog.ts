@@ -88,11 +88,19 @@ const CURATED: Portal[] = [
     // 2026-11-22): no se recorta la fuente, se busca mejor. `crawlworks/linkedin-job-scraper`
     // devolvía 404 en la API pública el 2026-11-22 y se sustituye por el candidato auditado
     // `cheap_scraper/linkedin-job-scraper` (campo `keyword` y `maxItems`, que la app sabe rellenar).
+    // 2026-12-05, medido con SQL de solo lectura (7 días): 400 filas nuevas → 18 aprobadas → 0,0581 USD
+    // por aprobada, la ruta más cara con salida (talent 0,0033 · infojobs 0,0084 · trabajos 0,0097 ·
+    // indeed 0,0188). Causa: 319 de 400 llegaron en inglés porque la rotación tenía tres términos
+    // ingleses y un cuarto del tope iba al geo de EE. UU. (103644278). Se ajusta al mercado español —
+    // términos en español y mercados hispanohablantes — antes de pagar otra pasada; si tras medir no
+    // baja de ~0,02 USD por aprobada, se pausa con esta causa escrita (no se deja corriendo por inercia).
     id: 'linkedin', source: 'apify-linkedin', name: 'LinkedIn', maxItems: 100, testItems: 10, query: 'closer de ventas',
-    queries: ['closer de ventas', 'high ticket closer', 'sales closer', 'setter de ventas', 'appointment setter', 'cold caller', 'closer digital'],
+    queries: ['closer de ventas', 'closer high ticket', 'setter de ventas', 'cerrador de ventas', 'cierre de ventas', 'closer digital', 'cierre comercial'],
     plain: 'Ofertas públicas de LinkedIn (sin cuentas personales ni datos de contacto).',
     caution: 'LinkedIn limita el uso automático en sus condiciones. Se busca poco volumen y es una decisión tuya (ADR-011). Viene apagado.',
-    countries: ['ES', 'MX', 'CO', 'AR', 'CL', 'PE', 'US'],
+    // Sin EE. UU.: ese geo devuelve anuncios en inglés (la mitad del volumen medido). El mercado de EE. UU.
+    // en español se sigue cubriendo con las fuentes que sí filtran por idioma.
+    countries: ['ES', 'MX', 'CO', 'AR', 'CL', 'PE'],
     recipes: [
       // Base de datos de ofertas de LinkedIn ya indexadas (sin raspar la web en vivo): desde 1,50 US$ por 1.000, `limit` mínimo 10.
       // Esquema leído el 2026-11-24: `titleSearch[]`, `locationSearch[]` (nombre de país en inglés), `timeRange` 7d, `removeAgency`,
@@ -105,13 +113,13 @@ const CURATED: Portal[] = [
       // en México (103323778), Colombia (100876405) y EE. UU. (103644278): una URL por país y el tope repartido
       // (`{{max_items_per_geo}}` = max_items / 4), así la pasada pide los mismos resultados que antes (~1 US$ por 1.000).
       { actor: 'curious_coder/linkedin-jobs-scraper', name: 'Buscador de LinkedIn A',
-        inputTemplate: { urls: ['105646813', '103323778', '100876405', '103644278'].map(geo => `https://www.linkedin.com/jobs/search/?keywords={{query_url}}&geoId=${geo}&f_WT=2&f_TPR={{linkedin_window}}`), limitPerSource: '{{max_items_per_geo}}' } },
+        inputTemplate: { urls: ['105646813', '103323778', '100876405'].map(geo => `https://www.linkedin.com/jobs/search/?keywords={{query_url}}&geoId=${geo}&f_WT=2&f_TPR={{linkedin_window}}`), limitPerSource: '{{max_items_per_geo}}' } },
       // Esquemas leídos en la página pública de entrada (2026-11-23). B: `keyword` y `locations` son listas (una búsqueda por
       // término y ubicación: España, LatAm y EE. UU., los tres mercados del producto, para que no mande solo EE. UU.);
       // `publishedAt` r604800 = última semana; sin agencias de reclutamiento ni prácticas/recepción/conductor; únicos para no pagar duplicados. C: `keywords` obligatorio y `location` por defecto
       // «United States» (por eso se fija). A y D: su esquema no se pudo leer; usan la entrada genérica de la app.
       { actor: 'cheap_scraper/linkedin-job-scraper', name: 'Buscador de LinkedIn B',
-        inputTemplate: { keyword: ['{{query}}'], locations: ['España', 'México', 'Colombia', 'Argentina', 'Chile', 'Estados Unidos'], publishedAt: '{{linkedin_window}}', excludeRecruitingAgencies: true,
+        inputTemplate: { keyword: ['{{query}}'], locations: ['España', 'México', 'Colombia', 'Argentina', 'Chile'], publishedAt: '{{linkedin_window}}', excludeRecruitingAgencies: true,
           jobTitleExclude: ['intern', 'internship', 'becario', 'prácticas', 'receptionist', 'recepcionista', 'driver', 'conductor'], saveOnlyUniqueItems: true, maxItems: '{{max_items}}' } },
       { actor: 'gopalakrishnan/linkedin-jobs', name: 'Buscador de LinkedIn C',
         inputTemplate: { keywords: '{{query}}', location: 'España', maxResults: '{{max_items}}' } },

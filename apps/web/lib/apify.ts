@@ -120,8 +120,9 @@ export function adaptInput(schema: { properties: Record<string, Prop>; required:
   return { input, missing };
 }
 
-/** Países de la búsqueda de LinkedIn A (una URL por país); `{{max_items_per_geo}}` reparte el tope entre ellos: mismo coste. */
-const LINKEDIN_GEO_COUNT = 4;
+/** Países de la búsqueda de LinkedIn A (una URL por país); `{{max_items_per_geo}}` reparte el tope entre ellos: mismo coste.
+ *  Tres desde el 2026-12-05: España, México y Colombia. El cuarto era EE. UU. y traía anuncios en inglés. */
+const LINKEDIN_GEO_COUNT = 3;
 
 export function fillTemplate(template: unknown, vars: Vars): unknown {
   if (typeof template === 'string') {

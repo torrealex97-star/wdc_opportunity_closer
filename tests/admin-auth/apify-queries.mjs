@@ -31,8 +31,15 @@ step('LinkedIn y Workana rotan por términos canónicos del motor', () => {
   // 2026-12-01: «closer digital» dio ofertas válidas en LinkedIn (búsqueda del propietario); «closer remoto» sobra con el filtro
   // de remoto en la URL (y en Jooble trajo 0 de perfil).
   assert.ok(linkedin.queries.includes('closer digital') && !linkedin.queries.includes('closer remoto'), 'LinkedIn: «closer digital» sustituye a «closer remoto»');
-  // Los dos portales no buscan lo mismo: LinkedIn es empleo (inglés incluido), Workana proyectos.
-  assert.ok(linkedin.queries.includes('high ticket closer'), 'LinkedIn cubre la variante inglesa');
+  // 2026-12-05: LinkedIn rotaba tres términos ingleses y mandaba un cuarto de su tope a EE. UU. El 80 %
+  // de las 400 filas de la semana llegó en inglés (81 en español, 70 con perfil y en español) y salió a
+  // 0,0581 USD por aprobada: 6-18× más caro que talent (0,0033), infojobs (0,0084), trabajos (0,0097)
+  // e indeed (0,0188). Ahora busca como el mercado al que sirve, en español.
+  for (const term of ['high ticket closer', 'sales closer', 'appointment setter', 'cold caller']) {
+    assert.ok(!linkedin.queries.includes(term), `LinkedIn no rota el término inglés «${term}»`);
+  }
+  assert.ok(linkedin.queries.includes('closer high ticket'), 'y cubre la variante con el término español');
+  assert.ok(!linkedin.countries.includes('US'), 'LinkedIn ya no pide EE. UU.: devuelve anuncios en inglés');
   assert.ok(workana.queries.includes('cierre de ventas'), 'Workana cubre el cierre como servicio');
   assert.ok(!workana.queries.includes('ventas'), '«ventas» a secas era el término que traía ruido');
 });
@@ -49,6 +56,20 @@ step('la rotación es determinista por día UTC y vuelve a empezar', () => {
   // Un portal sin lista sigue usando su única búsqueda; uno sin ninguna no inventa término.
   assert.equal(queryForDay({ query: 'closer' }, day), 'closer');
   assert.equal(queryForDay({}, day), undefined);
+});
+
+step('LinkedIn A busca solo en los mercados en español y reparte el tope entre ellos', () => {
+  const a = linkedin.recipes.find(r => r.actor === 'curious_coder/linkedin-jobs-scraper');
+  assert.ok(a, 'el buscador A sigue en la cascada');
+  const input = fillTemplate(a.inputTemplate, varsFor({ max_items: 100 }, { query: 'closer de ventas', hours_old: 168 }));
+  assert.equal(input.urls.length, 3, 'tres países: España, México y Colombia');
+  assert.ok(!input.urls.some(url => url.includes('103644278')), 'sin EE. UU. en la URL (mercado en inglés)');
+  for (const url of input.urls) {
+    assert.ok(/geoId=\d+/.test(url), `cada URL lleva su geo: ${url}`);
+    assert.ok(url.includes('f_TPR=r604800'), 'y conserva la ventana de la pasada');
+    assert.ok(url.includes('keywords=closer%20de%20ventas'), 'y el término codificado');
+  }
+  assert.equal(input.limitPerSource, 34, 'el tope se reparte entre tres países, no entre cuatro');
 });
 
 step('LinkedIn ya no ofrece el buscador que devolvía 404 y conserva seis (la base de Fantastic.jobs va delante)', () => {
@@ -114,7 +135,8 @@ step('LinkedIn B/C e InfoJobs: la plantilla de cada actor se rellena con su camp
   const [, , b, c] = linkedin.recipes; // delante van la base de Fantastic.jobs y curious_coder
   const inB = fillTemplate(b.inputTemplate, vars);
   assert.deepEqual(inB.keyword, ['appointment setter'], 'B espera `keyword` como lista');
-  assert.deepEqual(inB.locations, ['España', 'México', 'Colombia', 'Argentina', 'Chile', 'Estados Unidos'], 'España, LatAm y EE. UU.: los tres mercados');
+  // 2026-12-05: fuera EE. UU. también aquí (el mismo motivo que en A: devuelve anuncios en inglés).
+  assert.deepEqual(inB.locations, ['España', 'México', 'Colombia', 'Argentina', 'Chile'], 'España y LatAm: los mercados en español');
   assert.equal(inB.excludeRecruitingAgencies, true); assert.ok(inB.jobTitleExclude.includes('intern') && inB.jobTitleExclude.includes('receptionist'));
   assert.equal(inB.maxItems, 10);
   assert.equal(inB.publishedAt, 'r604800');
@@ -230,12 +252,13 @@ step('LinkedIn A busca con una URL de LinkedIn España (geoId 105646813), remoto
   const input = fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 50 }, { query: 'closer de ventas' }));
   // 2026-12-01: el propietario encontró ofertas válidas de «closer de ventas» también en México, Colombia y EE. UU. Una URL por
   // país, y el tope total se reparte entre ellas: la pasada sigue pidiendo como mucho `max_items` resultados (mismo coste).
-  assert.ok(Array.isArray(input.urls) && input.urls.length === 4, 'España, México, Colombia y EE. UU.');
+  // 2026-12-05: fuera EE. UU. (mercado en inglés: 319 de 400 filas de la semana) y el tope se reparte entre tres.
+  assert.ok(Array.isArray(input.urls) && input.urls.length === 3, 'España, México y Colombia');
   const geos = input.urls.map(u => new URL(u).searchParams.get('geoId'));
-  assert.deepEqual(geos, ['105646813', '103323778', '100876405', '103644278'], 'los geoId de las búsquedas del propietario');
+  assert.deepEqual(geos, ['105646813', '103323778', '100876405'], 'los geoId del mercado hispanohablante');
   assert.ok(input.limitPerSource * input.urls.length <= 52, `el total no pasa de max_items (+redondeo): ${input.limitPerSource}×${input.urls.length}`);
-  assert.equal(fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 100 }, { query: 'x' })).limitPerSource, 25, '100 → 25 por país');
-  assert.equal(fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 10 }, { query: 'x' })).limitPerSource, 3, 'prueba de 10 → 3 por país, nunca 0');
+  assert.equal(fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 100 }, { query: 'x' })).limitPerSource, 34, '100 → 34 por país');
+  assert.equal(fillTemplate(linkedinA.inputTemplate, varsFor({ max_items: 10 }, { query: 'x' })).limitPerSource, 4, 'prueba de 10 → 4 por país, nunca 0');
   for (const u of input.urls) assert.equal(new URL(u).searchParams.get('keywords'), 'closer de ventas', 'mismo término en todos los países');
   const url = new URL(input.urls[0]);
   assert.equal(url.origin + url.pathname, 'https://www.linkedin.com/jobs/search/');
