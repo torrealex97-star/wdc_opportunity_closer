@@ -24,7 +24,9 @@ export type RunRow = { id: string; actor_id: string; run_id: string; dataset_id:
 export const PRESETS = [{ label: 'JobSpy (Indeed, LinkedIn, Glassdoor…)', actor: 'aakash19/jobspy', source: 'apify-jobspy' }];
 export const ACTOR_RE = /^[A-Za-z0-9._-]+[/~][A-Za-z0-9._-]+$/;
 const actorPath = (actor: string) => actor.replace('/', '~');
-export const QUERIES = ['closer de ventas', 'closer high ticket', 'setter de ventas', 'televenta', 'asesor comercial', 'ejecutivo comercial', 'cold caller'];
+// 2026-12-05: fuera «asesor comercial», «ejecutivo comercial» (499 de 847 ofertas sin término atribuido eran account_executive en 5 días) y «closer high ticket»;
+// entran «cerrador de ventas», «agendador de citas» (hueco setter) y «venta telefónica».
+export const QUERIES = ['closer de ventas', 'cerrador de ventas', 'setter de ventas', 'televenta', 'agendador de citas', 'venta telefónica', 'cold caller'];
 
 // ---- token de la clave de Apify y del webhook ----
 export const apifyToken = () => getSecret('apify');
@@ -188,6 +190,16 @@ export type StartResult = { ok: true; run_id: string } | { ok: false; error: str
  *  (0,0015 US$/oferta, página pública leída el 2026-12-03), así que leer el detalle no sube el coste; `daysOld` evita pagar ofertas de > 10 días. */
 const INPUT_EXTRAS: Record<string, Record<string, unknown>> = {
   'blackfalcondata/talent-com-jobs-scraper': { includeDetails: true, daysOld: 10 },
+  // Infoempleo (esquema leído 05-dic): sin `publishedWithin` entraban 76 caducadas de 88 de perfil (algunas de 2025). Valores 1 · 7 · 15 · any.
+  'bibian/infoempleo-jobs-scraper': { publishedWithin: '7', remoteMode: 'remote' },
+  // Bumeran/Laborum (esquema leído 05-dic): `scrapeDetails` es false por defecto y sin él 100 % de las ofertas llegaba sin descripción.
+  'memo23/bumeran-job-scraper': { scrapeDetails: true },
+  // LinkedIn valig (experimento 05-dic, sin ejecutar aún por el límite del plan de Apify): LinkedIn trae «Account Executive/SDR» de software al buscar «closer».
+  // Vuelta atrás: borrar esta línea (el actor de siempre, curious_coder, no se toca).
+  'valig/linkedin-jobs-scraper': {
+    titleInclude: ['closer', 'setter', 'cold call', 'cold caller', 'appointment', 'agendador', 'televenta', 'telemarketing', 'cerrador'],
+    titleExclude: ['account executive', 'software', 'engineer', 'developer', 'ingeniero', 'desarrollador', 'director', 'manager'],
+  },
 };
 export const inputExtrasFor = (actor: string): Record<string, unknown> => ({ ...(INPUT_EXTRAS[actor.toLowerCase()] ?? {}) });
 

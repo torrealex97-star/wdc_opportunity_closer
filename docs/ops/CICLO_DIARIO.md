@@ -2,6 +2,74 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-05 · ciclo 7b (respuesta del dueño a «Te toca a ti»)
+
+Orden del dueño: (1) seguir añadiendo fuentes/actores con todo registrado y vuelta atrás si no mejora; (2) permitir `remoterocketship.com` y `tienequehaberalgomas.com`; (3) **no** reprocesar el mercado de lo ya guardado; (4) explicar `DAILY_CAP`; guardar aprendizajes; arreglar fuentes rotas y sin descripción.
+
+- **Hecho (test rojo→verde):** los dos hosts entran en `ALLOWED_SITES` (`urlGuard.ts`); `memo23/bumeran-job-scraper` recibe `scrapeDetails: true`; `valig/linkedin-jobs-scraper` recibe `titleInclude`/`titleExclude` por `INPUT_EXTRAS` (sigue `pending_validation`: no se activa sin cuota de Apify). Aprendizajes en `docs/LECCIONES_Y_METODO.md` §7.
+- **Diagnóstico de «rotos»:** la causa dominante es el límite del plan gratuito de Apify (5 USD/mes; gastado 3,94 USD en diciembre), no la configuración. No se gasta fuera del presupuesto: decisión del dueño.
+- **Descripción vacía (7 días):** Upwork 100 % (pide token de sesión), Computrabajo 100 %, Elempleo 100 % (detalle solo de pago), Laborum 100 % (`scrapeDetails` era false → corregido, medir 06-dic), Talent 0 % desde el 04-dic, Google Jobs 28 % (tope de enriquecimiento 6 por pasada).
+- **Medir:** 06-dic Laborum con descripción (≥ 80 %); cuando haya cuota, test ≤ 0,50 USD de `valig/linkedin` y comparar cualificadas/coste con `curious_coder`. Si no mejora → borrar su línea de `INPUT_EXTRAS`.
+
+## 2026-12-05 · ciclo 7 (tarea programada, Anexo B)
+
+Formato §19 de SOFIA v3 + puntos 5b-5f del Anexo B. Real = *verified* (base, solo lectura salvo `source_incidents`); hipótesis marcadas. Fase 0:
+Supabase y Tavily cargados, repo con push; hosts de Apify y torre.ai bloqueados por el proxy (no se eluden). Hoy es sábado.
+
+**1. KPIs (24 h).** Nuevas 874 · de perfil 207 · **aprobadas de perfil 71** (ayer 51) · publicables vivas 792 · cola de borradores 9 · `needs_review` 174 ·
+Apify **0,721 USD** registrados (1 ejecución aún RUNNING).
+
+**2. Ranking (24 h, nuevas → de perfil → aprobadas):** Infoempleo 198 → 88 → **5** (76 caducadas) · Trabajos 182 → 37 → 29 · InfoJobs 152 → 131 → **50** (62
+`comercial_sin_claridad`) · Jooble 130 → 57 → 12 · Upwork 100 → 75 → 1 · Talent 87 → 55 → **21** · Google Jobs 23 → 23 → 21 · JSearch 2 → 2 → 1.
+
+**B1. Ayer.** Talent con detalle sube a 21 aprobadas en 24 h (de 3): escala, KEEP. «agendador de citas» en Jooble y el arreglo de mercado de
+ayer: se miden el 07-dic (hay que dar 3 pasadas). Incidencias vencidas: solo el motor gratuito (sin medir por el proxy) → 09-dic.
+
+**5b. Embudo (mayor pérdida perfil → aprobada): Infoempleo (Apify).** 88 de perfil → 5; **76 `caducada`**. Leídas 8 reales: anuncios de agosto
+(99 y 109 días), de 2025 (435) y de octubre; ninguna de menos de 10 días útil. Causa: el actor no recibía filtro de fecha (esquema leído con
+Tavily: `publishedWithin` 1·7·15·any, `remoteMode`, `onlyNew`). Arreglo *tested* rojo → verde: `inputExtrasFor` añade `publishedWithin: '7'` y
+`remoteMode: 'remote'`. Hipótesis: caducadas < 10 % y ≥ 10 aprobadas por pasada; medir el 08-dic. Segundo frente (InfoJobs, 62 `sin_claridad`
+de AE): la regla acierta; el origen eran los términos genéricos de `apify.ts` (ver 4).
+
+**5c. Cobertura (7 días, aprobadas / total de perfil):** setter US_LATINO **0 de 68** · setter LATAM 2 de 21 · cold caller LATAM 2 de 7 · cold caller
+US_LATINO 0 de 4 · mercado desconocido 0 de 30 de perfil (antes del arreglo de ubicación). Cierre parcial: «agendador de citas» entra en las dos
+listas de términos.
+
+**4. Cambios de hoy (*tested*)**
+- *Infoempleo:* `publishedWithin 7` + `remoteMode remote` (5b).
+- *B4 · términos de la búsqueda de Apify* (`apify.ts` QUERIES, de la que sale la consulta OR de los actores sin rotación): fuera «asesor comercial»,
+  «ejecutivo comercial» y «closer high ticket»; entran «cerrador de ventas», «agendador de citas», «venta telefónica». Motivo medido: de 847
+  ofertas de 5 días sin término atribuido, **499 eran account_executive** y 131 de perfil; en las atribuidas, «closer ventas» dio 64 nuevas y 0 de perfil
+  frente a «televenta» 186 → 97. Hipótesis: AE < 40 % en InfoJobs/Indeed/LinkedIn; medir el 08-dic. Resuelve el punto ciego 6.3 del 03-dic.
+
+**5d. Fuente nueva gratuita: Remote Rocketship** (remoterocketship.com) y el tablero curado **tienequehaberalgomas.com**. Medidas con Tavily:
+Remote Rocketship publica por país (`/country/mexico/jobs/sales-representative`) con «Posted: 2 days ago», salario, «Spanish Required», «Job not on
+LinkedIn» y ghost score: SDR/closer remotos LATAM reales (GSD Staffing 1,4K USD/mes, chat sales LATAM 12-24K/año, Covisian Perú); el tablero curado
+lista cada semana 10 ventas con fecha y banda salarial (Appointment Setter MX, Sales Closer MX 2-3,5K USD/mes). En la base: **0** ofertas de ambos
+dominios en 30 días (solo jobijoba 45 y bebee 9). Sin conector aún: desde la sesión no se puede ver el HTML real, y el host no está en la lista de
+la guarda de URL. Siguiente paso: añadir el dominio a la lista y leer una página real desde producción.
+
+**5e. Candidata de pago: `valig/linkedin-jobs-scraper`** (esquema y precio leídos, *inspected*): desde 0,28 USD / 1.000 (anuncia 0,4); entrada
+`keywords`, `location`, `datePosted` (`r604800` = semana, `r86400` = 24 h), `limit` (máx. 1000), **`titleInclude`/`titleExclude`** (solo ofertas
+cuyo título contenga closer/setter/cold call…, lo que ataca de raíz los AE genéricos de LinkedIn), `urlParam`, `skipJobId`. Coste estimado de una
+prueba de 100 ofertas: ~0,04 USD (< 0,50 USD). **No registrada**: sustituye a un actor en uso, requiere tu aprobación y la sesión no llega a Apify.
+
+**5f. Recall:** no toca (lunes y jueves; hoy sábado).
+
+**8. Incidencias:** nueva `apify-infoempleo` (DATE_VALIDATION_FAILURE → IMPROVED, revisión 08-dic); `apify-infojobs` con la causa de los términos;
+motor gratuito → 09-dic.
+
+**9. Plan de mañana (domingo, solo medir):** 1) Infoempleo: % caducadas; 2) AE por fuente tras los términos nuevos; 3) setters de «agendador de citas»
+en Jooble (07-dic); 4) mercado desconocido tras el arreglo de ubicación.
+
+**No hecho hoy:** recall (no toca); registro/prueba de la candidata de pago (necesita tu aprobación); conector de Remote Rocketship / tablero curado
+(host fuera de la lista y HTML no visible desde la sesión); `agendadora de citas` y variantes (se mide primero el término); reproceso de las ofertas
+antiguas con el mercado corregido (operación sobre la base, sin orden); coste final de la ejecución RUNNING; motor gratuito (proxy).
+
+**Te toca a ti:** aprobar (o no) registrar `valig/linkedin-jobs-scraper` con `titleInclude` como sustituto del actor de LinkedIn (prueba ≤ 0,50 USD);
+permitir `remoterocketship.com` y `tienequehaberalgomas.com` en la guarda de URL; decidir si se reprocesa el mercado de las ofertas ya guardadas;
+`DAILY_CAP` sigue siendo decisión tuya.
+
 ## 2026-12-04 · ciclo 6 (tarea programada, Anexo B)
 
 Formato §19 de SOFIA v3 + puntos 5b-5f del Anexo B. Real = *verified* (base, solo lectura salvo `source_incidents`); hipótesis marcadas. Fase 0:

@@ -53,6 +53,8 @@ await step('redes sociales: no se verifican enlaces de LinkedIn ni de Telegram',
 
 await step('allowlist: los portales medidos pasan; lo demás no se pide (falla cerrada)', async () => {
   assert.ok(ALLOWED_SITES.length >= 100, 'la allowlist tiene los dominios medidos');
+  for (const d of ['remoterocketship.com', 'tienequehaberalgomas.com']) assert.ok(ALLOWED_SITES.includes(d), `${d} permitido (orden del dueño 2026-12-05)`);
+  assert.equal(hostAllowed('https://www.remoterocketship.com/x').ok, true);
   for (const u of ['https://www.infojobs.net/oferta/1', 'https://jobtoday.com/es/oferta/2', 'https://jobs.lever.co/acme/123', 'https://job-boards.greenhouse.io/acme/jobs/1', 'https://mango.wd3.myworkdayjobs.com/x', 'https://scalpers.factorial.es/oferta']) {
     assert.equal(hostAllowed(u).ok, true, u);
   }

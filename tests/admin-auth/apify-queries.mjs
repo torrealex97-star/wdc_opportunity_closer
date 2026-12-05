@@ -4,7 +4,7 @@
 // Uso: node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/apify-queries.mjs
 import assert from 'node:assert/strict';
 import { PORTALS, portalById, queryForDay, dayIndex } from '../../apps/web/lib/apifyCatalog.ts';
-import { adaptInput, fillTemplate, windowsFor, varsFor, inputExtrasFor } from '../../apps/web/lib/apify.ts';
+import { adaptInput, fillTemplate, windowsFor, varsFor, inputExtrasFor, QUERIES as APIFY_QUERIES } from '../../apps/web/lib/apify.ts';
 import { readFileSync } from 'node:fs';
 import { pickSearch } from '../../apps/web/lib/searchRules.ts';
 import { queriesFor } from '../../apps/web/lib/apifyCatalog.ts';
@@ -161,6 +161,20 @@ step('los actores sin hueco de fecha no declaran ventanas (no se inventan)', () 
   assert.ok([...declares.map(r => r.inputTemplate), { x: '{{hours_old}}' }].every(t => windowsFor(t).every(h => h < 240)), 'ninguna ventana llega a 10 días');
 });
 
+step('la búsqueda por defecto de Apify ya no mete términos de comercial genérico (05-dic: 499 de 847 ofertas sin término eran account_executive)', () => {
+  for (const t of ['asesor comercial', 'ejecutivo comercial', 'closer high ticket']) assert.ok(!APIFY_QUERIES.includes(t), `fuera «${t}»`);
+  for (const t of ['cerrador de ventas', 'agendador de citas', 'venta telefónica']) assert.ok(APIFY_QUERIES.includes(t), `entra «${t}»`);
+  assert.ok(APIFY_QUERIES.length <= 7, 'la búsqueda OR no crece');
+  assert.match(varsFor({ max_items: 10 }).query, /"agendador de citas"/);
+});
+
+step('Infoempleo pide solo ofertas de los últimos 7 días y en remoto (05-dic: 76 de 88 de perfil llegaban caducadas, algunas de 2025)', () => {
+  const extras = inputExtrasFor('bibian/infoempleo-jobs-scraper');
+  assert.equal(extras.publishedWithin, '7', 'el filtro de fecha del actor (valores 1, 7, 15 o any) va como texto');
+  assert.equal(extras.remoteMode, 'remote', 'filtro de teletrabajo del propio portal');
+  assert.deepEqual(inputExtrasFor('Bibian/Infoempleo-Jobs-Scraper'), extras, 'el nombre del actor no distingue mayúsculas');
+});
+
 step('Talent pide la descripción completa (`includeDetails`) y solo ofertas de ≤ 10 días; cobra por resultado, así que no sube el coste', () => {
   // Sin `includeDetails` el actor devuelve una referencia en vez de la descripción: 154 de 154 ofertas de Talent llegaron vacías (2026-12-03).
   const extras = inputExtrasFor('blackfalcondata/talent-com-jobs-scraper');
@@ -169,6 +183,18 @@ step('Talent pide la descripción completa (`includeDetails`) y solo ofertas de 
   assert.deepEqual(inputExtrasFor('misceres/indeed-scraper'), {}, 'otros actores no cambian');
   const src = readFileSync(new URL('../../apps/web/lib/apify.ts', import.meta.url), 'utf8');
   assert.match(src, /input = \{ \.\.\.input, \.\.\.inputExtrasFor\(actor\.actor\) \}/, 'startRun añade los extras a la entrada, con plantilla o adaptada');
+});
+
+step('Bumeran (memo23) pide la ficha de cada oferta (`scrapeDetails`): sin ella 100 % de Laborum llegaba sin descripción (05-dic)', () => {
+  assert.deepEqual(inputExtrasFor('memo23/bumeran-job-scraper'), { scrapeDetails: true });
+  assert.deepEqual(inputExtrasFor('MEMO23/Bumeran-Job-Scraper'), { scrapeDetails: true }, 'el nombre del actor no distingue mayúsculas');
+});
+
+step('LinkedIn valig: solo títulos de venta remota (`titleInclude`/`titleExclude`); si no mejora, basta borrar la línea de INPUT_EXTRAS y se vuelve a curious_coder', () => {
+  const e = inputExtrasFor('valig/linkedin-jobs-scraper');
+  assert.ok(Array.isArray(e.titleInclude) && e.titleInclude.includes('closer') && e.titleInclude.includes('setter') && e.titleInclude.includes('cold call'));
+  assert.ok(Array.isArray(e.titleExclude) && e.titleExclude.includes('account executive') && e.titleExclude.includes('software'));
+  assert.deepEqual(inputExtrasFor('curious_coder/linkedin-jobs-scraper'), {}, 'el actor de siempre no cambia (vuelta atrás)');
 });
 
 step('repuestos añadidos el 2026-12-03: van al final de su cascada y reciben el campo que pide su esquema', () => {
