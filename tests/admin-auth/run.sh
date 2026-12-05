@@ -160,6 +160,10 @@ node --experimental-strip-types tests/engine/subrequests.mjs
 node --experimental-strip-types tests/engine/catalog.mjs
 # Forma de escritura del catálogo (índices incluidos): coste medido por candidato, índices de lectura intactos y migración reanudable.
 node --experimental-strip-types tests/engine/writeshape.mjs
+# Paso crudo → catálogo por fila: cada fila toma un camino y el resto (`pendiente`) se declara.
+node --experimental-strip-types tests/engine/ingeststep.mjs
+# /api/status publica ese desglose por fuente, y `null` en la que no corrió (nunca ceros inventados).
+node --experimental-strip-types tests/engine/status.mjs
 node --experimental-strip-types tests/engine/latam.mjs
 # Filtros separados de la vista de alumna: modalidad (incluida presencial) y prospección declarada.
 node --experimental-strip-types tests/engine/filters.mjs

@@ -2523,7 +2523,7 @@ function writeLimits(env = {}) {
 // constantes: un `const` exportado antes de su declaración es una ReferenceError al importar el
 // módulo). La forma, la migración y la ingesta son donde está el coste de cuota del motor.
 // Ver tests/engine/writeshape.mjs y tests/engine/writebudget.mjs.
-export const __testShape = { CATALOG_SHAPE, ensureSchema, writeShapeState, rebuildWriteShape, migrateWriteShape, ingestBatch, stableId, WRITE_ALLOWANCE, WRITE_GUARD_RATIO, writeLimits, MIGRATION_TABLES_PER_PASS, MIGRATION_MAX_WRITES, MIGRATION_MARGIN };
+export const __testShape = { CATALOG_SHAPE, ensureSchema, writeShapeState, rebuildWriteShape, migrateWriteShape, ingestBatch, ingestStep, ingestTally, countIngest, closeIngest, stableId, WRITE_ALLOWANCE, WRITE_GUARD_RATIO, writeLimits, MIGRATION_TABLES_PER_PASS, MIGRATION_MAX_WRITES, MIGRATION_MARGIN };
 
 // Filas escritas según D1: `rows_written` es la métrica que cuenta la plataforma; `changes` (filas
 // afectadas) es el respaldo para las versiones que no la devuelven.
@@ -2754,14 +2754,17 @@ async function runCollection(env, force = false) {
       }
       const candidates = await EXTRACTORS[source.kind](source);
       let accepted = 0;
+      // Desglose del paso crudo → catálogo de ESTA fuente en ESTA pasada: va en el estado del run y
+      // `/api/status` lo publica por fuente. Una fuente que no corre no tiene desglose (null), no ceros.
+      const ingest = ingestTally();
       for (let i = 0; i < candidates.length; i += 50) {
-        wrote += await ingestBatch(db, source, candidates.slice(i, i + 50), known);
+        wrote += await ingestBatch(db, source, candidates.slice(i, i + 50), known, ingest);
         accepted += Math.min(50, candidates.length - i);
         setState(source.code, { fetched: accepted, accepted });
       }
       // `note` es lo que la fuente declara que NO llegó a mirar (corte por tiempo o por su propio
       // tope de peticiones): va en el estado del run para que una cifra baja no se lea como «no había».
-      setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
+      setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ingest: closeIngest(ingest), ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
     } catch (error) {
       setState(source.code, { status: 'failed', warning: String(error.message || error).slice(0, 300) });
     }
@@ -2789,7 +2792,35 @@ async function runCollection(env, force = false) {
     write_allowance: { ...allowance, charged }, ...(slugAudit ? { slug_audit: slugAudit } : {}) };
 }
 
-async function ingestBatch(db, source, candidates, known) {
+// ------ paso de una fila por la ingesta: crudo → catálogo, con su motivo ------
+// Cada fila que entrega un conector toma EXACTAMENTE un camino, y el camino se cuenta. Sin esto,
+// `/api/status` publica cuántas trajo cada fuente y cuántas pasaron el filtro de rol, pero el resto
+// desaparece: medido el 2026-12-05, 36.053 filas crudas frente a 8.476 en el catálogo (76 % sin
+// motivo escrito). Los cuatro motivos son excluyentes por construcción:
+//   · rechazado — sin título o sin enlace: no hay oferta verificable;
+//   · nuevo     — desconocida para esta fuente: alta en el catálogo (nace en `draft`);
+//   · duplicado — conocida y con vigencia fresca: camino barato, 0 escrituras;
+//   · caducado  — conocida pero vencida (o con vigencia ilegible): se refresca la vigencia.
+// `pendiente` es el RESTO (ingerido − los cuatro): si un `continue` nuevo no cuenta su fila, deja de
+// ser 0 y el panel lo enseña, en vez de perderla en silencio.
+function ingestTally() { return { ingerido: 0, duplicado: 0, caducado: 0, rechazado: 0, nuevo: 0, pendiente: 0 }; }
+function countIngest(tally, step) { tally.ingerido += 1; if (step in tally) tally[step] += 1; return tally; }
+function closeIngest(tally) {
+  // Resta, no acumulador: cerrar dos veces da el mismo resto.
+  return { ...tally, pendiente: tally.ingerido - (tally.duplicado + tally.caducado + tally.rechazado + tally.nuevo) };
+}
+function ingestStep(payload, externalId, contentHash, known, captured) {
+  if (!payload?.title || !payload?.url) return 'rechazado';
+  const key = `${externalId}|${contentHash}`;
+  if (!known.has(key)) return 'nuevo';
+  const expiry = known.get(key);
+  // Fresca de verdad (por delante del margen de refresco) = camino barato; vencida o ilegible, refresco.
+  return Number.isFinite(expiry) && expiry > Date.parse(captured) + REFRESH_AHEAD_MS ? 'duplicado' : 'caducado';
+}
+
+// `tally` (opcional) acumula el paso de cada fila; devolver el número de filas escritas se mantiene
+// porque es lo que cobra el guardián de cuota.
+async function ingestBatch(db, source, candidates, known, tally = null) {
   // Camino barato vs camino completo: la hash de contenido es de {titulo, empresa, url}.
   // Ya conocida (visto en raw_items de esta fuente): la evidencia raw es inmutable y
   // no se reinserta; los lotes D1 son transaccionales, así que existe todo lo demás
@@ -2801,13 +2832,15 @@ async function ingestBatch(db, source, candidates, known) {
   const statements = [];
   for (const candidate of candidates) {
     const p = candidate.payload;
-    if (!p.title || !p.url) continue; // sin título o enlace no hay oferta verificable
-    const contentHash = await sha256(JSON.stringify({ t: p.title, c: p.company, u: p.url }));
+    // Sin título o enlace no hay oferta verificable y no se escribe nada; aun así se cuenta (rechazado),
+    // que es justo el descarte que antes ocurría en silencio.
+    const contentHash = p?.title && p?.url ? await sha256(JSON.stringify({ t: p.title, c: p.company, u: p.url })) : null;
+    const step = ingestStep(p, candidate.external_id, contentHash, known, captured);
+    if (tally) countIngest(tally, step);
+    if (step === 'rechazado' || step === 'duplicado') continue;
     const jobId = stableId('job', `${source.code}|${candidate.external_id}`);
-    const knownExpiry = known.get(`${candidate.external_id}|${contentHash}`);
-    if (Number.isFinite(knownExpiry) && knownExpiry > Date.parse(captured) + REFRESH_AHEAD_MS) continue;
-    // Vigencia fresca: la fila del catálogo sigue viva > REFRESH_AHEAD_MS → 0 escritas.
-    if (known.has(`${candidate.external_id}|${contentHash}`)) {
+    // Ya conocida pero vencida (o sin vigencia): solo se refresca la fila del catálogo, 1 escritura.
+    if (step === 'caducado') {
       statements.push(
         db.prepare(`INSERT INTO catalog_entries (org_id,job_id,first_seen_at,expires_at) VALUES (?,?,?,?)
           ON CONFLICT(org_id, job_id) DO UPDATE SET expires_at=excluded.expires_at`)
@@ -12538,7 +12571,10 @@ async function handleStatus(env) {
       fetch_cost: SOURCES.reduce((n, s) => n + fetchCost(s), 0),
       deferred: runSources.filter(s => s?.status === 'deferred').map(s => s.code),
     },
-    latest_run: run ? { id: run.id, day: run.day, status: run.status, created_at: run.created_at, completed_at: run.completed_at, sources: runSources } : null,
+    // Cada fuente publica su paso crudo → catálogo. Una fuente que no corrió (aplazada, caída) o un
+    // run anterior a esta medida no tienen desglose: `ingest: null` con su `warning` al lado — un «—»
+    // con causa, nunca cinco ceros que parezcan medidos.
+    latest_run: run ? { id: run.id, day: run.day, status: run.status, created_at: run.created_at, completed_at: run.completed_at, sources: runSources.map(s => ({ ...s, ingest: s?.ingest ?? null })) } : null,
   });
 }
 

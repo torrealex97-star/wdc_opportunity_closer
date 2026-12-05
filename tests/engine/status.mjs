@@ -24,7 +24,8 @@ copyFileSync(workerPath, stage);
 const worker = (await import(pathToFileURL(stage).href)).default;
 
 // D1 mínimo: responde a las tres consultas del estado y anota el SQL para poder mirar QUÉ se pidió.
-function fakeDb({ total = 0, catalog = 0, routes = [] } = {}) {
+// `run` siembra la fila del último `collection_runs` (lo que se publica como `latest_run`).
+function fakeDb({ total = 0, catalog = 0, routes = [], run = null } = {}) {
   const log = [];
   const statement = sql => {
     const stmt = {
@@ -34,7 +35,10 @@ function fakeDb({ total = 0, catalog = 0, routes = [] } = {}) {
         log.push({ kind: 'all', sql, args: stmt.args });
         return { results: [] };
       },
-      async first() { log.push({ kind: 'first', sql, args: stmt.args }); return null; },
+      async first() {
+        log.push({ kind: 'first', sql, args: stmt.args });
+        return /FROM collection_runs/.test(sql) ? run : null;
+      },
       async run() { log.push({ kind: 'run', sql, args: stmt.args }); return { meta: { changes: 0 } }; },
     };
     return stmt;
@@ -95,4 +99,26 @@ const status = async db => {
   await assert.rejects(() => status(db), /boom/);
 }
 
-console.log('PASS  motor: /api/status separa anuncios recogidos de evidencia de verificación, y el total sigue cuadrando');
+// 4) El paso crudo → catálogo viaja por FUENTE y con motivo. Una fuente que no corrió no publica
+//    ceros inventados: `ingest: null` (el «—» del panel), nunca un desglose a cero que parezca medido.
+{
+  const ingest = { ingerido: 10, duplicado: 4, caducado: 1, rechazado: 2, nuevo: 3, pendiente: 0 };
+  const db = fakeDb({ total: 10, catalog: 3, routes: [{ route: 'collection', n: 10 }], run: {
+    id: 'run-1', day: '2026-12-05', status: 'completed',
+    created_at: '2026-12-05T06:00:00Z', completed_at: '2026-12-05T06:01:00Z',
+    sources: JSON.stringify([
+      { code: 'jobtoday', status: 'completed', fetched: 10, accepted: 10, ingest },
+      { code: 'freehire-closer', status: 'deferred', fetched: 0, accepted: 0, warning: 'Aplazada: no cabe en el presupuesto de 16 peticiones' },
+    ]),
+  } });
+  const { body } = await status(db);
+  const [done, deferred] = body.latest_run.sources;
+  assert.deepEqual(done.ingest, ingest, 'el desglose por fuente se publica tal cual se midió');
+  assert.equal(done.ingest.ingerido,
+    done.ingest.duplicado + done.ingest.caducado + done.ingest.rechazado + done.ingest.nuevo + done.ingest.pendiente,
+    'crudo = duplicado + caducado + rechazado + nuevo + pendiente');
+  assert.equal(deferred.ingest, null, 'una fuente aplazada no tiene desglose: null explícito, no ceros');
+  assert.ok(deferred.warning, 'y la causa sigue al lado, para que el «—» se pueda leer');
+}
+
+console.log('PASS  motor: /api/status separa anuncios recogidos de evidencia de verificación, el total sigue cuadrando y cada fuente publica su paso crudo → catálogo');
