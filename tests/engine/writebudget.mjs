@@ -161,8 +161,13 @@ async function status(db) {
     const registro = ledgerRows(db);
     assert.equal(registro.length, 1, 'y la pasada se anota en el registro de cuota del mes');
     assert.equal(registro[0].args[2], body.writes, 'lo anotado es lo que la respuesta declara');
-    assert.equal(body.writes, 3, 'su fila de run, la final y la del propio registro');
-    assert.equal(body.write_allowance.charged, 3);
+    // Los latidos del run son escrituras reales: se cobran (16 fuentes, uno por fuente) o el guardián
+    // subestimaría la cuota. Se cuentan del SQL, no de una constante, para que la prueba siga valiendo
+    // si cambia el número de fuentes.
+    const latidos = db.log.filter(entry => /SET heartbeat_at=\?, phase=\?/.test(entry.sql)).length;
+    assert.ok(latidos > 0, 'cada fuente deja su latido');
+    assert.equal(body.writes, 3 + latidos, 'su fila de run, la final, la del registro y un latido por fase');
+    assert.equal(body.write_allowance.charged, 3 + latidos);
     assert.equal(body.write_allowance.month, new Date().toISOString().slice(0, 7));
     // El `INSERT OR IGNORE` del esquema no cuenta como fila escrita: el esquema no gasta cuota.
     assert.equal(db.log.filter(entry => /INSERT OR IGNORE INTO schema_version/.test(entry.sql)).length, 1);

@@ -1234,7 +1234,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, roleMatch, countRoleMatches, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -1484,6 +1484,10 @@ async function ensureSchemaOnce(db) {
   // ALTER tolerante (migración de una base ya existente); una base nueva ya la trae en el CREATE.
   try { await db.prepare('ALTER TABLE opportunity_versions ADD COLUMN invoked_by TEXT').run(); } catch { /* ya existe */ }
   try { await db.prepare('ALTER TABLE verification_events ADD COLUMN invoked_by TEXT').run(); } catch { /* ya existe */ }
+  // Lease y latido del run (2026-12-05): sin `heartbeat_at`, una pasada colgada no se distingue de una
+  // que trabaja, y sin `phase` no se puede decir dónde se quedó. ALTER tolerante, como los anteriores.
+  try { await db.prepare('ALTER TABLE collection_runs ADD COLUMN heartbeat_at TEXT').run(); } catch { /* ya existe */ }
+  try { await db.prepare('ALTER TABLE collection_runs ADD COLUMN phase TEXT').run(); } catch { /* ya existe */ }
 }
 
 // ------ audit periódico de slugs JobToday ------
@@ -2649,9 +2653,92 @@ async function handleWriteLedgerSeed(request, env) {
 
 // ------ recogida ------
 const logFail = event => error => console.error(JSON.stringify({ event, error: String(error?.message || error) }));
+// ------ lease y latido del run ------
+// Un run escribe su fila al empezar (todas las fuentes en `queued`, `accepted: 0`) y no la vuelve a
+// tocar hasta el final. Si la invocación se cuelga o la cortan, esa fila se queda `running` para
+// siempre y su 0 se lee como «no había nada». El latido dice «sigo vivo»; el lease, cuándo dejar de
+// creerlo; la fase, dónde se quedó. El caso real: `run-011af7c4-…`, 40 min en `running` con las 40
+// fuentes a cero (2026-12-05).
+const RUN_LEASE_MS = 10 * 60 * 1000;
+// Ajustable por entorno sin tocar la regla: una fuente lenta puede pedir más margen que 10 minutos.
+function runLeaseMs(env = {}) {
+  const n = Number(env.RUN_LEASE_MINUTES);
+  return Number.isFinite(n) && n >= 1 && n <= 120 ? n * 60_000 : RUN_LEASE_MS;
+}
+
+// Cómo se presenta un run AHORA: `running` solo mientras el latido esté dentro del lease. Pasado ese
+// rato es `truncated` — no `failed`, porque no sabemos si falló o la cortaron — y conserva su fase.
+// Una fila anterior a esta migración no tiene latido: se usa `created_at`, así que tampoco se queda
+// `running` para siempre.
+function runLeaseState(run, nowMs = Date.now(), leaseMs = RUN_LEASE_MS) {
+  if (!run) return null;
+  const heartbeat_at = run.heartbeat_at ?? run.created_at ?? null;
+  const beatMs = heartbeat_at ? Date.parse(heartbeat_at) : NaN;
+  const expired = run.status === 'running' && Number.isFinite(beatMs) && nowMs - beatMs > leaseMs;
+  return { status: expired ? 'truncated' : run.status, expired, phase: run.phase ?? null, heartbeat_at };
+}
+
+// Al recuperar un run, lo que no llegó a terminar no se queda en `queued` (que se leería como «0
+// medido»): pasa a `truncated` con la causa y la fase alcanzada. Lo completado no se toca: es lo
+// único que sí se midió.
+function markStaleSources(states, phase) {
+  const where = phase ? String(phase) : '—';
+  return (states ?? []).map(state => (state && (state.status === 'queued' || state.status === 'running'))
+    ? { ...state, status: 'truncated', warning: `Run interrumpido sin latido; se quedó en ${where} (esta fuente no llegó a medirse)` }
+    : state);
+}
+
+// Cierra los runs colgados. El UPDATE lleva `AND status='running'` para no pisar una pasada que se
+// reanudó entre la lectura y la escritura: si ya no está en `running`, no se toca nada.
+async function sweepStaleRuns(db, { nowMs = Date.now(), leaseMs = RUN_LEASE_MS, limit = 5 } = {}) {
+  const stale = await db.prepare(
+    `SELECT id,day,status,created_at,heartbeat_at,phase,sources FROM collection_runs
+      WHERE org_id=? AND status='running' AND coalesce(heartbeat_at, created_at) < ?
+      ORDER BY created_at ASC LIMIT ${limit}`)
+    .bind(ORG, new Date(nowMs - leaseMs).toISOString()).all();
+  const recovered = [];
+  for (const row of stale?.results ?? []) {
+    const lease = runLeaseState(row, nowMs, leaseMs);
+    if (!lease?.expired) continue;
+    let parsed = [];
+    try { parsed = JSON.parse(row.sources) || []; } catch { parsed = []; }
+    const sources = markStaleSources(parsed, lease.phase);
+    const written = await db.prepare(
+      "UPDATE collection_runs SET status=?, sources=?, completed_at=? WHERE id=? AND status='running'")
+      .bind('truncated', JSON.stringify(sources), new Date(nowMs).toISOString(), row.id, 'running').run();
+    recovered.push({ id: row.id, day: row.day ?? null, phase: lease.phase, sources, changed: written?.meta?.changes ?? null });
+  }
+  return recovered;
+}
+
+// Fila del embudo por fuente. Un run en curso (o truncado) NO publica el 0 del estado inicial como si
+// fuera una medición: publica «—» con la causa. Solo un run terminado publica su cifra, ceros incluidos.
+function funnelSourceRow(row, post, lease) {
+  if (!post) return { ...row, revisadas: null, run_status: null, fuente: undefined };
+  if (post.status === 'completed') return { ...row, revisadas: post.accepted, run_status: 'completed', fuente: undefined };
+  if (post.status === 'failed' || post.status === 'deferred') {
+    return { ...row, revisadas: null, run_status: post.status, fuente: post.warning || undefined };
+  }
+  const expired = Boolean(lease?.expired) || lease?.status === 'truncated';
+  return {
+    ...row, revisadas: null,
+    run_status: expired ? 'truncated' : 'running',
+    fuente: expired
+      ? `Run interrumpido sin latido; se quedó en ${lease?.phase ?? '—'} (esta fuente no llegó a medirse)`
+      : 'Run en curso: esta fuente todavía no se ha medido',
+  };
+}
+
 async function runCollection(env, force = false) {
   const db = env.DB;
   await ensureSchema(db);
+  const leaseMs = runLeaseMs(env);
+  // Antes de decidir nada: cerrar lo colgado. Si no, su fila se queda `running` para siempre y el
+  // guardián de «recogida en curso» deja de verla, así que nadie la cierra nunca.
+  const recovered = await sweepStaleRuns(db, { leaseMs }).catch(error => {
+    console.error(JSON.stringify({ event: 'run_lease_sweep_failed', error: String(error?.message || error).slice(0, 200) }));
+    return [];
+  });
   // Límites efectivos del guardián: los defectos del plan gratuito o los que traiga el entorno
   // (`WRITE_ALLOWANCE_MONTH`, `WRITE_ALLOWANCE_DAY`, `WRITE_GUARD_RATIO`). Ver `writeLimits`.
   const limits = writeLimits(env);
@@ -2682,10 +2769,12 @@ async function runCollection(env, force = false) {
     if (Number.isFinite(age) && age < COLLECTION_INTERVAL_MS) return { skipped: true, last_run: last };
   }
   if (!force) {
-    // Una recogida en curso (lecturas simultáneas) no se duplica: cada pasada repetiría fetches y escrituras en D1.
-    const inFlight = await db.prepare("SELECT id FROM collection_runs WHERE org_id=? AND status='running' AND created_at > ? LIMIT 1")
-      .bind(ORG, new Date(Date.now() - 15 * 60_000).toISOString()).first();
-    if (inFlight) return { skipped: true, in_flight: inFlight.id };
+    // Una recogida en curso (lecturas simultáneas) no se duplica: cada pasada repetiría fetches y
+    // escrituras en D1. El criterio es el LEASE, no la edad: un run que late sigue bloqueando aunque
+    // lleve una hora, y uno que dejó de latir ya se cerró arriba.
+    const inFlight = await db.prepare("SELECT id,created_at,heartbeat_at FROM collection_runs WHERE org_id=? AND status='running' ORDER BY created_at DESC LIMIT 1")
+      .bind(ORG).first();
+    if (inFlight && runLeaseState(inFlight, Date.now(), leaseMs)?.status === 'running') return { skipped: true, in_flight: inFlight.id };
   }
   const runId = 'run-' + crypto.randomUUID();
   const day = dayKey();
@@ -2698,9 +2787,18 @@ async function runCollection(env, force = false) {
   const states = SOURCES.map(s => ({ code: s.code, name: s.name, status: 'queued', fetched: 0, accepted: 0 }));
   resetExtractFiltered();
   resetSourceNotes();
-  await db.prepare('INSERT INTO collection_runs (id,org_id,day,status,sources,created_at) VALUES (?,?,?,?,?,?)')
-    .bind(runId, ORG, day, 'running', JSON.stringify(states), now()).run();
+  await db.prepare('INSERT INTO collection_runs (id,org_id,day,status,sources,created_at,heartbeat_at,phase) VALUES (?,?,?,?,?,?,?,?)')
+    .bind(runId, ORG, day, 'running', JSON.stringify(states), now(), now(), 'plan').run();
   const setState = (code, patch) => { const s = states.find(x => x.code === code); if (s) Object.assign(s, patch); };
+  // Latido: dos columnas de la propia fila del run, una escritura por fase. No puede tumbar la
+  // recogida (si falla, se anota y se sigue: el lease solo caduca si de verdad no hay latido).
+  let beats = 0;
+  const beat = async phase => {
+    beats += 1;
+    await db.prepare('UPDATE collection_runs SET heartbeat_at=?, phase=? WHERE id=? AND status=?')
+      .bind(now(), phase, runId, 'running').run()
+      .catch(error => console.error(JSON.stringify({ event: 'run_heartbeat_failed', phase, error: String(error?.message || error).slice(0, 160) })));
+  };
 
   // El tope de subrequests por invocación es del Worker, no una decisión de producto: no se recorta
   // cuántas ofertas se traen, se reparte el presupuesto y lo que NO cabe se APLAZA declarándolo en el
@@ -2731,6 +2829,8 @@ async function runCollection(env, force = false) {
     if (declared) setState(source.code, { terms: declared });
     try {
       setState(source.code, { status: 'running' });
+      // La fase es lo que permite decir «se quedó en esta fuente» si la invocación muere aquí.
+      await beat(`fuente:${source.code}`);
       // Ingest diferenciada (optimización D1 2026-10-14 + refresco condicional):
       // los external_ids con el mismo content_hash del run anterior no reescriben
       // evidencia ni duplicados; y de cada uno traemos la vigencia vigente del
@@ -2767,11 +2867,11 @@ async function runCollection(env, force = false) {
       setState(source.code, { status: 'failed', warning: String(error.message || error).slice(0, 300) });
     }
   }
-  await db.prepare('UPDATE collection_runs SET status=?, sources=?, completed_at=? WHERE id=?')
-    .bind('completed', JSON.stringify(states), now(), runId).run();
+  await db.prepare('UPDATE collection_runs SET status=?, sources=?, completed_at=?, phase=? WHERE id=?')
+    .bind('completed', JSON.stringify(states), now(), 'done', runId).run();
   // Se anota la cuota del mes con lo que escribió esta pasada: los lotes de ingesta, su fila de run
   // y la fila final, más la propia fila del registro (que también es una fila escrita).
-  const charged = await chargeWrites(env.DB, wrote + 3);
+  const charged = await chargeWrites(env.DB, wrote + 3 + beats);
   // El resultado del audit diario (corrido al principio de este run) viaja en la respuesta:
   // si un slug cambió, el operador lo ve renamed/gone antes de que el extractor falle.
   // `resumed` deja en la respuesta qué fuentes abrieron esta pasada, para que el recurso se vea sin
@@ -12606,21 +12706,16 @@ async function handleFunnel(env) {
     const entry = bySource.get(row.code);
     if (entry) entry.catalogo = row.n;
   }
-  const run = await db.prepare('SELECT id,day,status,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first();
+  const run = await db.prepare('SELECT id,day,status,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first();
+  // El run se presenta según su lease: uno colgado es `truncated` aunque la fila diga `running`.
+  const lease = runLeaseState(run, Date.now(), runLeaseMs(env));
   const postFor = new Map(((run && JSON.parse(run.sources)) || []).map(s => [s.code, s]));
-  const sources = [...bySource.values()].filter(r => r.catalogo || postFor.has(r.code)).map(r => {
-    const post = postFor.get(r.code);
-    return {
-      ...r,
-      revisadas: post ? post.accepted : null,
-      run_status: post ? post.status : null,
-      fuente: post && post.status !== 'completed' ? (post.warning || undefined) : undefined,
-    };
-  });
+  // Ninguna fuente de un run en curso pinta su 0 inicial como `revisadas`: va «—» con la causa.
+  const sources = [...bySource.values()].filter(r => r.catalogo || postFor.has(r.code)).map(r => funnelSourceRow(r, postFor.get(r.code), lease));
   return Response.json({
     engine: 'closer-ia-ops-engine', org: ORG,
     generated_at: now(),
-    last_run: run ? { id: run.id, day: run.day, status: run.status } : null,
+    last_run: run ? { id: run.id, day: run.day, status: lease?.status ?? run.status, phase: lease?.phase ?? null, heartbeat_at: lease?.heartbeat_at ?? null, lease_expired: Boolean(lease?.expired) } : null,
     totales: {
       revisadas: sources.reduce((n, s) => n + (s.revisadas ?? 0), 0),
       catalogo: sources.reduce((n, s) => n + (s.catalogo ?? 0), 0),
@@ -12639,6 +12734,8 @@ async function handleStatus(env) {
   const run = await db.prepare('SELECT * FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first();
   // Estado del último run: si su JSON no se puede leer, se declara vacío en vez de tumbar el estado.
   const runSources = (() => { try { return JSON.parse(run?.sources) || []; } catch { return []; } })();
+  // Un run colgado no se sirve como `running` para siempre: pasado el lease es `truncated`, con su fase.
+  const lease = runLeaseState(run, Date.now(), runLeaseMs(env));
   const counts = await db.batch([
     db.prepare('SELECT count(*) AS n FROM raw_items WHERE org_id=?').bind(ORG),
     db.prepare('SELECT count(*) AS n FROM catalog_entries WHERE org_id=? AND expires_at > ?').bind(ORG, now()),
@@ -12653,14 +12750,16 @@ async function handleStatus(env) {
   // El desglose por RUN: vive en `collection_runs.sources`, así que se publican las últimas cinco
   // pasadas para comparar una contra otra (una mejora o una regresión se ve sin abrir la base). Solo
   // lo MEDIDO: un run anterior a esta medida devuelve `sources: {}` y `measured: 0`, no ceros.
-  const recent = await db.prepare('SELECT id,day,status,completed_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all();
+  const recent = await db.prepare('SELECT id,day,status,completed_at,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all();
   const runs = (recent?.results ?? []).map(row => {
     let parsed = [];
     try { parsed = JSON.parse(row.sources) || []; } catch { parsed = []; }
     const measured = {};
     for (const s of parsed) if (s?.ingest) measured[s.code] = s.ingest;
-    return { id: row.id, day: row.day, status: row.status, completed_at: row.completed_at,
-      measured: Object.keys(measured).length, sources: measured };
+    // Mismo criterio que `latest_run`: la lista tampoco repite `running` de un run que dejó de latir.
+    const rowLease = runLeaseState(row, Date.now(), runLeaseMs(env));
+    return { id: row.id, day: row.day, status: rowLease?.status ?? row.status, phase: rowLease?.phase ?? null,
+      completed_at: row.completed_at, measured: Object.keys(measured).length, sources: measured };
   });
   return Response.json({
     engine: 'closer-ia-ops-engine', org: ORG,
@@ -12687,7 +12786,7 @@ async function handleStatus(env) {
     // Cada fuente publica su paso crudo → catálogo. Una fuente que no corrió (aplazada, caída) o un
     // run anterior a esta medida no tienen desglose: `ingest: null` con su `warning` al lado — un «—»
     // con causa, nunca cinco ceros que parezcan medidos.
-    latest_run: run ? { id: run.id, day: run.day, status: run.status, created_at: run.created_at, completed_at: run.completed_at, sources: runSources.map(s => ({ ...s, ingest: s?.ingest ?? null })) } : null,
+    latest_run: run ? { id: run.id, day: run.day, status: lease?.status ?? run.status, phase: lease?.phase ?? null, heartbeat_at: lease?.heartbeat_at ?? null, lease_expired: Boolean(lease?.expired), created_at: run.created_at, completed_at: run.completed_at, sources: runSources.map(s => ({ ...s, ingest: s?.ingest ?? null })) } : null,
     // Y el mismo desglose por RUN (últimas cinco pasadas), no solo el último: es lo que permite decir
     // «esta fuente pasó de X a Y» sin leer `collection_runs` a mano.
     runs,
