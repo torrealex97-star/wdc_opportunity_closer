@@ -95,7 +95,22 @@ const ES_BODY = 'Buscamos closer para cerrar ventas high ticket con leads cualif
   assert.equal(countTitleEsBodyEn(), 0, 'una tanda vacía cuenta 0, no falla');
 }
 
-// 7) El opt-in bilingüe sigue funcionando igual (inglés ya entraba con la bandera).
+// 7) `bodyOnlyOk` es la decisión SIN el título y el contador no la repite: una fila que ya entraba
+//    por el cuerpo (aquí, porque el anuncio pide español) no se cuenta como rescate aunque el título
+//    sea español. Es el caso que el contador distinguía llamando al gate dos veces.
+{
+  const ASKS_SPANISH = 'We are looking for a closer to join our team. You must be a Spanish speaker and work with clients. Salary plus commission.';
+  const gate = spanishBodyGate(ASKS_SPANISH, false, 'Comercial de ventas');
+  assert.equal(gate.langES, false, 'el cuerpo sigue siendo inglés');
+  assert.equal(gate.enRequiresSpanish, true, 'entraba ya por exigir español');
+  assert.equal(gate.bodyOnlyOk, true, 'sin el título ya entraba: no es un rescate');
+  assert.equal(gate.tituloEsCuerpoEn, true, 'y la pareja también se cumple: por eso había que restarla');
+  assert.equal(gate.ok, true);
+  assert.equal(countTitleEsBodyEn([{ payload: { title: 'Comercial de ventas', raw: { description: ASKS_SPANISH } } }]), 0,
+    'el contador no cuenta dos veces la misma decisión');
+}
+
+// 8) El opt-in bilingüe sigue funcionando igual (inglés ya entraba con la bandera).
 {
   assert.equal(spanishBodyGate(EN_BODY, true, '').ok, true, 'con includeBilingual el inglés entra como siempre');
 }

@@ -12166,10 +12166,13 @@ const LANG_ES_DEMANDED = new RegExp(`\\b(?:${ES_WORDS})\\b.{0,30}\\b(?:${ES_DEMA
 // inglés desde un ATS global se tiraba como «idioma». Se compara plegado y por palabra completa, y no
 // incluye términos que existen igual en inglés («closer» es el comparativo, «sales»/«remote» son
 // ingleses): solo palabras que en un título solo pueden ser españolas.
-const TITLE_ES = /\b(?:comercial|comerciales|ventas|vendedor|vendedora|asesor|asesora|agente|ejecutiv[oa]|ejecutivos|teleoperador|teleoperadora|cerrador|cerradora|gestor|gestora|responsable|coordinador|coordinadora|consultor|consultora|preventa|postventa|inmobiliari[oa]|telefonic[oa]|jornada|turno|practicas|becari[oa]|administrativ[oa]|recepcionista|dependient[ea]|cajer[oa]|repartidor|repartidora|camarer[oa]|cocinero|cocinera|limpieza|conductor|conductora|operari[oa]|moz[oa]|azafat[oa])\b/;
+// Género y número se pliegan en una sola alternativa (`vendedor(?:a)?` en vez de `vendedor|vendedora`):
+// mismo conjunto de palabras, la mitad de ramas. `ejecutiv[oa]|ejecutivos` no se puede plegar sin
+// añadir «ejecutivas», que hoy no está: cambiarlo sería otra conducta, no una limpieza.
+const TITLE_ES = /\b(?:comercial(?:es)?|ventas|vendedor(?:a)?|asesor(?:a)?|agente|ejecutiv[oa]|ejecutivos|teleoperador(?:a)?|cerrador(?:a)?|gestor(?:a)?|responsable|coordinador(?:a)?|consultor(?:a)?|preventa|postventa|inmobiliari[oa]|telefonic[oa]|jornada|turno|practicas|becari[oa]|administrativ[oa]|recepcionista|dependient[ea]|cajer[oa]|repartidor(?:a)?|camarer[oa]|cociner[oa]|limpieza|conductor(?:a)?|operari[oa]|moz[oa]|azafat[oa])\b/;
+// Booleano: el único uso era `.ok`, y un objeto de un campo invita a leer como señal algo que no lo es.
 function spanishTitleGate(title) {
-  const hay = fold(String(title ?? ''));
-  return { ok: (hay.match(TITLE_ES) || []).length >= 1 };
+  return TITLE_ES.test(fold(String(title ?? '')));
 }
 function spanishBodyGate(description, includeBilingual = false, title = '') {
   const hayES = fold(description);
@@ -12177,17 +12180,23 @@ function spanishBodyGate(description, includeBilingual = false, title = '') {
   const langES = (hayES.match(LANG_ES) || []).length >= 3;
   const enRequired = Boolean(hayES.match(LANG_EN)) && Boolean(hayES.match(LANG_EN_REQ));
   const enRequiresSpanish = !langES && !portuguese && LANG_ES_DEMANDED.test(hayES);
+  const titleES = spanishTitleGate(title);
+  // Cuerpo inglés se evalúa UNA vez y solo cuando puede decidir algo (opt-in bilingüe o título ES).
+  const bodyEnglish = (includeBilingual || titleES) && englishBodyGate(description).ok;
   // El opt-in bilingüe significa español O inglés, no «cualquier idioma»: un anuncio alemán o
   // francés no entra por el filtro de la alumna (decisión del propietario, 2026-11-18).
-  const english = includeBilingual && englishBodyGate(description).ok;
+  const english = includeBilingual && bodyEnglish;
   // Título ES + cuerpo EN (2026-12-05): el puesto se publica en español y el ATS copia la descripción
   // global. El título es lo que nombra el trabajo, así que cuenta como anuncio español; no se finge que
   // el cuerpo lo sea (`langES` sigue siendo false y se declara aparte). Se exige: título español, cuerpo
   // inglés de verdad, nada de portugués y ninguna exigencia de inglés (si el anuncio EXIGE inglés, el
   // título no la tapa).
-  const titleES = spanishTitleGate(title).ok;
-  const tituloEsCuerpoEn = titleES && !langES && !portuguese && !enRequired && englishBodyGate(description).ok;
-  return { ok: !portuguese && ((langES && !enRequired) || enRequiresSpanish || english || tituloEsCuerpoEn), portuguese, langES, enRequired, enRequiresSpanish, english, titleES, tituloEsCuerpoEn };
+  const tituloEsCuerpoEn = titleES && !langES && !portuguese && !enRequired && bodyEnglish;
+  // «¿Entraría SIN mirar el título?» se calcula aquí, una vez, porque lo necesitan dos cosas: el
+  // `ok` y el contador (que no debe contar como rescate lo que el cuerpo ya aceptaba). Antes el
+  // contador llamaba al gate dos veces para deducirlo.
+  const bodyOnlyOk = !portuguese && ((langES && !enRequired) || enRequiresSpanish || english);
+  return { ok: bodyOnlyOk || tituloEsCuerpoEn, bodyOnlyOk, portuguese, langES, enRequired, enRequiresSpanish, titleES, tituloEsCuerpoEn };
 }
 
 // Etiqueta del idioma en UNA sola función: la tarjeta de la alumna y la versión activada no pueden
@@ -12219,8 +12228,10 @@ function countTitleEsBodyEn(candidates = []) {
     const description = descriptionOf(p);
     // Sin cuerpo no se juzga el idioma (eso es `sin_texto`, no un rescate).
     if (String(description ?? '').trim().length < MIN_BODY_CHARS) continue;
-    if (spanishBodyGate(description, false).ok) continue;
-    if (spanishBodyGate(description, false, p.title).tituloEsCuerpoEn) n += 1;
+    // Una sola llamada al gate: `bodyOnlyOk` dice si ya entraba sin el título, y eso es exactamente
+    // lo que había que restar para no contar dos veces la misma decisión.
+    const gate = spanishBodyGate(description, false, p.title);
+    if (gate.tituloEsCuerpoEn && !gate.bodyOnlyOk) n += 1;
   }
   return n;
 }
