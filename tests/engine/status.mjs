@@ -24,8 +24,9 @@ copyFileSync(workerPath, stage);
 const worker = (await import(pathToFileURL(stage).href)).default;
 
 // D1 mínimo: responde a las tres consultas del estado y anota el SQL para poder mirar QUÉ se pidió.
-// `run` siembra la fila del último `collection_runs` (lo que se publica como `latest_run`).
-function fakeDb({ total = 0, catalog = 0, routes = [], run = null } = {}) {
+// `run` siembra la fila del último `collection_runs` (lo que se publica como `latest_run`); `runs`, el
+// histórico que se publica como `runs` (últimas pasadas, de la más reciente a la más vieja).
+function fakeDb({ total = 0, catalog = 0, routes = [], run = null, runs = [] } = {}) {
   const log = [];
   const statement = sql => {
     const stmt = {
@@ -33,7 +34,7 @@ function fakeDb({ total = 0, catalog = 0, routes = [], run = null } = {}) {
       bind(...args) { stmt.args = args; return stmt; },
       async all() {
         log.push({ kind: 'all', sql, args: stmt.args });
-        return { results: [] };
+        return { results: /FROM collection_runs/.test(sql) ? runs : [] };
       },
       async first() {
         log.push({ kind: 'first', sql, args: stmt.args });
@@ -121,4 +122,30 @@ const status = async db => {
   assert.ok(deferred.warning, 'y la causa sigue al lado, para que el «—» se pueda leer');
 }
 
-console.log('PASS  motor: /api/status separa anuncios recogidos de evidencia de verificación, el total sigue cuadrando y cada fuente publica su paso crudo → catálogo');
+// 5) También POR RUN: los últimos cinco, cada uno con lo que midió por fuente, para comparar pasada
+//    contra pasada (una mejora o una regresión se ve sin abrir la base). Un run anterior a la medida
+//    no publica ceros: `sources: {}` y `measured: 0`.
+{
+  const ingest = { ingerido: 5, duplicado: 2, caducado: 1, rechazado: 1, nuevo: 1, pendiente: 0, rechazado_por: { sin_enlace: 1 } };
+  const db = fakeDb({
+    total: 5, catalog: 1, routes: [{ route: 'collection', n: 5 }],
+    run: { id: 'run-2', day: '2026-12-05', status: 'completed', created_at: '2026-12-05T06:00:00Z', completed_at: '2026-12-05T06:01:00Z',
+      sources: JSON.stringify([{ code: 'jobtoday', status: 'completed', ingest }]) },
+    runs: [
+      { id: 'run-2', day: '2026-12-05', status: 'completed', completed_at: '2026-12-05T06:01:00Z',
+        sources: JSON.stringify([{ code: 'jobtoday', status: 'completed', ingest }, { code: 'freehire', status: 'deferred' }]) },
+      { id: 'run-1', day: '2026-12-04', status: 'completed', completed_at: '2026-12-04T06:01:00Z',
+        sources: JSON.stringify([{ code: 'jobtoday', status: 'completed', fetched: 3 }]) },
+    ],
+  });
+  const { body } = await status(db);
+  assert.equal(body.runs.length, 2, 'se publican las pasadas');
+  assert.equal(body.runs[0].id, 'run-2', 'la más reciente primero');
+  assert.deepEqual(body.runs[0].sources, { jobtoday: ingest }, 'por fuente y solo lo medido');
+  assert.equal(body.runs[0].measured, 1, 'una fuente midió; la aplazada no entra');
+  assert.deepEqual(body.runs[1].sources, {}, 'un run sin desglose no inventa ceros');
+  assert.equal(body.runs[1].measured, 0);
+  assert.equal(body.runs[1].id, 'run-1');
+}
+
+console.log('PASS  motor: /api/status separa anuncios recogidos de evidencia de verificación, el total sigue cuadrando y cada fuente publica su paso crudo → catálogo (en el último run y por run)');

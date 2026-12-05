@@ -35,8 +35,8 @@ const payload = (extra = {}) => ({ title: 'Closer de ventas', company: 'Acme', u
 
 // 1) Los seis contadores y el paso de una fila, caso por caso.
 {
-  assert.deepEqual(t.ingestTally(), { ingerido: 0, duplicado: 0, caducado: 0, rechazado: 0, nuevo: 0, pendiente: 0 },
-    'el desglose arranca en seis ceros MEDIDOS (es el acumulador de la pasada, no un hueco)');
+  assert.deepEqual(t.ingestTally(), { ingerido: 0, duplicado: 0, caducado: 0, rechazado: 0, nuevo: 0, pendiente: 0, rechazado_por: {} },
+    'el desglose arranca en ceros MEDIDOS (es el acumulador de la pasada, no un hueco)');
 
   assert.equal(t.ingestStep(payload({ url: null }), 'ext-1', 'hash', new Map(), CAPTURED), 'rechazado',
     'sin enlace no hay oferta verificable');
@@ -54,6 +54,30 @@ const payload = (extra = {}) => ({ title: 'Closer de ventas', company: 'Acme', u
 
   assert.equal(t.ingestStep(payload(), 'ext-1', 'hash', new Map([['ext-1|hash', NaN]]), CAPTURED), 'caducado',
     'conocida sin vigencia legible: se refresca, no se da por fresca');
+}
+
+// 1b) El rechazo lleva MOTIVO: «sin título» y «sin enlace» son causas distintas (una se arregla en el
+//     extractor, la otra en el conector) y un rechazo sin motivo no se puede quedar en el aire.
+{
+  assert.equal(t.rejectReason({}), 'sin_titulo');
+  assert.equal(t.rejectReason({ title: 'Closer' }), 'sin_enlace');
+  assert.equal(t.rejectReason(payload()), null, 'con título y enlace no hay rechazo');
+
+  const tally = t.ingestTally();
+  t.countIngest(tally, 'rechazado', 'sin_enlace');
+  t.countIngest(tally, 'rechazado', 'sin_enlace');
+  t.countIngest(tally, 'rechazado', 'sin_titulo');
+  t.countIngest(tally, 'nuevo');
+  assert.deepEqual(tally.rechazado_por, { sin_enlace: 2, sin_titulo: 1 }, 'cada rechazo, con su causa');
+  const closed = t.closeIngest(tally);
+  assert.equal(closed.rechazado, 3);
+  assert.equal(Object.values(closed.rechazado_por).reduce((n, v) => n + v, 0), closed.rechazado,
+    'los motivos suman los rechazos: ninguno se queda sin causa');
+
+  // Un rechazo contado sin motivo se declara aparte en vez de desaparecer.
+  const huerfano = t.ingestTally();
+  t.countIngest(huerfano, 'rechazado');
+  assert.deepEqual(huerfano.rechazado_por, { sin_motivo: 1 }, 'sin causa declarada sigue siendo visible');
 }
 
 // 2) La identidad: crudo = duplicado + caducado + rechazado + nuevo + pendiente.
@@ -106,6 +130,7 @@ const payload = (extra = {}) => ({ title: 'Closer de ventas', company: 'Acme', u
   const writesRejected = await t.ingestBatch(db, source, [{ external_id: 'ext-2', payload: payload({ url: null }) }], known, tally);
   assert.equal(writesRejected, 0, 'una fila sin enlace no escribe nada');
   assert.equal(tally.rechazado, 1, 'y no se pierde: queda contada');
+  assert.deepEqual(tally.rechazado_por, { sin_enlace: 1 }, 'y con su motivo: la fila venía sin enlace');
 
   const closed = t.closeIngest(tally);
   assert.equal(closed.pendiente, 0, 'ninguna fila se queda sin camino');

@@ -2523,7 +2523,7 @@ function writeLimits(env = {}) {
 // constantes: un `const` exportado antes de su declaración es una ReferenceError al importar el
 // módulo). La forma, la migración y la ingesta son donde está el coste de cuota del motor.
 // Ver tests/engine/writeshape.mjs y tests/engine/writebudget.mjs.
-export const __testShape = { CATALOG_SHAPE, ensureSchema, writeShapeState, rebuildWriteShape, migrateWriteShape, ingestBatch, ingestStep, ingestTally, countIngest, closeIngest, stableId, WRITE_ALLOWANCE, WRITE_GUARD_RATIO, writeLimits, MIGRATION_TABLES_PER_PASS, MIGRATION_MAX_WRITES, MIGRATION_MARGIN };
+export const __testShape = { CATALOG_SHAPE, ensureSchema, writeShapeState, rebuildWriteShape, migrateWriteShape, ingestBatch, ingestStep, rejectReason, ingestTally, countIngest, closeIngest, stableId, WRITE_ALLOWANCE, WRITE_GUARD_RATIO, writeLimits, MIGRATION_TABLES_PER_PASS, MIGRATION_MAX_WRITES, MIGRATION_MARGIN };
 
 // Filas escritas según D1: `rows_written` es la métrica que cuenta la plataforma; `changes` (filas
 // afectadas) es el respaldo para las versiones que no la devuelven.
@@ -2803,14 +2803,33 @@ async function runCollection(env, force = false) {
 //   · caducado  — conocida pero vencida (o con vigencia ilegible): se refresca la vigencia.
 // `pendiente` es el RESTO (ingerido − los cuatro): si un `continue` nuevo no cuenta su fila, deja de
 // ser 0 y el panel lo enseña, en vez de perderla en silencio.
-function ingestTally() { return { ingerido: 0, duplicado: 0, caducado: 0, rechazado: 0, nuevo: 0, pendiente: 0 }; }
-function countIngest(tally, step) { tally.ingerido += 1; if (step in tally) tally[step] += 1; return tally; }
+function ingestTally() {
+  return { ingerido: 0, duplicado: 0, caducado: 0, rechazado: 0, nuevo: 0, pendiente: 0, rechazado_por: {} };
+}
+// El rechazo lleva MOTIVO: «sin título» se arregla en el extractor y «sin enlace» en el conector (o en
+// la fuente, como el `url: ""` de FreeHire). Un rechazo sin causa no se queda en el aire: va a
+// `sin_motivo`, que si aparece es un camino que hay que arreglar.
+function rejectReason(payload) {
+  if (!payload?.title) return 'sin_titulo';
+  if (!payload?.url) return 'sin_enlace';
+  return null;
+}
+function countIngest(tally, step, reason = null) {
+  tally.ingerido += 1;
+  if (step in tally) tally[step] += 1;
+  if (step === 'rechazado') {
+    const key = reason ?? 'sin_motivo';
+    tally.rechazado_por[key] = (tally.rechazado_por[key] ?? 0) + 1;
+  }
+  return tally;
+}
 function closeIngest(tally) {
   // Resta, no acumulador: cerrar dos veces da el mismo resto.
-  return { ...tally, pendiente: tally.ingerido - (tally.duplicado + tally.caducado + tally.rechazado + tally.nuevo) };
+  return { ...tally, rechazado_por: { ...tally.rechazado_por },
+    pendiente: tally.ingerido - (tally.duplicado + tally.caducado + tally.rechazado + tally.nuevo) };
 }
 function ingestStep(payload, externalId, contentHash, known, captured) {
-  if (!payload?.title || !payload?.url) return 'rechazado';
+  if (rejectReason(payload)) return 'rechazado';
   const key = `${externalId}|${contentHash}`;
   if (!known.has(key)) return 'nuevo';
   const expiry = known.get(key);
@@ -2836,7 +2855,7 @@ async function ingestBatch(db, source, candidates, known, tally = null) {
     // que es justo el descarte que antes ocurría en silencio.
     const contentHash = p?.title && p?.url ? await sha256(JSON.stringify({ t: p.title, c: p.company, u: p.url })) : null;
     const step = ingestStep(p, candidate.external_id, contentHash, known, captured);
-    if (tally) countIngest(tally, step);
+    if (tally) countIngest(tally, step, step === 'rechazado' ? rejectReason(p) : null);
     if (step === 'rechazado' || step === 'duplicado') continue;
     const jobId = stableId('job', `${source.code}|${candidate.external_id}`);
     // Ya conocida pero vencida (o sin vigencia): solo se refresca la fila del catálogo, 1 escritura.
@@ -12549,6 +12568,18 @@ async function handleStatus(env) {
   ]);
   const routes = {};
   for (const row of counts[2].results ?? []) if (row?.route) routes[row.route] = row.n;
+  // El desglose por RUN: vive en `collection_runs.sources`, así que se publican las últimas cinco
+  // pasadas para comparar una contra otra (una mejora o una regresión se ve sin abrir la base). Solo
+  // lo MEDIDO: un run anterior a esta medida devuelve `sources: {}` y `measured: 0`, no ceros.
+  const recent = await db.prepare('SELECT id,day,status,completed_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all();
+  const runs = (recent?.results ?? []).map(row => {
+    let parsed = [];
+    try { parsed = JSON.parse(row.sources) || []; } catch { parsed = []; }
+    const measured = {};
+    for (const s of parsed) if (s?.ingest) measured[s.code] = s.ingest;
+    return { id: row.id, day: row.day, status: row.status, completed_at: row.completed_at,
+      measured: Object.keys(measured).length, sources: measured };
+  });
   return Response.json({
     engine: 'closer-ia-ops-engine', org: ORG,
     raw_items: counts[0].results[0].n, catalog_active: counts[1].results[0].n,
@@ -12575,6 +12606,9 @@ async function handleStatus(env) {
     // run anterior a esta medida no tienen desglose: `ingest: null` con su `warning` al lado — un «—»
     // con causa, nunca cinco ceros que parezcan medidos.
     latest_run: run ? { id: run.id, day: run.day, status: run.status, created_at: run.created_at, completed_at: run.completed_at, sources: runSources.map(s => ({ ...s, ingest: s?.ingest ?? null })) } : null,
+    // Y el mismo desglose por RUN (últimas cinco pasadas), no solo el último: es lo que permite decir
+    // «esta fuente pasó de X a Y» sin leer `collection_runs` a mano.
+    runs,
   });
 }
 
