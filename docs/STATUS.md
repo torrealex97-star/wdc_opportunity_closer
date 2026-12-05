@@ -4725,3 +4725,35 @@ Supabase/Auth/RLS, portal de alumnas, clasificación IA y gold set, publicación
   ninguna barra desborda su pista y que no hay scroll horizontal a 390 px. `typecheck` 0, `design` OK, `build` 0.
 - *limits*: entorno simulado, sin medición real de fuentes en esta sesión; no revisado a 768 px ni en
   Safari/Firefox. El panel sigue sin ficha por fuente (historial, claves, pausar): eso es otro incremento.
+
+### Medición real de las fuentes: qué entrega y qué está bloqueado (2026-12-05, solo lectura)
+
+Consulta de hoy, sin escribir nada: `GET /api/funnel` del motor (respuesta generada a las 09:37:36 UTC, run del día
+`completed`) y `select` sobre `external_offers` / `external_ingest_runs` / `source_incidents` del proyecto
+`closer-ia-ops`, org `cloud-wdc`.
+
+- **Motor gratuito** (40 fuentes): **2.179 revisadas · 8.476 en catálogo · 23 elegibles · 4 seleccionadas**.
+  **9 fuentes entregan**: jobtoday-asesor-de-ventas 5, jobtoday-agente-comercial 4, jobicy-marketing 4,
+  jobtoday-ventas-presencial 3, remotojob 3, getonbrd 1, himalayas-closer 1, jobtoday-presencial-ciudades 1,
+  remoteok 1 (suma 23). **7 fallan con causa**: `jobtoday-closer-comercial` y `jobtoday-closer-remoto` (HTTP 410),
+  `freehire`, `freehire-latam`, `freehire-closer` y `freehire-latam-closer` («ninguna búsqueda respondió») y
+  `openradar` (timeout de «call center»). Dueño: el motor (`sites/engine`).
+- **Base de pago y externas** (`external_offers`): 29 fuentes, **2.642 nuevas y 601 cualificadas en 7 días**;
+  **12 fuentes entregan**: google-jobs 149 (465 en total), apify-infojobs 116, rapidapi-jsearch 75, apify-trabajos 62,
+  apify-indeed 52, jooble 49, apify-talent 46, brightdata-linkedin 27, apify-linkedin 18, apify-infoempleo 5,
+  apify-upwork 1, apify-milanuncios 1. **3 recogen y no cualifican**: apify-computrabajo (106 nuevas, 0), apify-elempleo
+  (10, 0) y apify-laborum (6, 0).
+- **Bloqueos abiertos con causa y dueño** (`source_incidents`, actualizados el 05-dic): apify-elempleo
+  (EXTRACTION_FAILURE → límite del plan gratuito de Apify, 3,94 de 5 USD; **dueño: propietario**, subir plan o
+  crédito), apify-upwork (100 % sin descripción; **dueño: propietario**, token de sesión o retirar), apify-facebook
+  (TECHNICAL_BLOCKER; **dueño: propietario**, direcciones de grupos), apify-linkedin (SEARCH_SCOPE_FAILURE;
+  **dueño: agente**, test ≤ 0,50 USD cuando haya cuota), apify-laborum y apify-infojobs (extractores en medición,
+  agente), torre (DISCOVERY_FAILURE; **dueño: propietario** si hay que permitir el host), jooble (KEYWORD_FAILURE,
+  agente), apify-cron (conciliación con la API, agente).
+- **Corrección de registro**: la incidencia `closer-engine` decía «sigue sin poder medirse desde la sesión (proxy)».
+  Hoy se ha medido desde esta máquina (`/api/status` y `/api/funnel` 200), así que esa causa ya no es cierta.
+- *limits*: el embudo del motor informa **la pasada de hoy**, no una ventana de 7 días por fuente: una fuente con
+  elegibles ayer y 0 hoy aparecería sin elegibles. El parámetro `?days=` no cambia la respuesta. La primera llamada de
+  hoy devolvió 500 (error 1101 de Cloudflare) y las siguientes 200 con el mismo cuerpo; la intermitencia no se ha
+  diagnosticado. «Cualificada» = `elegible` del motor para sus fuentes gratuitas y `editorial_status` aprobada o
+  publicada por fecha de decisión en `external_offers` para el resto.
