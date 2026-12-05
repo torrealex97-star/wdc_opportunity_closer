@@ -60,10 +60,14 @@ const ids = result => result.ranked.map(offer => offer.id);
 
 // 1c) El perfil de la alumna pesa más que el salario publicado de otro perfil: una closer sin
 //     importe va por delante de un cold caller con importe.
+//     Ojo con la fecha: `score` (que incluye la frescura) se compara ANTES que el rol, así que las dos
+//     filas tienen que caer en el MISMO tramo de frescura. A 24 h exactas (`daysAgo(1)`) una milésima
+//     de diferencia las ponía a un lado y otro del borde y el sueldo de la otra ganaba: era un falso
+//     rojo intermitente. 33,6 h deja las dos dentro del mismo tramo sin tocar la aserción.
 {
   const result = await surface([
-    row('cold-con-sueldo', { title: 'Teleoperador de ventas', description: COLD_TEXT, posted_at: daysAgo(1), salary: '1.200 €' }),
-    row('closer-sin-sueldo', { title: 'Closer de ventas', posted_at: daysAgo(1) }),
+    row('cold-con-sueldo', { title: 'Teleoperador de ventas', description: COLD_TEXT, posted_at: daysAgo(1.4), salary: '1.200 €' }),
+    row('closer-sin-sueldo', { title: 'Closer de ventas', posted_at: daysAgo(1.4) }),
   ], { role: null });
   assert.deepEqual(ids(result), ['closer-sin-sueldo', 'cold-con-sueldo'], 'closer primero aunque la otra publique importe');
 }

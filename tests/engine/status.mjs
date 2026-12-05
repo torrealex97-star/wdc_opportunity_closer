@@ -127,13 +127,14 @@ const status = async db => {
 //    no publica ceros: `sources: {}` y `measured: 0`.
 {
   const ingest = { ingerido: 5, duplicado: 2, caducado: 1, rechazado: 1, nuevo: 1, pendiente: 0, rechazado_por: { sin_enlace: 1 } };
+  const idioma = { titulo_es_cuerpo_en: 2 };
   const db = fakeDb({
     total: 5, catalog: 1, routes: [{ route: 'collection', n: 5 }],
     run: { id: 'run-2', day: '2026-12-05', status: 'completed', created_at: '2026-12-05T06:00:00Z', completed_at: '2026-12-05T06:01:00Z',
-      sources: JSON.stringify([{ code: 'jobtoday', status: 'completed', ingest }]) },
+      sources: JSON.stringify([{ code: 'jobtoday', status: 'completed', ingest, idioma }]) },
     runs: [
       { id: 'run-2', day: '2026-12-05', status: 'completed', completed_at: '2026-12-05T06:01:00Z',
-        sources: JSON.stringify([{ code: 'jobtoday', status: 'completed', ingest }, { code: 'freehire', status: 'deferred' }]) },
+        sources: JSON.stringify([{ code: 'jobtoday', status: 'completed', ingest, idioma }, { code: 'freehire', status: 'deferred' }]) },
       { id: 'run-1', day: '2026-12-04', status: 'completed', completed_at: '2026-12-04T06:01:00Z',
         sources: JSON.stringify([{ code: 'jobtoday', status: 'completed', fetched: 3 }]) },
     ],
@@ -142,6 +143,7 @@ const status = async db => {
   assert.equal(body.runs.length, 2, 'se publican las pasadas');
   assert.equal(body.runs[0].id, 'run-2', 'la más reciente primero');
   assert.deepEqual(body.runs[0].sources, { jobtoday: ingest }, 'por fuente y solo lo medido');
+  assert.deepEqual(body.latest_run.sources[0].idioma, idioma, 'el contador del rescate de idioma viaja por fuente');
   assert.equal(body.runs[0].measured, 1, 'una fuente midió; la aplazada no entra');
   assert.deepEqual(body.runs[1].sources, {}, 'un run sin desglose no inventa ceros');
   assert.equal(body.runs[1].measured, 0);

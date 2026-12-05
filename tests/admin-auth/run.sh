@@ -164,6 +164,8 @@ node --experimental-strip-types tests/engine/writeshape.mjs
 node --experimental-strip-types tests/engine/ingeststep.mjs
 # /api/status publica ese desglose por fuente, y `null` en la que no corrió (nunca ceros inventados).
 node --experimental-strip-types tests/engine/status.mjs
+# Idioma con título y cuerpo por separado: «título ES + cuerpo EN» entra como español y se cuenta.
+node --experimental-strip-types tests/engine/language.mjs
 node --experimental-strip-types tests/engine/latam.mjs
 # Filtros separados de la vista de alumna: modalidad (incluida presencial) y prospección declarada.
 node --experimental-strip-types tests/engine/filters.mjs

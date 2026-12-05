@@ -1240,7 +1240,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -2753,6 +2753,8 @@ async function runCollection(env, force = false) {
         known.set(`${row.external_id}|${row.content_hash}`, row.expires_at ? Date.parse(row.expires_at) : NaN);
       }
       const candidates = await EXTRACTORS[source.kind](source);
+      // Filas que la regla nueva rescata en esta fuente y en esta pasada (título ES + cuerpo EN).
+      const idioma = { titulo_es_cuerpo_en: countTitleEsBodyEn(candidates) };
       let accepted = 0;
       // Desglose del paso crudo → catálogo de ESTA fuente en ESTA pasada: va en el estado del run y
       // `/api/status` lo publica por fuente. Una fuente que no corre no tiene desglose (null), no ceros.
@@ -2764,7 +2766,7 @@ async function runCollection(env, force = false) {
       }
       // `note` es lo que la fuente declara que NO llegó a mirar (corte por tiempo o por su propio
       // tope de peticiones): va en el estado del run para que una cifra baja no se lea como «no había».
-      setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ingest: closeIngest(ingest), ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
+      setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ingest: closeIngest(ingest), idioma, ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
     } catch (error) {
       setState(source.code, { status: 'failed', warning: String(error.message || error).slice(0, 300) });
     }
@@ -12060,7 +12062,18 @@ const PORTUGUESE_TEXT = /\b(?:vendas|voce|comissoes|portugues|brasil)\b/;
 const ES_WORDS = 'spanish|espanol|castellano';
 const ES_DEMAND_WORDS = 'speaker|speaking|required|require|mandatory|fluent|fluency|native|proficient|needed|must|bilingual|requiere|requerido|exigido|exige|imprescindible';
 const LANG_ES_DEMANDED = new RegExp(`\\b(?:${ES_WORDS})\\b.{0,30}\\b(?:${ES_DEMAND_WORDS})\\b|\\b(?:${ES_DEMAND_WORDS})\\b.{0,30}\\b(?:${ES_WORDS})\\b`);
-function spanishBodyGate(description, includeBilingual = false) {
+// Título en español: la palabra que NOMBRA el puesto. Es la señal que faltaba — el 2026-12-05 el
+// idioma era el primer descartador (1.051 de 2.642 filas nuevas, 319 de 400 en `apify-linkedin`)
+// porque el gate solo leía el cuerpo: una oferta con el puesto en español y la descripción copiada en
+// inglés desde un ATS global se tiraba como «idioma». Se compara plegado y por palabra completa, y no
+// incluye términos que existen igual en inglés («closer» es el comparativo, «sales»/«remote» son
+// ingleses): solo palabras que en un título solo pueden ser españolas.
+const TITLE_ES = /\b(?:comercial|comerciales|ventas|vendedor|vendedora|asesor|asesora|agente|ejecutiv[oa]|ejecutivos|teleoperador|teleoperadora|cerrador|cerradora|gestor|gestora|responsable|coordinador|coordinadora|consultor|consultora|preventa|postventa|inmobiliari[oa]|telefonic[oa]|jornada|turno|practicas|becari[oa]|administrativ[oa]|recepcionista|dependient[ea]|cajer[oa]|repartidor|repartidora|camarer[oa]|cocinero|cocinera|limpieza|conductor|conductora|operari[oa]|moz[oa]|azafat[oa])\b/;
+function spanishTitleGate(title) {
+  const hay = fold(String(title ?? ''));
+  return { ok: (hay.match(TITLE_ES) || []).length >= 1 };
+}
+function spanishBodyGate(description, includeBilingual = false, title = '') {
   const hayES = fold(description);
   const portuguese = PORTUGUESE_TEXT.test(hayES);
   const langES = (hayES.match(LANG_ES) || []).length >= 3;
@@ -12069,7 +12082,30 @@ function spanishBodyGate(description, includeBilingual = false) {
   // El opt-in bilingüe significa español O inglés, no «cualquier idioma»: un anuncio alemán o
   // francés no entra por el filtro de la alumna (decisión del propietario, 2026-11-18).
   const english = includeBilingual && englishBodyGate(description).ok;
-  return { ok: !portuguese && ((langES && !enRequired) || enRequiresSpanish || english), portuguese, langES, enRequired, enRequiresSpanish, english };
+  // Título ES + cuerpo EN (2026-12-05): el puesto se publica en español y el ATS copia la descripción
+  // global. El título es lo que nombra el trabajo, así que cuenta como anuncio español; no se finge que
+  // el cuerpo lo sea (`langES` sigue siendo false y se declara aparte). Se exige: título español, cuerpo
+  // inglés de verdad, nada de portugués y ninguna exigencia de inglés (si el anuncio EXIGE inglés, el
+  // título no la tapa).
+  const titleES = spanishTitleGate(title).ok;
+  const tituloEsCuerpoEn = titleES && !langES && !portuguese && !enRequired && englishBodyGate(description).ok;
+  return { ok: !portuguese && ((langES && !enRequired) || enRequiresSpanish || english || tituloEsCuerpoEn), portuguese, langES, enRequired, enRequiresSpanish, english, titleES, tituloEsCuerpoEn };
+}
+
+// Cuántas filas de una tanda RESCATA la regla nueva: las que el gate de cuerpo solo rechazaría y la
+// pareja «título ES + cuerpo EN» acepta. Es la cifra que dice si la regla sirve, y la que hay que
+// vigilar por si mete ruido: se cuenta en el run, por fuente, y se publica en `/api/status`.
+function countTitleEsBodyEn(candidates = []) {
+  let n = 0;
+  for (const candidate of candidates) {
+    const p = candidate?.payload ?? {};
+    const description = descriptionOf(p);
+    // Sin cuerpo no se juzga el idioma (eso es `sin_texto`, no un rescate).
+    if (String(description ?? '').trim().length < MIN_BODY_CHARS) continue;
+    if (spanishBodyGate(description, false).ok) continue;
+    if (spanishBodyGate(description, false, p.title).tituloEsCuerpoEn) n += 1;
+  }
+  return n;
 }
 
 // Anuncio en inglés (decisión del propietario, 2026-11-18: se acepta en todos los mercados y la
@@ -12264,7 +12300,7 @@ function exclusionReason(payload, { market = 'ES', includeBilingual = false } = 
   // Sin texto no se puede juzgar el idioma: decirlo «idioma» sería culpabilizar al vocabulario de
   // un problema de extracción, así que se cuenta aparte.
   if (String(description ?? '').trim().length < MIN_BODY_CHARS) return 'sin_texto';
-  if (!spanishBodyGate(description, includeBilingual).ok) return 'idioma';
+  if (!spanishBodyGate(description, includeBilingual, payload.title).ok) return 'idioma';
   if (marketRejects(payload, market)) return 'mercado';
   return null;
 }
