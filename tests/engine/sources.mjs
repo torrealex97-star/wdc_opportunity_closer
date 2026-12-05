@@ -246,6 +246,62 @@ try {
     assert.equal(rows[0].payload.location, 'España', 'el país ISO se traduce, no se inventa');
     assert.match(noteOf('freehire-closer') ?? '', /429.*ruta de datos/s, 'el run declara de dónde vino');
   }
+  // 6f) La fuente RESPONDE y aun así no queda nada: 200 con filas repintadas (`stale`). El run decía
+  //     «(sin respuesta)», que es falso, y esconde la causa real (medido 2026-12-05: las cuatro fuentes
+  //     de FreeHire en `failed` con `fetched: 0` mientras la API contestaba 200 con filas).
+  {
+    const stale = { public_slug: 'fh-stale-1', url: 'https://freehire.me/j/stale-1', title: 'Closer de ventas', company: 'Acme', countries: ['ES'], posted_at: null, reality: { class: 'stale' } };
+    globalThis.fetch = async url => String(url).includes('/jobs/__data.json')
+      ? respond(200, { type: 'data', nodes: [] })
+      : respond(200, { meta: { total: 1 }, data: [stale] });
+    resetSourceNotes();
+    await assert.rejects(
+      () => sourceFreehire({ kind: 'freehire', code: 'freehire-closer', region: 'es', terms: true, termsPerRun: 1 }),
+      error => {
+        assert.doesNotMatch(error.message, /sin respuesta/, 'la fuente respondió: «sin respuesta» es falso');
+        assert.match(error.message, /respondió 1 fila/, 'la causa dice cuántas filas se leyeron');
+        return true;
+      });
+  }
+
+  // 6g) La ruta de datos no es un 429: si la API contesta 200 SIN filas y el plan B entrega, el run
+  //     declara de dónde vino y no le atribuye la recuperación a un 429 que no hubo.
+  {
+    const nodes = [
+      { type: 'data', data: [
+        { initial: 1, pageNumber: 1 }, { items: 2, total: 2 }, [3],
+        { public_slug: 4, url: 5, title: 6, company: 7, countries: 8, posted_at: 9, reality: 10 },
+        'demo-empty', 'https://freehire.me/job/demo-empty', 'Closer Comercial', 'Acme', ['es'],
+        '2026-12-05T00:00:00Z', { class: 11 }, 'fresh',
+      ] },
+    ];
+    let apiCalls = 0;
+    globalThis.fetch = async url => String(url).includes('/api/v1/jobs/search')
+      ? (apiCalls++, respond(200, { meta: { total: 0 }, data: [] }))
+      : new Response(JSON.stringify({ type: 'data', nodes }), { status: 200, headers: { 'content-type': 'application/json' } });
+    resetSourceNotes();
+    const rows = await sourceFreehire({ kind: 'freehire', code: 'freehire-closer', region: 'es', terms: true, termsPerRun: 1 });
+    assert.equal(apiCalls, 1, 'una búsqueda a la API');
+    assert.equal(rows.length, 1, 'el plan B entrega la fila');
+    assert.doesNotMatch(noteOf('freehire-closer') ?? '', /429/, 'sin 429 no se declara 429');
+    assert.match(noteOf('freehire-closer') ?? '', /ruta de datos/, 'pero sí de dónde vino');
+  }
+  // 6h) La fuente MOVIÓ el enlace: `url` viene vacío en casi todas las filas y el enlace público está en
+  //     `apply_url` (medido 2026-12-05: 79 de 100 filas de la categoría y 98 de 100 de `q` sin `url`).
+  //     Descartarlas en silencio dejaba las cuatro fuentes en 0 con `fetched: 0` y sin causa visible.
+  {
+    const moved = { public_slug: 'fh-moved', url: '', apply_url: 'https://freehire.me/api/v1/go/fh-moved?src=web', title: 'Closer de ventas', company: 'Acme', countries: ['ES'], posted_at: '2026-12-05T00:00:00Z', reality: { class: 'fresh' } };
+    globalThis.fetch = async () => respond(200, { meta: { total: 1 }, data: [moved] });
+    resetExtractFiltered();
+    const rows = await sourceFreehire({ kind: 'freehire', code: 'freehire', region: 'es' });
+    assert.equal(rows.length, 1, 'la fila que solo trae `apply_url` entra');
+    assert.equal(rows[0].payload.url, moved.apply_url, 'el enlace público es `apply_url`');
+    // Y si no hay ninguno de los dos, se cuenta como descarte: no se pierde en silencio.
+    globalThis.fetch = async () => respond(200, { meta: { total: 1 }, data: [{ ...moved, apply_url: '' }] });
+    resetExtractFiltered();
+    await assert.rejects(() => sourceFreehire({ kind: 'freehire', code: 'freehire', region: 'es' }), /respondió 1 fila/);
+    assert.equal(filteredOf('freehire'), 1, 'la fila sin enlace se cuenta como `sin_url`');
+  }
 } finally {
   globalThis.fetch = realFetch;
 }
@@ -260,6 +316,19 @@ try {
   assert.equal(new Set(codes).size, codes.length, 'códigos repetidos');
   const slugs = SOURCES.filter(s => s.kind === 'jobtoday').map(s => s.slug);
   assert.equal(new Set(slugs).size, slugs.length, 'dos fuentes pidiendo la misma página de JobToday');
+}
+
+// JobToday: los slugs muertos no vuelven por inercia. Medido el 2026-12-05 con peticiones reales:
+// `closer-comercial` y `closer-remoto` responden **410 Gone** en todos los runs (2 subrequests que se
+// gastan para nada, y dos fuentes en `failed` que ensucian el embudo). La cobertura que ocupaban va a
+// páginas vivas verificadas ese mismo día (200, `__NEXT_DATA__` con `sections` e items).
+{
+  const slugs = SOURCES.filter(s => s.kind === 'jobtoday').map(s => s.slug);
+  for (const dead of ['closer-comercial', 'closer-remoto', 'closers'])
+    assert.ok(!slugs.includes(dead), `JobToday \`${dead}\` responde 410 Gone (medido 2026-12-05): fuera`);
+  const codes = new Set(SOURCES.map(s => s.code));
+  for (const code of ['jobtoday-comercial-telefonico', 'jobtoday-inmediato-ventas'])
+    assert.ok(codes.has(code), `falta ${code}: es la cobertura que ocupaba un slug con 410`);
 }
 
 console.log('PASS  motor: fuentes sin duplicados, backoff de FreeHire (Retry-After, 2 s, dos reintentos) dentro de su presupuesto y extractores sin inventar salario');

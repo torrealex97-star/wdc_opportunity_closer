@@ -124,6 +124,9 @@ function fetchCost(source) {
   // planificador ya reanuda la fuente en la siguiente).
   if (source.kind === 'workable') return (source.termsPerRun || 2) * 2;
   if (source.kind === 'smartrecruiters') return 2 + srDetailBudget(source);
+  // openradar reintenta UNA vez un timeout transitorio (medido 2026-12-05: los tres términos del día
+  // murieron con «The operation was aborted due to timeout»): dos peticiones por término.
+  if (source.kind === 'openradar') return (source.termsPerRun || 3) * 2;
   if (source.kind === 'freehire') {
     const searches = source.terms ? (source.termsPerRun || 3) : (source.region === 'latam' ? 1 : 3);
     // +FREEHIRE_DATA_PAGES por término: las páginas de datos que se piden si la API responde 429 (el
@@ -290,8 +293,14 @@ const SOURCES = [
   // 'setter', 'appointment-setter', 'cerrador', 'cerrador-de-ventas',
   // 'closer-high-ticket' y 'comercial-closer' (medido: mismo inventario que
   // 'closer-comercial', se descarta por coste) no aportan fuentes nuevas.
-  { code: 'jobtoday-closer-comercial', name: 'JobToday Closer comercial', kind: 'jobtoday', slug: 'closer-comercial' },
-  { code: 'jobtoday-closer-remoto', name: 'JobToday Closer remoto', kind: 'jobtoday', slug: 'closer-remoto' },
+  // 2026-12-05: `closer-comercial` y `closer-remoto` responden **410 Gone** en todos los runs (medido con
+  // peticiones reales ese día: 410 y 410, mientras `closer-de-ventas` y `agente-comercial` seguían en 200).
+  // Se sustituyen por las dos páginas vivas de mayor inventario comercial verificadas el mismo día
+  // (200 + `__NEXT_DATA__` con `sections` e items): `comercial-telefonico` (48 items, 33 con perfil
+  // comercial: asesor telefónico, comercial inmobiliario) e `inmediato-ventas` (48 items, 28: agente
+  // comercial, promotor de stand). Mismo coste que antes: 1 fetch cada una.
+  { code: 'jobtoday-comercial-telefonico', name: 'JobToday Comercial telefónico', kind: 'jobtoday', slug: 'comercial-telefonico' },
+  { code: 'jobtoday-inmediato-ventas', name: 'JobToday Ventas inmediatas', kind: 'jobtoday', slug: 'inmediato-ventas' },
   { code: 'jobtoday-ventas-presencial', name: 'JobToday Ventas presencial', kind: 'jobtoday', slug: 'ventas-presencial' },
   // Barrido por ciudad (medido 2026-10-22 contra el sitio real): las páginas de
   // ciudad de JobToday NO son la nacional filtrada — devuelven inventario distinto.
@@ -649,13 +658,20 @@ async function sourceGetOnBoard() {
 function addFreehireRow(row, term, source, seen, all) {
   const reality = row.reality && typeof row.reality === 'object' ? row.reality : {};
   if (reality.class && !['fresh', null, undefined].includes(reality.class)) return;
-  const external = String(row.public_slug || row.url || '');
-  if (!external || !row.url || seen.has(external.slice(-120))) return;
+  const external = String(row.public_slug || row.url || row.apply_url || '');
+  // 2026-12-05: la fuente dejó de rellenar `url` (79 de 100 filas de la categoría y 98 de 100 de una
+  // búsqueda `q` venían con `url: ""`) y el enlace público pasó a `apply_url`, una redirección 302 de
+  // freehire.me al anuncio real (comprobado: `.../api/v1/go/<slug>?src=web` → 302 → LinkedIn). Exigir
+  // `row.url` descartaba el 79-98% de cada página EN SILENCIO: las cuatro fuentes entregaban 0 con
+  // `fetched: 0` y sin causa visible en el run.
+  const link = row.url || row.apply_url || '';
+  if (!external || !link) { countFiltered(source.code, 'sin_url'); return; }
+  if (seen.has(external.slice(-120))) return;
   seen.add(external.slice(-120));
   const payload = {
     title: row.title, company: row.company ?? row.company_name ?? null,
     location: Array.isArray(row.countries) && row.countries.length ? row.countries.map(isoCountryName).join(', ') : (row.location || null),
-    url: row.url, posted_at: row.posted_at ?? null,
+    url: link, posted_at: row.posted_at ?? null,
     description: row.description ?? null,
     raw: term ? { ...row, search_term: term } : row,
   };
@@ -753,6 +769,9 @@ async function sourceFreehire(source) {
   const terms = source.terms ? pickTerms(source.termsPerRun || 3) : [null];
   const maxPages = source.terms ? 1 : source.region === 'latam' ? 1 : 3;
   const all = []; const seen = new Set(); const errors = [];
+  // Filas LEÍDAS (antes de filtrar). Distingue «la fuente no contestó» de «contestó y ninguna fila pasó
+  // el filtro», que es lo que de verdad pasó el 2026-12-05 en las cuatro fuentes (fetched: 0).
+  let read = 0;
   // Tope de peticiones de ESTA fuente, reintentos incluidos (lo declara `fetchCost`): un 429 que se
   // repite gasta su parte del presupuesto, no la de las fuentes que sí responden.
   const requests = { left: fetchCost(source) };
@@ -780,6 +799,7 @@ async function sourceFreehire(source) {
           retryAfterMaxMs: FREEHIRE_RETRY_WAIT_MAX_MS, budget: requests,
         }));
         const rows = data.data || [];
+        read += rows.length;
         for (const row of rows) addFreehireRow(row, term, source, seen, all);
         const total = data.meta?.total; const pageLen = rows.length;
         if (!Number.isFinite(total) || offset + 100 >= total || pageLen < 100) break;
@@ -803,7 +823,11 @@ async function sourceFreehire(source) {
     const dataDeadline = Date.now() + 12000;
     let dataDown = false;
     for (const term of terms) {
-      if (dataDown || requests.left <= 0 || Date.now() >= dataDeadline) break;
+      if (dataDown) break;
+      // Si el plan B ni se intenta, se declara POR QUÉ: callarlo convertía un presupuesto agotado en
+      // «(sin respuesta)», que parece una fuente muda cuando el problema es nuestro propio gasto.
+      if (requests.left <= 0) { cut = cut ?? 'plan B no se intentó: presupuesto de la fuente agotado'; break; }
+      if (Date.now() >= dataDeadline) { cut = cut ?? 'plan B no se intentó: se agotó el tiempo de la fuente'; break; }
       // Tres páginas de 20 por término: una sola daba 87 filas por pasada y esta es la mayor
       // pérdida de volumen del catálogo. Una página corta se declara: si trae menos de 20, no hay más.
       for (let page = 1; page <= FREEHIRE_DATA_PAGES; page++) {
@@ -826,6 +850,7 @@ async function sourceFreehire(source) {
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const body = await response.text();
           const items = freehireItemsFromData(body);
+          read += items.length;
           if (!items.length) { errors.push(`datos ${term ?? 'categoría'} p${page}: 200 sin filas`); break; }
           for (const row of items) addFreehireRow(row, term, source, seen, all);
           dataRows += items.length;
@@ -838,12 +863,18 @@ async function sourceFreehire(source) {
         }
       }
     }
-    if (dataRows) setNote(source.code, `API con 429 · recuperadas ${all.length} filas por la ruta de datos`);
+    if (dataRows) setNote(source.code, `${cut && /429/.test(cut) ? 'API con 429 · ' : ''}recuperadas ${all.length} filas por la ruta de datos`);
   }
   if (cut && !all.length) setNote(source.code, cut);
   // La causa del corte Y los errores de las dos vías: si el plan B también falla, el run lo dice (si
   // no, «API con 429» tapaba que las páginas de búsqueda tampoco respondían).
-  if (!all.length) throw new Error(`ninguna búsqueda respondió (${[cut, ...errors].filter(Boolean).slice(0, 3).join('; ') || 'sin respuesta'})`);
+  if (!all.length) {
+    const why = [cut, ...errors].filter(Boolean).slice(0, 3).join('; ');
+    // «Sin respuesta» solo si no llegó una sola fila. Si la fuente devolvió filas y ninguna pasó el filtro
+    // (repintadas, ruido de rol, sin URL), eso es lo que se declara: no es una fuente muda.
+    if (read > 0) throw new Error(`respondió ${read} fila(s) y no quedó ningún candidato${why ? ` (${why})` : ''}`);
+    throw new Error(`ninguna búsqueda respondió (${why || 'sin respuesta'})`);
+  }
   return all.slice(0, MAX_ITEMS_PER_SOURCE);
 }
 
@@ -1011,11 +1042,27 @@ async function sourceArbeitnow() {
 // con 10 términos del vocabulario: 317 leads únicos, 75 con perfil comercial y, entre ellos, closers y
 // setters EN ESPAÑOL (SDR telefónico para pymes españolas, setter telefónico, closer B2C de admisiones).
 // Se piden `termsPerRun` términos (rotan por día) y se aplica el mismo descarte de rol que al resto.
+// Un timeout es transitorio: el 2026-12-05 los tres términos del día cayeron con «The operation was
+// aborted due to timeout» y la fuente entera quedó fuera con 0 filas, mientras una petición suelta
+// respondía en menos de un segundo. Se reintenta UNA vez con la misma URL; un 4xx/5xx no cambia solo y
+// se declara tal cual (no gasta un segundo intento).
+async function openradarPage(term) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return JSON.parse(await fetchText(`https://openradar.fun/api/leads?q=${encodeURIComponent(term)}&limit=50`, 20000));
+    } catch (error) {
+      const message = String(error?.message || error);
+      if (attempt >= 1 || !/timeout|abort/i.test(message)) throw error;
+      await sleep(800);
+    }
+  }
+}
+
 async function sourceOpenradar(source = {}) {
   const seen = new Set(); const all = []; const errors = [];
   for (const term of pickTerms(source.termsPerRun || 3)) {
     try {
-      const data = JSON.parse(await fetchText(`https://openradar.fun/api/leads?q=${encodeURIComponent(term)}&limit=50`, 20000));
+      const data = await openradarPage(term);
       for (const j of (Array.isArray(data) ? data : [])) {
         const external = String(j?.id ?? j?.url ?? '');
         if (!external || !j?.title || seen.has(external)) continue;
@@ -1041,7 +1088,9 @@ async function sourceOpenradar(source = {}) {
       }
     } catch (error) { errors.push(`${term}: ${String(error.message || error).slice(0, 80)}`); }
   }
-  if (errors.length && !all.length) throw new Error(`ningún término respondió (${errors[0]})`);
+  // Todos los términos que fallaron, no solo el primero: con tres términos y un 500 en uno, `errors[0]`
+  // tapaba que los otros dos también habían vuelto vacíos.
+  if (errors.length && !all.length) throw new Error(`ningún término respondió (${errors.slice(0, 3).join('; ')})`);
   return all.slice(0, MAX_ITEMS_PER_SOURCE);
 }
 

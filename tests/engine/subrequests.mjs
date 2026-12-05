@@ -105,7 +105,8 @@ const TOTAL_COST = t.SOURCES.reduce((n, s) => n + fetchCost(s), 0);
 assert.equal(t.SOURCES.length, 40, 'el catálogo del motor tiene 40 fuentes: si cambia, actualizar la medida');
 //    2026-11-13: el plan B de FreeHire (`/jobs/__data.json`) pasa a 3 páginas por término, que es lo
 //    que de verdad trae las ofertas mientras la API esté en 429 → 109 de coste declarado (+3 de openradar).
-assert.equal(TOTAL_COST, 126, 'coste medido del barrido completo: 126 subrequests de fetch');
+//    2026-12-05: openradar declara el reintento del timeout (3 términos × 2) → +3 de coste.
+assert.equal(TOTAL_COST, 129, 'coste medido del barrido completo: 129 subrequests de fetch');
 for (const source of t.SOURCES) {
   // Tope 32 desde el plan B de FreeHire: sus fuentes declaran también las tres páginas de datos por
   // término (las que se piden cuando la API responde 429 por la IP compartida del Worker).

@@ -84,14 +84,28 @@ try {
     globalThis.fetch = async () => new Response('{}', { status: 500 });
     await assert.rejects(() => sourceOpenradar({ code: 'openradar', terms: true, termsPerRun: 2 }), /ningún término respondió/);
   }
+  // 4) Un timeout es transitorio y se reintenta UNA vez. Medido el 2026-12-05: los tres términos del
+  //    día cayeron con «The operation was aborted due to timeout» y la fuente entera quedó fuera con 0
+  //    filas, mientras una petición suelta desde otra IP respondía en menos de un segundo.
+  {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      if (calls === 1) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      return new Response(JSON.stringify(LEADS), { status: 200 });
+    };
+    const rows = await sourceOpenradar({ code: 'openradar', terms: true, termsPerRun: 1 });
+    assert.equal(calls, 2, 'un timeout se reintenta una vez');
+    assert.ok(rows.length > 0, 'lo que llega al segundo intento se ingiere: la fuente no se da por caída');
+  }
 } finally {
   globalThis.fetch = realFetch;
 }
 
-// 4) Declarada en el motor con su coste: 3 términos = 3 peticiones (rotan por día).
+// 5) Declarada en el motor con su coste: 3 términos × 2 (el reintento del timeout) = 6 (rotan por día).
 const source = SOURCES.find(s => s.code === 'openradar');
 assert.ok(source, 'openradar está en SOURCES');
 assert.equal(source.kind, 'openradar');
-assert.equal(fetchCost(source), 3);
+assert.equal(fetchCost(source), 6);
 
 console.log('PASS  openradar: campos del OpenAPI, encargo sin salario, ubicación cirílica descartada y caída solo si fallan todos los términos');
