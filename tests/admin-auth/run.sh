@@ -166,6 +166,8 @@ node --experimental-strip-types tests/engine/ingeststep.mjs
 node --experimental-strip-types tests/engine/status.mjs
 # Idioma con título y cuerpo por separado: «título ES + cuerpo EN» entra como español y se cuenta.
 node --experimental-strip-types tests/engine/language.mjs
+# Rol por título o cuerpo: solo se descarta cuando ninguno lo menciona, y se declara dónde se vio.
+node --experimental-strip-types tests/engine/rolematch.mjs
 node --experimental-strip-types tests/engine/latam.mjs
 # Filtros separados de la vista de alumna: modalidad (incluida presencial) y prospección declarada.
 node --experimental-strip-types tests/engine/filters.mjs

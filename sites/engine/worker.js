@@ -236,10 +236,10 @@ const sourceNotes = new Map();
 const resetSourceNotes = () => sourceNotes.clear();
 const noteOf = code => sourceNotes.get(code) || null;
 const setNote = (code, text) => sourceNotes.set(code, text);
-function familyOf(payload) {
-  const text = fold(`${payload.title ?? ''} ${payload.location ?? ''} ${String(payload.raw?.description ?? payload.raw?.excerpt ?? payload.raw?.summary ?? '').slice(0, 800)}`);
-  return classifyRole({ title: payload.title }, text);
-}
+// Una sola definición de familia (título y cuerpo, ver `roleMatch`): antes `familyOf` leía solo
+// `raw.description` y 800 caracteres, y `discardReason` heredaba esa ceguera (995 «sin rol» medidos
+// el 2026-12-05, 302 de 401 en `apify-trabajos`).
+const familyOf = payload => roleMatch(payload).family;
 const isProfileCandidate = payload => PROFILE_FAMILIES.has(familyOf(payload));
 // Mando: dirige personas. Se mira en el TÍTULO y solo cuando no hay familia, así que no cambia
 // ninguna clasificación; el informe cuenta aparte lo que ya está dentro con pinta de mando.
@@ -251,16 +251,10 @@ const leadershipTitle = payload => LEADERSHIP_WORDS.test(fold(payload?.title ?? 
 
 // Por qué NO entra un candidato. `null` = entra. Los motivos siguen el orden real del embudo:
 // url → rol (familia) → y después idioma y mercado, que viven en la superficie (exclusionReason).
+// El rol ya no se decide aquí: se pregunta a `roleMatch`, que es la única regla y dice DÓNDE se
+// reconoció. Así el descarte y el contador no pueden divergir.
 function discardReason(payload) {
-  const family = familyOf(payload);
-  if (family && PROFILE_FAMILIES.has(family)) return null;
-  // Cualquier otra familia comercial (hoy ninguna: cuenta ejecutiva, sdr y el resto de perfiles ya
-  // se ingieren) se cuenta aparte para no confundirla con «no es comercial».
-  if (family) return 'familia_extra';
-  const title = fold(payload.title ?? '');
-  if (LEADERSHIP_WORDS.test(title)) return 'mando';
-  if (NON_SALES_WORDS.test(title)) return 'no_comercial';
-  return 'sin_palabra_de_rol';
+  return roleMatch(payload).reason;
 }
 
 // Fuentes públicas de España verificadas (JobToday slugs canónicos verificados 2026-10-09;
@@ -1240,7 +1234,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, roleMatch, countRoleMatches, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -2755,6 +2749,8 @@ async function runCollection(env, force = false) {
       const candidates = await EXTRACTORS[source.kind](source);
       // Filas que la regla nueva rescata en esta fuente y en esta pasada (título ES + cuerpo EN).
       const idioma = { titulo_es_cuerpo_en: countTitleEsBodyEn(candidates) };
+      // Y dónde se reconoció el perfil en cada fila: título, cuerpo o ninguno.
+      const rol = countRoleMatches(candidates);
       let accepted = 0;
       // Desglose del paso crudo → catálogo de ESTA fuente en ESTA pasada: va en el estado del run y
       // `/api/status` lo publica por fuente. Una fuente que no corre no tiene desglose (null), no ceros.
@@ -2766,7 +2762,7 @@ async function runCollection(env, force = false) {
       }
       // `note` es lo que la fuente declara que NO llegó a mirar (corte por tiempo o por su propio
       // tope de peticiones): va en el estado del run para que una cifra baja no se lea como «no había».
-      setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ingest: closeIngest(ingest), idioma, ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
+      setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ingest: closeIngest(ingest), idioma, rol, ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
     } catch (error) {
       setState(source.code, { status: 'failed', warning: String(error.message || error).slice(0, 300) });
     }
@@ -12224,6 +12220,56 @@ function classifyRole(p, text) {
 // panel y la búsqueda podrían divergir sin que nadie lo notara.
 // Menos de esto no es «texto que podamos leer»: 40 caracteres es un titular, no un anuncio.
 const MIN_BODY_CHARS = 40;
+// Cuánto cuerpo se lee para reconocer el perfil. Antes 800 caracteres y solo `raw.description`, así
+// que un anuncio largo o el cuerpo de un ATS con otra clave (`attributes.description`) no contaba.
+const ROLE_BODY_CHARS = 4000;
+
+// DÓNDE se reconoce el perfil comercial: en el TÍTULO (nombra el puesto) o en el CUERPO (cuenta a qué
+// se dedica). Se separa porque son dos arreglos distintos y porque el embudo necesita saber cuál de
+// los dos lo encontró. Solo se descarta cuando NINGUNO lo menciona.
+//   · un título de otro oficio manda (`no_comercial`): el anuncio puede nombrar al equipo comercial al
+//     que apoya, y rescatarlo por el cuerpo sería meter ruido en el catálogo;
+//   · el cuerpo se lee con el extractor común (`descriptionOf`: attributes.description de JSON:API,
+//     content, jobDescription...) y hasta ROLE_BODY_CHARS, no los 800 de `raw.description`.
+function roleMatch(payload = {}) {
+  const title = fold(payload.title ?? '');
+  const titleFamily = classifyRole({ title: payload.title ?? '' }, '');
+  if (titleFamily) {
+    return PROFILE_FAMILIES.has(titleFamily)
+      ? { family: titleFamily, where: 'titulo', reason: null }
+      // Cualquier otra familia comercial (hoy ninguna: cuenta ejecutiva, sdr y el resto ya se
+      // ingieren) se cuenta aparte para no confundirla con «no es comercial».
+      : { family: titleFamily, where: null, reason: 'familia_extra' };
+  }
+  // Un título de otro oficio NO se rescata por el cuerpo (el anuncio puede nombrar al equipo
+  // comercial al que apoya). El motivo que se declara sigue siendo el de siempre —`mando`,
+  // `no_comercial` o `sin_palabra_de_rol`—: no se cambia la serie de motivos por bloquear el rescate.
+  if (!nonSalesTitle(title)) {
+    const description = fold(descriptionOf(payload)).slice(0, ROLE_BODY_CHARS);
+    if (description.trim().length >= MIN_BODY_CHARS) {
+      const bodyFamily = classifyRole({ title: '' }, description);
+      if (bodyFamily && PROFILE_FAMILIES.has(bodyFamily)) return { family: bodyFamily, where: 'cuerpo', reason: null };
+    }
+  }
+  if (LEADERSHIP_WORDS.test(title)) return { family: null, where: null, reason: 'mando' };
+  if (NON_SALES_WORDS.test(title)) return { family: null, where: null, reason: 'no_comercial' };
+  return { family: null, where: null, reason: 'sin_palabra_de_rol' };
+}
+
+// Cuántas filas de una tanda reconocen el perfil y DÓNDE, por fuente y en la pasada. Es la cifra que
+// dice si el rescate por cuerpo sirve y la que hay que vigilar por si mete ruido: se publica en
+// `/api/status` junto al paso crudo → catálogo.
+function countRoleMatches(candidates = []) {
+  const out = { match_titulo: 0, match_cuerpo: 0, sin_rol: 0, otros_descartes: 0 };
+  for (const candidate of candidates) {
+    const match = roleMatch(candidate?.payload ?? {});
+    if (match.where === 'titulo') out.match_titulo += 1;
+    else if (match.where === 'cuerpo') out.match_cuerpo += 1;
+    else if (match.reason === 'sin_palabra_de_rol') out.sin_rol += 1;
+    else out.otros_descartes += 1;
+  }
+  return out;
+}
 
 // Límites de la superficie de alumna, ajustables por entorno (sin variables, estos valores).
 // `scan` es cuántas filas publicadas vigentes se recorren para puntuar y filtrar; `perSource`
