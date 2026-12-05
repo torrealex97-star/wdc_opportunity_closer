@@ -1234,7 +1234,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -2121,7 +2121,9 @@ async function handleAdminReclassify(request, env) {
     const skip = why => { out.skipped += 1; out.reasons[why] = (out.reasons[why] ?? 0) + 1; };
     if (!role) { skip('sigue sin perfil'); continue; }
     if (!description.trim()) { skip('sin descripción: no se puede comprobar el idioma'); continue; }
-    if (!spanishBodyGate(description, false).ok) { skip('no está en español'); continue; }
+    // Misma llamada que el embudo: el título ES cuenta. Sin él, una oferta con el puesto en español
+    // y la descripción copiada en inglés se quedaba retirada para siempre (una sola regla, 2026-12-05).
+    if (!spanishBodyGate(description, false, p.title).ok) { skip('no está en español'); continue; }
     const ages = p.posted_at ? (Date.now() - Date.parse(p.posted_at)) / 86400000 : null;
     if (ages !== null && Number.isFinite(ages) && ages > days) { skip(`publicado hace más de ${days} días`); continue; }
     if (nonSpain(p) || !spainSignal(p)) { skip('sin señal de mercado España'); continue; }
@@ -2342,7 +2344,7 @@ async function handleAdminActivate(request, env) {
     // Sin texto no se puede comprobar el idioma y una persona no puede arreglarlo: se retira en vez
     // de quedarse para siempre en el pool de borradores (decisión del propietario, 2026-11-18).
     if (!description.trim()) { reject(row.opportunity_id, 'sin descripción: no se puede comprobar el idioma'); continue; }
-    const lang = spanishBodyGate(description, false);
+    const lang = spanishBodyGate(description, false, p.title);
     // Decisión del propietario (2026-11-18): se aceptan anuncios en inglés en todos los mercados,
     // con la condición de que la alumna pueda separarlos por idioma. El filtro ya existe
     // (`include_bilingual`); lo que faltaba era dejar de retirar el 59 % del pool por no ser castellano.
@@ -2362,7 +2364,7 @@ async function handleAdminActivate(request, env) {
       why_it_may_be_interesting: [],
       compensation_summary: salary ? salary.slice(0, 300) : 'No especificado',
       location_summary: asText(p.location) ?? 'No especificado',
-      language_requirements: lang.langES ? ['Español'] : ['Anuncio en inglés'],
+      language_requirements: languageRequirementsOf(lang),
       experience_summary: 'No especificado',
       application_type: applicationType,
       application_url: url,
@@ -12188,6 +12190,25 @@ function spanishBodyGate(description, includeBilingual = false, title = '') {
   return { ok: !portuguese && ((langES && !enRequired) || enRequiresSpanish || english || tituloEsCuerpoEn), portuguese, langES, enRequired, enRequiresSpanish, english, titleES, tituloEsCuerpoEn };
 }
 
+// Etiqueta del idioma en UNA sola función: la tarjeta de la alumna y la versión activada no pueden
+// decir cosas distintas del MISMO anuncio. «Título ES + cuerpo EN» entra por defecto (no hace falta
+// pedir bilingüe), así que se etiqueta como español y se declara la descripción en inglés en el mismo
+// texto: el panel no puede decir «inglés» de algo que la alumna recibe como español.
+function languageCardLabel(lang = {}) {
+  if (lang.langES) return 'Anuncio en español';
+  if (lang.tituloEsCuerpoEn) return 'Anuncio en español · descripción en inglés';
+  if (lang.enRequiresSpanish) return 'Anuncio en inglés · exige español';
+  return 'Anuncio original en inglés';
+}
+// Misma decisión para `language_requirements` (versión activada / panel de revisión). Español primero:
+// la fila entra como española, y la descripción en inglés se declara al lado en vez de esconderse.
+function languageRequirementsOf(lang = {}) {
+  if (lang.langES) return ['Español'];
+  if (lang.tituloEsCuerpoEn) return ['Español', 'Descripción en inglés'];
+  if (lang.enRequiresSpanish) return ['Anuncio en inglés', 'Español exigido'];
+  return ['Anuncio en inglés'];
+}
+
 // Cuántas filas de una tanda RESCATA la regla nueva: las que el gate de cuerpo solo rechazaría y la
 // pareja «título ES + cuerpo EN» acepta. Es la cifra que dice si la regla sirve, y la que hay que
 // vigilar por si mete ruido: se cuenta en el run, por fuente, y se publica en `/api/status`.
@@ -12504,7 +12525,7 @@ async function studentSurface(env, { role, market, days, includeBilingual, starr
     if (marketRejects(p, market)) continue;
     // El regex de lexemas va sin acentos: se evalúa sobre el texto plegado (fold),
     // nunca sobre el original — 'formación' sin plegar no matchea 'formacion'.
-    const language = spanishBodyGate(description, includeBilingual);
+    const language = spanishBodyGate(description, includeBilingual, p.title);
     if (!language.ok) continue;
     const langES = language.langES;
     // Solo se deduplica lo que TIENE URL: añadir `undefined` al set colapsaba
@@ -12573,8 +12594,9 @@ async function studentSurface(env, { role, market, days, includeBilingual, starr
       modality,
       sales_motion: motion,
       location: locationLabel(p.location),
-      // Etiqueta explícita: quien lee la tarjeta sabe que el anuncio está en inglés y que pide español.
-      language: langES ? 'Anuncio en español' : (language.enRequiresSpanish ? 'Anuncio en inglés · exige español' : 'Anuncio original en inglés'),
+      // Etiqueta explícita y en UNA sola función: quien lee la tarjeta sabe en qué idioma está el
+      // anuncio (y si pide español); la versión activada dice lo mismo con `languageRequirementsOf`.
+      language: languageCardLabel(language),
       experience: /\bexperiencia\b/.test(fold(description)) ? excerpt(description, /\bexperiencia\b/, 'Experiencia no especificada') : 'Experiencia no especificada',
       schedule: excerpt(description, /\b(?:jornada|horario|disponibilidad|\d+\s*horas?\s*(?:semanal|a la semana))\b/, 'Horario no especificado'),
       contract: excerpt(description, /\b(?:contrato|contractor|freelance|autonom[oa])\b/, 'Contrato no especificado'),

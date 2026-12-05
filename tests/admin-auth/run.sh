@@ -170,6 +170,8 @@ node --experimental-strip-types tests/engine/language.mjs
 node --experimental-strip-types tests/engine/rolematch.mjs
 # Lease y latido del run: uno colgado se recupera como truncated con su fase, y el embudo no pinta ceros.
 node --experimental-strip-types tests/engine/runlease.mjs
+# Una sola regla de idioma: la recuperación de retiradas también recibe el título, y la etiqueta de una fila rescatada no dice «inglés».
+node --experimental-strip-types tests/engine/langrecover.mjs
 node --experimental-strip-types tests/engine/latam.mjs
 # Filtros separados de la vista de alumna: modalidad (incluida presencial) y prospección declarada.
 node --experimental-strip-types tests/engine/filters.mjs
