@@ -43,10 +43,10 @@ export const ALLOWED_SITES: readonly string[] = [
   'livestorm.co', 'magnific.com', 'mews.com', 'microsoft.com', 'milbby.com', 'monestcapital.com',
   'mongodb.com', 'myworkdayjobs.com', 'myworkdaysite.com', 'netskope.com', 'obramat.es',
   'oraclecloud.com', 'paycomonline.net', 'personio.com', 'pinpointhq.com', 'prometeotalent.com',
-  'pronovias.com', 'quickin.io', 'rankings.io', 'recruitee.com', 'recruitingbypaycor.com', 'remedio.io',
+  'pronovias.com', 'quickin.io', 'rankings.io', 'recruitee.com', 'recruitingbypaycor.com', 'remedio.io', 'remoterocketship.com',
   'revmed.com', 'rippling.com', 'saashr.com', 'saldum.com', 'sentinelone.com', 'silbon.es',
   'smartrecruiters.com', 'solides.com.br', 'startup.jobs', 'stripe.com', 'talentclue.com', 'taleo.net',
-  'teamtailor.com', 'topdoctorsgroup.com', 'torre.ai', 'uber.com', 'ultipro.com', 'viterbit.site',
+  'teamtailor.com', 'tienequehaberalgomas.com', 'topdoctorsgroup.com', 'torre.ai', 'uber.com', 'ultipro.com', 'viterbit.site',
   'vml.com', 'weworkremotely.com', 'whatjobs.com', 'workable.com', 'zohorecruit.com',
 ];
 

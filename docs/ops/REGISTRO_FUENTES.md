@@ -145,3 +145,9 @@ propietario: o se aceptan como coste fijo declarado, o se sustituyen por actores
 | Multi | `khadinakbar/jobs-scraper` | 491 | 0,0401 USD | `queries[]`, `locations[]`, `platforms`, `country` (ISO), `hoursOld`, `maxResults` | **añadido como repuesto (2026-12-03)**, detrás de JobSpy y openclawai |
 | Indeed | `curious_coder/indeed-scraper` | 5.668 | **20 USD/mes** | `query`, `country`, `postedWithinDays`, `count` | **descartado 03-dic:** es renta mensual, no precio por oferta; una cascada automática no puede abrir una suscripción sola |
 | LinkedIn | `bebity/linkedin-jobs-scraper` | 50.869 | **15 USD/mes** | `titles`, `locations`, `publishedAt`, `rows` | **descartado 03-dic:** misma causa (renta mensual) |
+| Laborum | `memo23/bumeran-job-scraper` | — | 1,20 USD / 1.000 | `searchQueries[]`, `scrapeDetails` (false por defecto), `maxItems` | **ajuste 05-dic:** `scrapeDetails: true` (100 % sin descripción). Solo Argentina. Medir 06-dic; vuelta atrás: borrar la línea de `INPUT_EXTRAS` |
+| LinkedIn | `valig/linkedin-jobs-scraper` | — | por resultado | `keywords`, `location`, `datePosted`, `limit`, `titleInclude`, `titleExclude` | **experimento 05-dic:** pendiente de test ≤ 0,50 USD cuando haya cuota de Apify; se compara con `curious_coder`. Vuelta atrás: borrar su línea de `INPUT_EXTRAS` |
+| Elempleo | `scrapers_lat/elempleo-scraper` | — | — | `withDetails` | detalle **solo de pago** → bloqueado (dueño: plan de Apify) |
+| Upwork | `blackfalcondata/upwork-scraper` | — | — | `enrichDetails` | necesita token de sesión → bloqueado (dueño: dar token o retirar) |
+| Webs | `remoterocketship.com`, `tienequehaberalgomas.com` | — | gratis | — | **permitidas en `urlGuard` (orden 05-dic)**; el HTML sigue bloqueado por el proxy de la sesión, sin eludir |
+
