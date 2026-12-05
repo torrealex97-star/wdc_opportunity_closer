@@ -2,6 +2,15 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-05 · ciclo 7b (respuesta del dueño a «Te toca a ti»)
+
+Orden del dueño: (1) seguir añadiendo fuentes/actores con todo registrado y vuelta atrás si no mejora; (2) permitir `remoterocketship.com` y `tienequehaberalgomas.com`; (3) **no** reprocesar el mercado de lo ya guardado; (4) explicar `DAILY_CAP`; guardar aprendizajes; arreglar fuentes rotas y sin descripción.
+
+- **Hecho (test rojo→verde):** los dos hosts entran en `ALLOWED_SITES` (`urlGuard.ts`); `memo23/bumeran-job-scraper` recibe `scrapeDetails: true`; `valig/linkedin-jobs-scraper` recibe `titleInclude`/`titleExclude` por `INPUT_EXTRAS` (sigue `pending_validation`: no se activa sin cuota de Apify). Aprendizajes en `docs/LECCIONES_Y_METODO.md` §7.
+- **Diagnóstico de «rotos»:** la causa dominante es el límite del plan gratuito de Apify (5 USD/mes; gastado 3,94 USD en diciembre), no la configuración. No se gasta fuera del presupuesto: decisión del dueño.
+- **Descripción vacía (7 días):** Upwork 100 % (pide token de sesión), Computrabajo 100 %, Elempleo 100 % (detalle solo de pago), Laborum 100 % (`scrapeDetails` era false → corregido, medir 06-dic), Talent 0 % desde el 04-dic, Google Jobs 28 % (tope de enriquecimiento 6 por pasada).
+- **Medir:** 06-dic Laborum con descripción (≥ 80 %); cuando haya cuota, test ≤ 0,50 USD de `valig/linkedin` y comparar cualificadas/coste con `curious_coder`. Si no mejora → borrar su línea de `INPUT_EXTRAS`.
+
 ## 2026-12-05 · ciclo 7 (tarea programada, Anexo B)
 
 Formato §19 de SOFIA v3 + puntos 5b-5f del Anexo B. Real = *verified* (base, solo lectura salvo `source_incidents`); hipótesis marcadas. Fase 0:

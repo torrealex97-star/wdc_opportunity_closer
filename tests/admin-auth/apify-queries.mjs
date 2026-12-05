@@ -185,6 +185,18 @@ step('Talent pide la descripción completa (`includeDetails`) y solo ofertas de 
   assert.match(src, /input = \{ \.\.\.input, \.\.\.inputExtrasFor\(actor\.actor\) \}/, 'startRun añade los extras a la entrada, con plantilla o adaptada');
 });
 
+step('Bumeran (memo23) pide la ficha de cada oferta (`scrapeDetails`): sin ella 100 % de Laborum llegaba sin descripción (05-dic)', () => {
+  assert.deepEqual(inputExtrasFor('memo23/bumeran-job-scraper'), { scrapeDetails: true });
+  assert.deepEqual(inputExtrasFor('MEMO23/Bumeran-Job-Scraper'), { scrapeDetails: true }, 'el nombre del actor no distingue mayúsculas');
+});
+
+step('LinkedIn valig: solo títulos de venta remota (`titleInclude`/`titleExclude`); si no mejora, basta borrar la línea de INPUT_EXTRAS y se vuelve a curious_coder', () => {
+  const e = inputExtrasFor('valig/linkedin-jobs-scraper');
+  assert.ok(Array.isArray(e.titleInclude) && e.titleInclude.includes('closer') && e.titleInclude.includes('setter') && e.titleInclude.includes('cold call'));
+  assert.ok(Array.isArray(e.titleExclude) && e.titleExclude.includes('account executive') && e.titleExclude.includes('software'));
+  assert.deepEqual(inputExtrasFor('curious_coder/linkedin-jobs-scraper'), {}, 'el actor de siempre no cambia (vuelta atrás)');
+});
+
 step('repuestos añadidos el 2026-12-03: van al final de su cascada y reciben el campo que pide su esquema', () => {
   const vars = varsFor({ max_items: 10 }, { query: 'closer de ventas' });
   const input = (id, actor) => fillTemplate(portalById(id).recipes.find(r => r.actor === actor).inputTemplate, vars);
