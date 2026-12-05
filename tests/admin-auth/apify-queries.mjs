@@ -4,7 +4,7 @@
 // Uso: node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/apify-queries.mjs
 import assert from 'node:assert/strict';
 import { PORTALS, portalById, queryForDay, dayIndex } from '../../apps/web/lib/apifyCatalog.ts';
-import { adaptInput, fillTemplate, windowsFor, varsFor, inputExtrasFor } from '../../apps/web/lib/apify.ts';
+import { adaptInput, fillTemplate, windowsFor, varsFor, inputExtrasFor, QUERIES as APIFY_QUERIES } from '../../apps/web/lib/apify.ts';
 import { readFileSync } from 'node:fs';
 import { pickSearch } from '../../apps/web/lib/searchRules.ts';
 import { queriesFor } from '../../apps/web/lib/apifyCatalog.ts';
@@ -159,6 +159,20 @@ step('los actores sin hueco de fecha no declaran ventanas (no se inventan)', () 
   for (const r of PORTALS.flatMap(p => p.recipes).filter(r => !declares.includes(r))) assert.deepEqual(windowsFor(r.inputTemplate), [], r.name);
   assert.deepEqual(windowsFor(null), []);
   assert.ok([...declares.map(r => r.inputTemplate), { x: '{{hours_old}}' }].every(t => windowsFor(t).every(h => h < 240)), 'ninguna ventana llega a 10 días');
+});
+
+step('la búsqueda por defecto de Apify ya no mete términos de comercial genérico (05-dic: 499 de 847 ofertas sin término eran account_executive)', () => {
+  for (const t of ['asesor comercial', 'ejecutivo comercial', 'closer high ticket']) assert.ok(!APIFY_QUERIES.includes(t), `fuera «${t}»`);
+  for (const t of ['cerrador de ventas', 'agendador de citas', 'venta telefónica']) assert.ok(APIFY_QUERIES.includes(t), `entra «${t}»`);
+  assert.ok(APIFY_QUERIES.length <= 7, 'la búsqueda OR no crece');
+  assert.match(varsFor({ max_items: 10 }).query, /"agendador de citas"/);
+});
+
+step('Infoempleo pide solo ofertas de los últimos 7 días y en remoto (05-dic: 76 de 88 de perfil llegaban caducadas, algunas de 2025)', () => {
+  const extras = inputExtrasFor('bibian/infoempleo-jobs-scraper');
+  assert.equal(extras.publishedWithin, '7', 'el filtro de fecha del actor (valores 1, 7, 15 o any) va como texto');
+  assert.equal(extras.remoteMode, 'remote', 'filtro de teletrabajo del propio portal');
+  assert.deepEqual(inputExtrasFor('Bibian/Infoempleo-Jobs-Scraper'), extras, 'el nombre del actor no distingue mayúsculas');
 });
 
 step('Talent pide la descripción completa (`includeDetails`) y solo ofertas de ≤ 10 días; cobra por resultado, así que no sube el coste', () => {
