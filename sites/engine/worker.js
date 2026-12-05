@@ -240,7 +240,9 @@ const setNote = (code, text) => sourceNotes.set(code, text);
 // `raw.description` y 800 caracteres, y `discardReason` heredaba esa ceguera (995 «sin rol» medidos
 // el 2026-12-05, 302 de 401 en `apify-trabajos`).
 const familyOf = payload => roleMatch(payload).family;
-const isProfileCandidate = payload => PROFILE_FAMILIES.has(familyOf(payload));
+// `roleMatch` solo devuelve familia cuando `classifyRole` la reconoció, y `classifyRole` solo conoce
+// `PROFILE_FAMILIES` (es su orden de evaluación): tener familia ya es ser candidato del perfil.
+const isProfileCandidate = payload => familyOf(payload) !== null;
 // Mando: dirige personas. Se mira en el TÍTULO y solo cuando no hay familia, así que no cambia
 // ninguna clasificación; el informe cuenta aparte lo que ya está dentro con pinta de mando.
 const LEADERSHIP_WORDS = /\b(manager|management|head of|director|directora|jefe|jefa|supervisor|supervisora|team lead|lead|responsable|gerente|coordinador|coordinadora)\b/;
@@ -253,9 +255,7 @@ const leadershipTitle = payload => LEADERSHIP_WORDS.test(fold(payload?.title ?? 
 // url → rol (familia) → y después idioma y mercado, que viven en la superficie (exclusionReason).
 // El rol ya no se decide aquí: se pregunta a `roleMatch`, que es la única regla y dice DÓNDE se
 // reconoció. Así el descarte y el contador no pueden divergir.
-function discardReason(payload) {
-  return roleMatch(payload).reason;
-}
+const discardReason = payload => roleMatch(payload).reason;
 
 // Fuentes públicas de España verificadas (JobToday slugs canónicos verificados 2026-10-09;
 // ATS de la watchlist WDC; sin claves ni scraping autenticado).
@@ -12272,7 +12272,10 @@ function foreignCountry(p) {
 function spainSignal(p) { return ES_HINTS.some(k => `${p.title ?? ''} ${p.location ?? ''} ${p.description ?? ''}`.toLowerCase().includes(k)) || placeInSpain(p.location); }
 function nonSpain(p) { return NON_ES_HINTS.some(k => `${p.title ?? ''} ${p.location ?? ''}`.toLowerCase().includes(k)); }
 
-const ROLE_EVAL_ORDER = ['closer', 'setter', 'cold_caller', 'management', 'account_executive', 'sdr'];
+// Una sola lista de familias: el orden de evaluación ES el de `PROFILE_FAMILIES` (un Set conserva la
+// inserción). Antes eran dos listas idénticas y `roleMatch` comprobaba la pertenencia; si divergieran,
+// la ingesta y el clasificador contarían distinto.
+const ROLE_EVAL_ORDER = [...PROFILE_FAMILIES];
 // Coincidencia por PALABRA completa (2026-10-26). `includes` metía «…bring online stores'
 // inventory closer to their customers» (una vacante de Java) en la familia closer: el 30 % de los
 // closers de una medición eran ofertas de ingeniería. Se exige frontera a ambos lados y se admite
@@ -12365,14 +12368,11 @@ const ROLE_BODY_CHARS = 4000;
 //     content, jobDescription...) y hasta ROLE_BODY_CHARS, no los 800 de `raw.description`.
 function roleMatch(payload = {}) {
   const title = fold(payload.title ?? '');
+  // `classifyRole` no conoce familias fuera de `PROFILE_FAMILIES` (`ROLE_EVAL_ORDER` sale de ahí), así
+  // que una familia en el título ya es perfil en el título: no hace falta una segunda comprobación
+  // (la había, con su motivo «familia_extra», y era inalcanzable).
   const titleFamily = classifyRole({ title: payload.title ?? '' }, '');
-  if (titleFamily) {
-    return PROFILE_FAMILIES.has(titleFamily)
-      ? { family: titleFamily, where: 'titulo', reason: null }
-      // Cualquier otra familia comercial (hoy ninguna: cuenta ejecutiva, sdr y el resto ya se
-      // ingieren) se cuenta aparte para no confundirla con «no es comercial».
-      : { family: titleFamily, where: null, reason: 'familia_extra' };
-  }
+  if (titleFamily) return { family: titleFamily, where: 'titulo', reason: null };
   // Un título de otro oficio NO se rescata por el cuerpo (el anuncio puede nombrar al equipo
   // comercial al que apoya). El motivo que se declara sigue siendo el de siempre —`mando`,
   // `no_comercial` o `sin_palabra_de_rol`—: no se cambia la serie de motivos por bloquear el rescate.
@@ -12380,7 +12380,7 @@ function roleMatch(payload = {}) {
     const description = fold(descriptionOf(payload)).slice(0, ROLE_BODY_CHARS);
     if (description.trim().length >= MIN_BODY_CHARS) {
       const bodyFamily = classifyRole({ title: '' }, description);
-      if (bodyFamily && PROFILE_FAMILIES.has(bodyFamily)) return { family: bodyFamily, where: 'cuerpo', reason: null };
+      if (bodyFamily) return { family: bodyFamily, where: 'cuerpo', reason: null };
     }
   }
   if (LEADERSHIP_WORDS.test(title)) return { family: null, where: null, reason: 'mando' };

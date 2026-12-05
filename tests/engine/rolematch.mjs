@@ -100,6 +100,10 @@ const BODY = 'Nuestro closer de ventas cerrará demos con leads cualificados y c
   const payload = { title: 'Especialista en expansión de negocio', url: 'https://x.test/g', raw: { attributes: { description: BODY } } };
   assert.equal(t.familyOf(payload), t.roleMatch(payload).family, 'una sola definición de familia');
   assert.equal(t.familyOf(payload), 'closer');
+  // Y «candidato del perfil» es exactamente «tiene familia»: no hay una segunda lista de familias que
+  // pueda quedar desincronizada del clasificador.
+  assert.equal(t.isProfileCandidate(payload), true);
+  assert.equal(t.isProfileCandidate({ title: 'Recepcionista', raw: { description: BODY } }), false);
 }
 
 console.log('PASS  rol: se reconoce en título o cuerpo (y se dice cuál), solo se descarta si ninguno lo menciona, y el cuerpo se lee entero');
