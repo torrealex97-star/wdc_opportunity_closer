@@ -2,6 +2,24 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-06 · ciclo 8 (tarea programada, Anexo B)
+
+Real = *verified* (base, solo lectura salvo `source_incidents`). Hoy es domingo. Hosts de Apify bloqueados por el proxy (no se eluden).
+
+**Orden del dueño aplicada:** `DAILY_CAP` sube de 100 a **300** (orden expresa del 05-dic; el prompt decía «nunca bajar», y esto es subir). Test `autoreview.mjs` actualizado y en verde; `PROMPT_CICLO_DIARIO.md` y `LECCIONES_Y_METODO.md` §7.10 actualizados.
+
+**1. KPIs (24 h).** Nuevas 54 · aprobadas de perfil **20** (ayer 71) · borradores 0 · `needs_review` 176 · Apify **0,00 USD**.
+
+**2. Hallazgo principal (B2/B8): Apify produjo 0.** 23 de 23 ejecuciones rechazadas con HTTP 403 `platform-feature-disabled` («usados los 5,00 USD del plan gratuito»). Primer fallo masivo el 05-dic 06:43 UTC; ayer 6 correctas y 7 fallidas, hoy 0 y 23. Solo entregaron Jooble (24 nuevas, 0 de perfil), Google Jobs (23 → 16 aprobadas) y JSearch (7 → 4). La caída de 71 a 20 aprobadas es este límite, no un fallo de filtros. Todas las incidencias `apify-*` abiertas actualizadas con esta causa.
+
+**3. B1 / B4 (medida parcial, 2 días):** Jooble «agendador de citas» 73 nuevas → 5 de perfil (7 %), frente a «televenta» 18 de 45 (40 %) y «venta telefónica» 8 de 57; el ruido es peluquería, administrativos y reservas de hotel. Medida definitiva y decisión de revertir: 07-dic (criterio: < 10 % de perfil → quitar de `collectors.ts`). «Asesor comercial telefónico» sigue retirado como `account_executive` (regla del dueño del 2026-11-28).
+
+**4. B5 fuente gratuita nueva:** candidatas leídas por búsqueda (no medidas en vivo: sus hosts no son alcanzables desde esta sesión): `workremoto.com` (≈95 ofertas, español, LatAm, con «Encargado de ventas – Remoto»), RemotoList, WeRemoto y el RSS de ventas de `remotefirstjobs.com` (inglés, solo si pide español). Sin integrar hoy; `REGISTRO_FUENTES.md` lo recoge.
+
+**5. B6 de pago:** sin prueba (cuota de Apify agotada; no se gasta fuera de presupuesto). **B7 recall:** hoy es domingo, no toca (lunes y jueves). **B3:** no medido hoy; con Apify en 0 el mercado de hoy no es representativo.
+
+**Medir:** 07-dic Jooble «agendador de citas»; 08-dic Infoempleo y Laborum con descripción (necesita cuota de Apify); 09-dic motor gratuito.
+
 ## 2026-12-05 · ciclo 7b (respuesta del dueño a «Te toca a ti»)
 
 Orden del dueño: (1) seguir añadiendo fuentes/actores con todo registrado y vuelta atrás si no mejora; (2) permitir `remoterocketship.com` y `tienequehaberalgomas.com`; (3) **no** reprocesar el mercado de lo ya guardado; (4) explicar `DAILY_CAP`; guardar aprendizajes; arreglar fuentes rotas y sin descripción.
