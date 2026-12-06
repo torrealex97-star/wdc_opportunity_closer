@@ -991,7 +991,7 @@ await step('cualificación automática: aprueba lo claro, retira lo irrecuperabl
   const r = await call('/api/admin/external', { method: 'POST', body: { action: 'auto_review' } });
   assert.equal(r.status, 200);
   assert.ok(r.json.approved >= 2, `aprobadas ${r.json.approved} de ${r.json.checked} · usadas ${r.json.used_before} · auto-reglas en mock: ${[...state.external.values()].filter(o => o.reviewed_by === 'auto-reglas').length}`);
-  assert.equal(r.json.cap, 100);
+  assert.equal(r.json.cap, 300);
   assert.equal(state.external.get('au|ok1').editorial_status, 'approved');
   assert.equal(state.external.get('au|ok1').reviewed_by, 'auto-reglas');
   assert.equal(state.external.get('au|ok1').auto_review.why, 'cumple_reglas');

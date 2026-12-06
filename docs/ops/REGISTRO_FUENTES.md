@@ -150,4 +150,7 @@ propietario: o se aceptan como coste fijo declarado, o se sustituyen por actores
 | Elempleo | `scrapers_lat/elempleo-scraper` | — | — | `withDetails` | detalle **solo de pago** → bloqueado (dueño: plan de Apify) |
 | Upwork | `blackfalcondata/upwork-scraper` | — | — | `enrichDetails` | necesita token de sesión → bloqueado (dueño: dar token o retirar) |
 | Webs | `remoterocketship.com`, `tienequehaberalgomas.com` | — | gratis | — | **permitidas en `urlGuard` (orden 05-dic)**; el HTML sigue bloqueado por el proxy de la sesión, sin eludir |
+| Web | `workremoto.com` | — | gratis | listado HTML | **candidata 06-dic (no medida en vivo, host no alcanzable desde la sesión):** ≈95 ofertas remotas en español para LatAm, con ventas. Hace falta colector + host en `urlGuard` |
+| Web | RemotoList / WeRemoto | — | gratis | listado HTML | candidatas 06-dic, sin medir |
+| RSS | `remotefirstjobs.com/jobs/sales.rss` | — | gratis | RSS (100 últimas) | candidata 06-dic: mayormente inglés; solo útil si pide español |
 

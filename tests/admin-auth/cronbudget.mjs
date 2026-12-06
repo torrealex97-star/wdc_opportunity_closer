@@ -43,8 +43,8 @@ t += 20_000; assert.equal(b.expired(), true); assert.equal(b.remaining(), 0);
 b.cut('apis'); b.cut('apis'); b.cut('vigencia'); assert.deepEqual(b.truncated, ['apis', 'vigencia'], 'cortes sin duplicar');
 assert.equal(B.timeLeft(undefined), Infinity); assert.equal(B.callTimeout(20000, 1_005_000, () => 1_000_000), 5000); assert.equal(B.callTimeout(20000, undefined), 20000);
 assert.ok(Number.isInteger(B.callTimeout(20000, 1_014_000.6667, () => 1_000_000)), 'AbortSignal.timeout exige un entero (fallo real con deadline fraccionario)');
-assert.equal(B.totalFromEnv({}), 40_000); assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: '25000' }), 25_000); assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: '90000' }), 40_000, 'fuera de rango: valor seguro');
-assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: 'x' }), 40_000);
+assert.equal(B.totalFromEnv({}), 45_000); assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: '25000' }), 25_000); assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: '90000' }), 45_000, 'fuera de rango: valor seguro');
+assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: 'x' }), 45_000);
 console.log('PASS  reloj: fin por paso y global, recortes, cortes sin duplicar y límites de la variable');
 
 // 1b) Reserva para Apify (2026-11-28): el cron anotaba «0 de 15 arrancó · sin tiempo en el presupuesto» porque las etapas anteriores, con techos que

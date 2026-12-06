@@ -14,7 +14,7 @@ import { envWithAiMode } from './aiMode';
 // todo eso NO se aprueba «por si acaso»: queda en la cola de excepciones, que es lo que el
 // propietario quiere revisar a mano.
 // Tope diario: una regla mal ajustada no puede publicar miles de ofertas de golpe.
-export const DAILY_CAP = 100;
+export const DAILY_CAP = 300;
 export const MIN_SCORE = 55;
 /** Caracteres de descripción por debajo de los cuales no se puede juzgar el idioma. */
 export const MIN_DESCRIPTION = 40;

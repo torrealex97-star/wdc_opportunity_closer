@@ -316,7 +316,7 @@ assert.equal(judgeOffer(offer(41, { title: 'Verkaufsleiter Abschluss', descripti
 assert.equal(judgeOffer(offer(42, { title: 'Senior Sales Closer', description: '' })).why, 'sin_descripcion', 'solo con el título tampoco se reconoce el idioma: antes se retiraba como «otro idioma»; ahora la mira una persona');
 assert.equal(judgeOffer(offer(43, { title: 'Senior Sales Closer', description: 'Wir suchen einen Closer für unser Team in Madrid und bieten ein gutes Gehalt.' })).why, 'idioma_dudoso', 'con descripción real en otro idioma se retira como siempre');
 assert.equal(judgeOffer(offer(44, { title: 'Verkaufsleiter Abschluss', description: '', score: 30 })).why, 'score_bajo', 'el umbral de puntuación no cambia');
-assert.equal(MIN_SCORE, 55); assert.equal(DAILY_CAP, 100);
+assert.equal(MIN_SCORE, 55); assert.equal(DAILY_CAP, 300);
 console.log('PASS  sin descripción: cola humana con su motivo; nada se aprueba sin datos y los umbrales no se tocan');
 
 // 3) Ventana de revisión: casi todo por puntuación y una parte reservada a los más antiguos, para que ninguna fuente quede sin juzgar.

@@ -2,6 +2,36 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-06 · ciclo 8c (orden: «soluciona todo lo que puedas y déjame el listado»)
+
+- **Resuelto (test rojo→verde):** el enriquecimiento de descripciones sube de 6 a 12 anuncios por pasada (`MAX_PER_PASS`; Google Jobs llegaba con 28 % vacío); las notas de API saltada no se repiten en 24 h (`apistep.mjs`, 3/3).
+- **No resoluble desde la sesión (listado en el informe al dueño):** plan/clave de Apify, claves de InfoJobs y Adzuna, token de Upwork, Bright Data Google Jobs (0 de 21), páginas de empresa paradas desde el 01-dic, hosts de las candidatas gratuitas.
+
+## 2026-12-06 · ciclo 8b (orden del dueño: arreglar, no parar)
+
+- **Integración:** `main` contiene todo; las ramas `claude/voz-consumo` y `docs/panel-fuentes-aplicado` están a 0 commits por delante. Quedan solo 9 PR de Dependabot (no son del ciclo).
+- **APIs oficiales (test rojo→verde, `tests/admin-auth/apistep.mjs`):** el paso de APIs sube de 10 a 15 s (`API_STEP_MS`; Jooble salía «cortada por presupuesto de tiempo» cada día) y toda API que se salta (sin clave, pausada, fallida) deja su nota `etapa=api-<proveedor> · saltada · <motivo>` en el registro del cron; antes InfoJobs y Adzuna no dejaban rastro.
+- **Code review (PR #231), corregido:** el total del cron sube de 40 a 45 s para pagar los 5 s extra de las APIs sin quitárselos a Apify ni a la revisión (motor 8 s + 45 s < 60 s); las notas se saneadas (sin URL, claves ni `coste_usd=`) y distinguen «saltada», «fallida» y «cortada»; `apistep.mjs` entra en `run.sh` (antes no corría en CI).
+- **Diagnóstico sin tocar, pendiente de datos:** Bright Data Google Jobs devuelve 0 en 21 ejecuciones (es el primer eslabón de la cadena Bright Data → JSearch → SerpApi y la cadena sigue entregando por SerpApi, así que no se apaga: hace falta medir otra variante de URL con la sesión alcanzable). Apify sigue en 0 por el plan (decisión del dueño).
+
+## 2026-12-06 · ciclo 8 (tarea programada, Anexo B)
+
+Real = *verified* (base, solo lectura salvo `source_incidents`). Hoy es domingo. Hosts de Apify bloqueados por el proxy (no se eluden).
+
+**Orden del dueño aplicada:** `DAILY_CAP` sube de 100 a **300** (orden expresa del 05-dic; el prompt decía «nunca bajar», y esto es subir). Test `autoreview.mjs` actualizado y en verde; `PROMPT_CICLO_DIARIO.md` y `LECCIONES_Y_METODO.md` §7.10 actualizados.
+
+**1. KPIs (24 h).** Nuevas 54 · aprobadas de perfil **20** (ayer 71) · borradores 0 · `needs_review` 176 · Apify **0,00 USD**.
+
+**2. Hallazgo principal (B2/B8): Apify produjo 0.** 23 de 23 ejecuciones rechazadas con HTTP 403 `platform-feature-disabled` («usados los 5,00 USD del plan gratuito»). Primer fallo masivo el 05-dic 06:43 UTC; ayer 6 correctas y 7 fallidas, hoy 0 y 23. Solo entregaron Jooble (24 nuevas, 0 de perfil), Google Jobs (23 → 16 aprobadas) y JSearch (7 → 4). La caída de 71 a 20 aprobadas es este límite, no un fallo de filtros. Todas las incidencias `apify-*` abiertas actualizadas con esta causa.
+
+**3. B1 / B4 (medida parcial, 2 días):** Jooble «agendador de citas» 73 nuevas → 5 de perfil (7 %), frente a «televenta» 18 de 45 (40 %) y «venta telefónica» 8 de 57; el ruido es peluquería, administrativos y reservas de hotel. Medida definitiva y decisión de revertir: 07-dic (criterio: < 10 % de perfil → quitar de `collectors.ts`). «Asesor comercial telefónico» sigue retirado como `account_executive` (regla del dueño del 2026-11-28).
+
+**4. B5 fuente gratuita nueva:** candidatas leídas por búsqueda (no medidas en vivo: sus hosts no son alcanzables desde esta sesión): `workremoto.com` (≈95 ofertas, español, LatAm, con «Encargado de ventas – Remoto»), RemotoList, WeRemoto y el RSS de ventas de `remotefirstjobs.com` (inglés, solo si pide español). Sin integrar hoy; `REGISTRO_FUENTES.md` lo recoge.
+
+**5. B6 de pago:** sin prueba (cuota de Apify agotada; no se gasta fuera de presupuesto). **B7 recall:** hoy es domingo, no toca (lunes y jueves). **B3:** no medido hoy; con Apify en 0 el mercado de hoy no es representativo.
+
+**Medir:** 07-dic Jooble «agendador de citas»; 08-dic Infoempleo y Laborum con descripción (necesita cuota de Apify); 09-dic motor gratuito.
+
 ## 2026-12-05 · ciclo 7b (respuesta del dueño a «Te toca a ti»)
 
 Orden del dueño: (1) seguir añadiendo fuentes/actores con todo registrado y vuelta atrás si no mejora; (2) permitir `remoterocketship.com` y `tienequehaberalgomas.com`; (3) **no** reprocesar el mercado de lo ya guardado; (4) explicar `DAILY_CAP`; guardar aprendizajes; arreglar fuentes rotas y sin descripción.
