@@ -12,6 +12,7 @@ import StudentTraining from './StudentTraining';
 import DailyQuote from './DailyQuote';
 import { hasPay } from './offerFacts';
 import { ROLE_EVAL_ORDER, ROLE_LABELS, ROLE_OPTIONS } from '../lib/vocabulary';
+import { studentQuery } from '../lib/studentQuery';
 import { request } from './client';
 import type { components } from '../../../packages/contracts/api';
 
@@ -25,7 +26,9 @@ type Query = components['schemas']['OpportunityQuery'];
 type Results = components['schemas']['OpportunityList'] & { degraded?: 'motor' };
 // El inglés se ofrece por defecto (decisión del propietario, 2026-11-18): la casilla de abajo lo
 // apaga si la alumna solo quiere castellano, así que el filtro sigue siendo suyo y está a la vista.
-const defaults: Query = { role: null, market: 'any', days: 10, include_bilingual: true, starred_only: false, include_extra_roles: false, modality: 'any', sales_motion: 'any' };
+// La definición de «lo que ve una alumna» es una sola (lib/studentQuery): el Resumen cuenta con esta misma
+// consulta, así que su titular y esta vista no pueden divergir.
+const defaults: Query = studentQuery();
 // Una sola lista de familias y etiquetas (lib/vocabulary): el desplegable y la frase no pueden
 // decir cosas distintas de lo que filtra el motor.
 const ROLES = ROLE_EVAL_ORDER;

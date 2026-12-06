@@ -168,6 +168,8 @@ node --experimental-strip-types tests/engine/status.mjs
 node --experimental-strip-types tests/engine/funnelidioma.mjs
 # Panel de fuentes: la celda del rescate de idioma dice «—» con su causa cuando no hay medida.
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/idiomacounter.mjs
+# Titular del Resumen: cuenta con la misma definición que la vista de alumna (sin perfiles extra, con bilingües).
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/studentquery.mjs
 # Idioma con título y cuerpo por separado: «título ES + cuerpo EN» entra como español y se cuenta.
 node --experimental-strip-types tests/engine/language.mjs
 # Rol por título o cuerpo: solo se descarta cuando ninguno lo menciona, y se declara dónde se vio.

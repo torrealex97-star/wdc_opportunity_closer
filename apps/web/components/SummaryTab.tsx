@@ -5,6 +5,7 @@ import CommandCenter from './CommandCenter';
 import CatalogStateDonut from './CatalogStateDonut';
 import SourceControl from './SourceControl';
 import MissionPanel from './MissionPanel';
+import { studentQuery, type StudentQuery } from '../lib/studentQuery';
 
 // Resumen: cuánto falta para el objetivo (ofertas de closer en España visibles para las alumnas) y qué hacer ahora.
 export const TARGET_CLOSERS_ES = 20;
@@ -34,7 +35,11 @@ async function get<T>(url: string, init?: RequestInit): Promise<T> {
   }
   return data as T;
 }
-const search = (role: string | null) => get<Student>('/api/backend/opportunities/search', { method: 'POST', body: JSON.stringify({ role, market: 'ES', days: 10, include_bilingual: false, starred_only: false, include_extra_roles: true }) });
+// El titular cuenta con la MISMA definición que la vista de alumna (`lib/studentQuery`): sin perfiles extra
+// (AE, SDR, mando) y con las bilingües incluidas. Antes pedía perfiles extra y excluía las bilingües, así que
+// sumaba ofertas que ella no verá y restaba otras que sí ve. `extra` solo lo usa la tarjeta que lo dice en su
+// nombre («todos los perfiles»).
+const search = (role: StudentQuery['role'], extra = false) => get<Student>('/api/backend/opportunities/search', { method: 'POST', body: JSON.stringify(studentQuery({ role, market: 'ES', days: 10, include_extra_roles: extra })) });
 
 // Objetivo del día y dinero del mes: lo que decide si hay que tocar algo en APIs. Dos lecturas independientes; si una
 // falla, esa cifra es «—» con su causa, nunca 0 (y el resto del resumen sigue igual).
@@ -74,7 +79,7 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
     // Cada consulta es independiente: si una falla, el resto del resumen se muestra igual.
     const errors: string[] = [];
     const safe = <T,>(p: Promise<T>) => p.catch((err: Error & { engine?: boolean }) => { if (!err.engine) errors.push(err.message); return null; });
-    Promise.all([safe(search('closer')), safe(search(null)), safe(get<{ counts: Record<string, number> }>('/api/admin/opportunities?limit=1')), safe(get<Overview>('/api/admin/overview'))])
+    Promise.all([safe(search('closer')), safe(search(null, true)), safe(get<{ counts: Record<string, number> }>('/api/admin/opportunities?limit=1')), safe(get<Overview>('/api/admin/overview'))])
       .then(([c, a, o, ov]) => {
         // Una lectura fallida deja el hueco en «—», no el número de la carga anterior: con el motor en pausa,
         // conservar las cifras viejas hacía que el Resumen pareciera al día y escondía la pausa.
@@ -147,7 +152,7 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
       <div>
         <span className="eyebrow">OBJETIVO</span>
         <h2>Ofertas de closer en España visibles para las alumnas</h2>
-        <p className="card-meta">Cuenta lo que una alumna ve hoy con perfil Closer, mercado España y publicadas en los últimos 10 días: solo ofertas aprobadas o publicadas que además cumplen las reglas del motor.</p>
+        <p className="card-meta">Cuenta lo que una alumna ve hoy con perfil Closer, mercado España y publicadas en los últimos 10 días: la misma regla que su vista por defecto —sin perfiles extra (AE, SDR, mando) y con las bilingües incluidas—, solo ofertas aprobadas o publicadas que además cumplen las reglas del motor.</p>
         {closersKnown
           ? <div role="progressbar" aria-valuemin={0} aria-valuemax={TARGET_CLOSERS_ES} aria-valuenow={visible} aria-label="Progreso hacia el objetivo" className="hero-bar" style={{ marginTop: 16 }}>
             <div className={reached ? 'is-reached' : undefined} style={{ width: `${pct}%` }} /></div>
