@@ -12,6 +12,15 @@ const COLLECTION_INTERVAL_MS = 6 * 60 * 60 * 1000; // refresco si la última rec
 // runs (15:20–15:43Z) muertos a los 18–22 s, los cinco en `fuente:freehire-latam-closer`. El tope deja
 // margen a la fuente más lenta (15 s de `timeout`): 12 + 15 = 27 s < 30 s.
 const WAIT_UNTIL_BUDGET_MS = 12000;
+// Y un tope de FUENTES por pasada de fondo: 2. El reloj solo no basta —una fuente puede tardar 15 s
+// ella sola y comerse el presupuesto—, y sin tope la pasada se quedaba en la primera fuente lenta
+// pasada tras pasada. Con 2 fuentes, 40 fuentes se cubren en 20 lecturas y el cron hace el barrido
+// completo cada 6 h.
+const WAIT_UNTIL_MAX_SOURCES = 2;
+// Suelo entre pasadas de fondo. Como cada una aplaza a propósito (mide 2 de 40), `hasPendingSources`
+// sería siempre verdadero y el intervalo de 6 h no frenaría nada: cada lectura abriría una pasada y
+// pagaría sus escrituras. Con 10 minutos, una sesión de panel no dispara una pasada por clic.
+const BACKGROUND_MIN_GAP_MS = 10 * 60 * 1000;
 const MAX_ITEMS_PER_SOURCE = 300;
 // Vigencia del catálogo: ventana de 10 días; el refresco (escrita D1) solo se
 // paga cuando la ventana queda a punto de vencer (< REFRESH_AHEAD_MS de vida).
@@ -109,24 +118,24 @@ const FREEHIRE_GLOBAL_SPACING_MS = 1200;
 // El coste declarado en `fetchCost` multiplica por esto: es la mayor fuente de filas y no puede
 // quedarse fuera del presupuesto por un cálculo optimista.
 const FREEHIRE_DATA_PAGES = 3;
-let freehireGatedAt = 0;
-async function freehireGate() {
-  const now = Date.now();
-  if (now < freehireGatedAt) await sleep(freehireGatedAt - now);
-  freehireGatedAt = Date.now() + FREEHIRE_GLOBAL_SPACING_MS;
-}
-
-// Ritmo GLOBAL del dominio de Workable: sus dos fuentes (`workable-es` y `workable-latam`) corren
-// seguidas y la segunda pedía en el mismo instante que la primera. El 2026-12-06 las dos cayeron con
-// HTTP **429** en su primer término (`sdr@Spain` y `sdr@Mexico`) mientras la misma API respondía 200
-// desde otra IP: es límite por IP, no caída. Se les da aire entre peticiones y dos reintentos.
+// Ritmo GLOBAL de Workable: `workable-es` y `workable-latam` corren seguidas y la segunda pedía en el
+// mismo instante que la primera. El 2026-12-06 las dos cayeron con HTTP **429** en su primer término
+// (`sdr@Spain` y `sdr@Mexico`) mientras la misma API respondía 200 desde otra IP: es límite por IP.
 const WORKABLE_GLOBAL_SPACING_MS = 1500;
-let workableGatedAt = 0;
-async function workableGate() {
-  const now = Date.now();
-  if (now < workableGatedAt) await sleep(workableGatedAt - now);
-  workableGatedAt = Date.now() + WORKABLE_GLOBAL_SPACING_MS;
+
+// Puerta de ritmo por DOMINIO. Las fuentes de un mismo proveedor van seguidas en la misma pasada y una
+// ráfaga se come su límite por IP (FreeHire y Workable, las dos con 429 medidos); el reloj vive en el
+// cierre, así que el hueco vale entre fuentes y entre términos. Una sola implementación para los dos.
+function domainGate(spacingMs) {
+  let gatedAt = 0;
+  return async () => {
+    const now = Date.now();
+    if (now < gatedAt) await sleep(gatedAt - now);
+    gatedAt = Date.now() + spacingMs;
+  };
 }
+const freehireGate = domainGate(FREEHIRE_GLOBAL_SPACING_MS);
+const workableGate = domainGate(WORKABLE_GLOBAL_SPACING_MS);
 
 // Presupuesto de detalles de SmartRecruiters (`detailBudget`): una sola definición para el extractor y
 // para `fetchCost`. Si divergen, el planificador reserva peticiones que no existen o se queda corto y la
@@ -197,7 +206,7 @@ function subrequestLimits(env = {}) {
   };
 }
 
-function planRun(sources, lastSources, day, envBudget, ceiling = PLATFORM_SUBREQUEST_LIMIT) {
+function planRun(sources, lastSources, day, envBudget, ceiling = PLATFORM_SUBREQUEST_LIMIT, { pass = 0, step = 1 } = {}) {
   // `envBudget` es lo que el motor se permite gastar en fetch; `ceiling`, lo que admite el plan.
   // No se supera ninguno de los dos y lo que no cabe se aplaza declarándolo en el estado del run.
   const cap = Math.min(
@@ -205,17 +214,23 @@ function planRun(sources, lastSources, day, envBudget, ceiling = PLATFORM_SUBREQ
     Number(ceiling) || PLATFORM_SUBREQUEST_LIMIT,
   );
   const budget = Math.max(6, cap - D1_RESERVED_SUBREQUESTS);
-  const rotate = Math.floor(Date.parse(`${day}T00:00:00Z`) / 86400000) % sources.length;
+  // La cabecera avanza lo que MIDE la pasada (`step` = 2 en las de fondo, 1 en el cron), no una vez
+  // por día. Con la cabecera fija, una pasada corta volvía a empezar siempre por las mismas: medido el
+  // 2026-12-06, se turnaban dos grupos de 3 fuentes y 34 no llegaban a medirse nunca — y priorizar lo
+  // que la pasada anterior dejó en `deferred` no lo arreglaba, porque una fuente medida hace dos
+  // pasadas también figura como `deferred` en la última. Con el cursor avanzando lo medido, 40 fuentes
+  // se cubren en 20 lecturas sin estado extra.
+  const dayIndex = Math.floor(Date.parse(`${day}T00:00:00Z`) / 86400000);
+  const stride = Math.max(1, Number(step) || 1);
+  const rotate = (dayIndex + (Number(pass) || 0) * stride) % sources.length;
   const rotated = [...sources.slice(rotate), ...sources.slice(0, rotate)];
+  // `resumed` es el REPORTE de lo que la pasada anterior no llegó a medir. Ya no manda en el orden: el
+  // cursor lo cubre solo, y así una caída en la cabeza no puede quedarse ahí pasada tras pasada.
   const unfinished = new Set();
   try {
-    for (const state of JSON.parse(lastSources || '[]')) if (state?.code && state.status !== 'completed') unfinished.add(state.code);
+    for (const state of JSON.parse(lastSources || '[]')) if (state?.code && state.status === 'deferred') unfinished.add(state.code);
   } catch { /* estado ilegible: se sigue con la rotación del día */ }
-  return {
-    budget,
-    resumed: [...unfinished],
-    ordered: [...rotated.filter(s => unfinished.has(s.code)), ...rotated.filter(s => !unfinished.has(s.code))],
-  };
+  return { budget, resumed: [...unfinished], ordered: rotated };
 }
 
 // Filtro de ROL en el origen (2026-10-26). Las búsquedas por término de las fuentes gratuitas
@@ -2717,12 +2732,13 @@ function markStaleSources(states, phase) {
     : state);
 }
 
-// ¿La última pasada dejó fuentes sin medir (aplazadas, cortadas o sin empezar)? Sirve para no esperar
-// las 6 h del intervalo cuando todavía queda cola: la pasada de fondo acotada aplaza, y la siguiente
-// lectura retoma por lo aplazado (van primero en `planRun`).
+// ¿La última pasada dejó fuentes sin medir? Solo se llama con un run `completed`, y un run completado
+// deja cada fuente en `completed`, `failed` o `deferred`: la única cola posible es `deferred`. Sirve
+// para no esperar las 6 h del intervalo cuando todavía queda cola (la pasada de fondo acotada aplaza, y
+// la siguiente lectura retoma por lo aplazado, que va primero en `planRun`).
 function hasPendingSources(sourcesJson) {
   try {
-    return (JSON.parse(sourcesJson || '[]') || []).some(state => state && ['deferred', 'truncated', 'queued'].includes(state.status));
+    return (JSON.parse(sourcesJson || '[]') || []).some(state => state?.status === 'deferred');
   } catch { return false; }
 }
 
@@ -2771,8 +2787,11 @@ async function runCollection(env, force = false, opts = {}) {
   const db = env.DB;
   // Presupuesto de tiempo de ESTA pasada (0 = sin tope, como el `POST /api/collect`, que sí puede
   // durar los ~110 s que necesita el barrido completo).
-  const timeBudgetMs = Number(opts?.timeBudgetMs) > 0 ? Number(opts.timeBudgetMs) : 0;
+  const requestedMs = Number(opts.timeBudgetMs);
+  const timeBudgetMs = Number.isFinite(requestedMs) && requestedMs > 0 ? requestedMs : 0;
   const runDeadline = timeBudgetMs ? Date.now() + timeBudgetMs : 0;
+  // Tope de fuentes de esta pasada (0 = sin tope, como el POST completo del cron).
+  const maxSources = Number(opts.maxSources) > 0 ? Math.floor(Number(opts.maxSources)) : 0;
   await ensureSchema(db);
   const leaseMs = runLeaseMs(env);
   // Antes de decidir nada: cerrar lo colgado. Si no, su fila se queda `running` para siempre y el
@@ -2811,6 +2830,9 @@ async function runCollection(env, force = false, opts = {}) {
     // Una pasada que se aplazó a sí misma no cuenta como «recogida hecha»: si se esperara el
     // intervalo de 6 h, lo aplazado aguantaría medio día. Sin nada pendiente, sí se espera.
     if (Number.isFinite(age) && age < COLLECTION_INTERVAL_MS && !hasPendingSources(last?.sources)) return { skipped: true, last_run: last };
+    // Y una pasada de fondo no se repite dentro de su suelo: siempre deja cola, así que sin esto cada
+    // lectura abriría una pasada y pagaría sus escrituras.
+    if (timeBudgetMs && Number.isFinite(age) && age < BACKGROUND_MIN_GAP_MS) return { skipped: true, last_run: last, reason: 'background_gap' };
   }
   if (!force) {
     // Una recogida en curso (lecturas simultáneas) no se duplica: cada pasada repetiría fetches y
@@ -2847,12 +2869,15 @@ async function runCollection(env, force = false, opts = {}) {
   // El tope de subrequests por invocación es del Worker, no una decisión de producto: no se recorta
   // cuántas ofertas se traen, se reparte el presupuesto y lo que NO cabe se APLAZA declarándolo en el
   // estado del run (antes esas fuentes fallaban con «Too many subrequests»). El punto de partida es
-  // lo aplazado o caído en la pasada anterior y, tras eso, la rotación del día.
+  // lo aplazado en la pasada anterior (lo que no se llegó a medir) y, tras eso, la rotación del día.
   // Presupuesto de subrequests de esta pasada: el techo sale del plan (`SUBREQUEST_LIMIT`) y el
   // presupuesto del motor (`MAX_SUBREQUESTS`) nunca lo supera. Con Workers Paid caben las 16 fuentes
   // en una pasada; con el plan gratuito se aplazan las que no entran y la siguiente abre por ellas.
   const subLimits = subrequestLimits(env);
-  const { budget, ordered, resumed } = planRun(SOURCES, last?.sources, day, subLimits.max, subLimits.ceiling);
+  // Pasadas ya cerradas hoy: es lo que hace avanzar la cabecera del plan (ver `planRun`).
+  const closed = await db.prepare("SELECT count(*) AS n FROM collection_runs WHERE org_id=? AND day=? AND status='completed'")
+    .bind(ORG, day).first();
+  const { budget, ordered, resumed } = planRun(SOURCES, last?.sources, day, subLimits.max, subLimits.ceiling, { pass: closed?.n ?? 0, step: maxSources || 1 });
   // Día de la pasada fijado una vez: la rotación de términos que se declara abajo es la MISMA que
   // piden los extractores, aunque la invocación cruce la medianoche.
   const termDay = new Date(`${day}T00:00:00Z`);
@@ -2860,13 +2885,20 @@ async function runCollection(env, force = false, opts = {}) {
   // Filas escritas por esta pasada para el registro de cuota: los lotes de ingesta y, si tocó,
   // la reconstrucción de tablas de la forma barata.
   let wrote = migration.writes;
+  let started = 0;
   for (const source of ordered) {
-    // Corte por tiempo ANTES de empezar la fuente: lo que no se empezó se aplaza CON su causa. Dejar
-    // que la plataforma mate la invocación deja el run `running` y la fuente sin medir ni declarar.
+    // Corte por tiempo o por número de fuentes ANTES de empezar: lo que no se empezó se aplaza CON su
+    // causa. Dejar que la plataforma mate la invocación deja el run `running` y la fuente sin medir ni
+    // declarar; y sin tope de fuentes, la primera lenta se comía la pasada entera.
+    if (maxSources && started >= maxSources) {
+      setState(source.code, { status: 'deferred', warning: `Aplazada: esta pasada de fondo mide ${maxSources} fuente(s) por lectura (la retoma la siguiente)` });
+      continue;
+    }
     if (runDeadline && Date.now() >= runDeadline) {
       setState(source.code, { status: 'deferred', warning: `Aplazada: no cabe en los ${Math.round(timeBudgetMs / 1000)} s de una pasada de fondo (la retoma la siguiente lectura)` });
       continue;
     }
+    started += 1;
     const cost = fetchCost(source);
     if (spent + cost > budget) {
       setState(source.code, { status: 'deferred', warning: `Aplazada: no cabe en el presupuesto de ${budget} peticiones de esta ejecución (abre la siguiente pasada)` });
@@ -13090,7 +13122,7 @@ async function route(request, env, ctx) {
     if (url.pathname === '/api/offers') {
       // Refresco perezoso: si la última recogida es vieja, lanza una en segundo plano sin bloquear la lectura.
       // Acotada por tiempo: `waitUntil` muere 30 s después de responder y una pasada completa no cabe.
-      ctx.waitUntil(runCollection(env, false, { timeBudgetMs: WAIT_UNTIL_BUDGET_MS }).catch(logFail('collection_failed')));
+      ctx.waitUntil(runCollection(env, false, { timeBudgetMs: WAIT_UNTIL_BUDGET_MS, maxSources: WAIT_UNTIL_MAX_SOURCES }).catch(logFail('collection_failed')));
       return handleOffers(request, env, url);
     }
     if (url.pathname === '/v1/opportunities/search') {
@@ -13099,7 +13131,7 @@ async function route(request, env, ctx) {
       // recogida >6 h lanza la recogida en 2º plano. El umbral anti-duplicados interno de
       // runCollection (6 h) evita que dos lecturas juntas paguen dos veces, y el tope de tiempo
       // (`WAIT_UNTIL_BUDGET_MS`) impide que la plataforma la mate a los 30 s.
-      ctx.waitUntil(runCollection(env, false, { timeBudgetMs: WAIT_UNTIL_BUDGET_MS }).catch(logFail('collection_failed')));
+      ctx.waitUntil(runCollection(env, false, { timeBudgetMs: WAIT_UNTIL_BUDGET_MS, maxSources: WAIT_UNTIL_MAX_SOURCES }).catch(logFail('collection_failed')));
     }
     if (url.pathname === '/api/status') return handleStatus(env);
     // Exportación para mover la base a otra cuenta (solo ADMIN_TOKEN, solo lectura).

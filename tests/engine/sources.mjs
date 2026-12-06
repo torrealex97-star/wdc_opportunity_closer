@@ -50,7 +50,8 @@ try {
     // `planRun` recibe el TECHO efectivo (`max`) y calcula el presupuesto restando el colchón de D1.
     const plan = planRun(SOURCES, JSON.stringify([{ code: 'jobtoday', status: 'deferred' }]), '2026-11-08', limits.max, limits.ceiling);
     assert.equal(plan.budget, 16, 'sin variables, el presupuesto sigue siendo el del plan gratuito');
-    assert.equal(plan.ordered[0].code, 'jobtoday', 'la pasada abre por lo que quedó aplazado');
+    assert.deepEqual(plan.resumed, ['jobtoday'], 'lo que no se midió se declara en `resumed`');
+    assert.equal(plan.ordered.length, SOURCES.length, 'y la pasada conserva las 40 fuentes');
     const total = SOURCES.reduce((n, s) => n + fetchCost(s), 0);
     assert.ok(total > plan.budget, 'con el plan gratuito no caben todas: se aplazan, no se rompen');
     assert.ok(SOURCES.some(s => s.code === 'freelancer-closer'), 'el conector de encargos está en la lista');

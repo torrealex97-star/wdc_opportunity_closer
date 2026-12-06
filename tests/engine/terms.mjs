@@ -153,18 +153,22 @@ step('el presupuesto por invocación reserva el gasto D1: lo que no cabe se apla
   for (const s of plan.ordered) { if (spent + t.fetchCost(s) > plan.budget) continue; spent += t.fetchCost(s); fits += 1; }
   assert.ok(fits < t.SOURCES.length, `caben ${fits} de ${t.SOURCES.length}: el resto se aplaza`);
   assert.ok(fits >= 3, 'y caben varias: la pasada no queda vacía');
-  // La pasada siguiente ABRE por lo aplazado o caído. El orden de cabecera sigue la rotación del día,
-  // así que se compara el CONJUNTO y que ninguna completada se cuele por delante.
+  // Lo aplazado se REPORTA (`resumed`), pero ya no manda en el orden: el cursor avanza lo que mide
+  // cada pasada, así que una caída en la cabeza no puede quedarse ahí (ver el paso de turnos).
   const last = t.SOURCES.map(s => ({ code: s.code, status: 'completed' }));
   const cut = ['himalayas-closer', 'freehire-latam-closer', 'ats-greenhouse-cabify'];
   for (const code of cut) last.find(s => s.code === code).status = 'deferred';
   const next = t.planRun(t.SOURCES, JSON.stringify(last), '2026-10-27', undefined);
-  assert.deepEqual([...next.resumed].sort(), [...cut].sort());
-  assert.deepEqual([...next.ordered.slice(0, cut.length).map(s => s.code)].sort(), [...cut].sort(), 'lo cortado abre la siguiente');
-  assert.equal(next.ordered.slice(cut.length).some(s => cut.includes(s.code)), false, 'nada reanudado se repite detrás');
-  // Un fallo de verdad también se reanuda: si no, la fuente caída esperaría a su turno de rotación.
+  assert.deepEqual([...next.resumed].sort(), [...cut].sort(), 'lo no medido se declara');
+  assert.deepEqual(next.ordered.map(s => s.code).sort(), t.SOURCES.map(s => s.code).sort(), 'y sigue en el plan');
+  // Una CAÍDA no salta la cola (2026-12-06): antes abría la pasada siguiente y, con 2 fuentes por
+  // pasada, un 429 de 16 s en la cabeza se comía la pasada entera. El orden es el mismo que sin
+  // estado; `failed` no se anuncia como reanudada.
   const failed = t.planRun(t.SOURCES, JSON.stringify([{ code: 'himalayas-closer', status: 'failed' }]), '2026-10-27', undefined);
-  assert.equal(failed.ordered[0].code, 'himalayas-closer');
+  const noState = t.planRun(t.SOURCES, null, '2026-10-27', undefined);
+  assert.deepEqual(failed.ordered.map(s => s.code), noState.ordered.map(s => s.code), 'una caída no salta la cola');
+  assert.ok(failed.ordered.some(s => s.code === 'himalayas-closer'), 'y sigue en el plan, no desaparece');
+  assert.deepEqual(failed.resumed, [], 'ni se anuncia como reanudada');
   // Techo de entorno menor: el presupuesto no baja de un mínimo usable y nunca rebasa el techo.
   assert.equal(t.planRun(t.SOURCES, null, '2026-10-26', 12).budget, 6);
   assert.equal(t.planRun(t.SOURCES, null, '2026-10-26', 400).budget, t.PLATFORM_SUBREQUEST_LIMIT - t.D1_RESERVED_SUBREQUESTS);
@@ -261,6 +265,32 @@ await aStep('si fallan TODOS los términos, la fuente se declara caída (no un v
   await assert.rejects(() => t.sourceFreehire({ region: 'es', terms: true, termsPerRun: 2 }), /ninguna búsqueda respondió/);
   await assert.rejects(() => t.sourceHimalayas({ terms: true, termsPerRun: 2 }), /ningún término respondió/);
   globalThis.fetch = realFetch;
+});
+
+step('ninguna fuente se queda sin turno en las pasadas de fondo', () => {
+  // Pasadas cortas como las de `ctx.waitUntil`: cada una mide solo las 2 primeras del plan
+  // (`WAIT_UNTIL_MAX_SOURCES`) y aplaza el resto. Tres fuentes fallan siempre (429) y el resto
+  // completa: ninguna puede acaparar la cabeza.
+  const measured = new Set();
+  let passes = 0;
+  while (measured.size < t.SOURCES.length && passes < 40) {
+    // Cursor que avanza lo medido (`step`) y tope de 2 fuentes por pasada, como en `runCollection`.
+    const plan = t.planRun(t.SOURCES, null, '2026-12-06', undefined, undefined, { pass: passes, step: 2 });
+    assert.deepEqual(plan.ordered.map(s => s.code).sort(), t.SOURCES.map(s => s.code).sort(), 'el plan nunca pierde una fuente');
+    const take = plan.ordered.slice(0, 2);
+    assert.equal(take.length, 2, 'cada pasada mide dos fuentes');
+    for (const s of take) measured.add(s.code);
+    passes += 1;
+  }
+  const sinTurno = t.SOURCES.map(s => s.code).filter(c => !measured.has(c));
+  assert.deepEqual(sinTurno, [], `fuentes sin turno tras ${passes} pasadas: ${sinTurno.join(', ')}`);
+  // 40 fuentes a 2 por pasada: 20 pasadas exactas. El tope falla si algo se atasca en la cabeza.
+  assert.ok(passes <= 20, `turnos necesarios: ${passes}`);
+  // Y la cabecera avanza una fuente por pasada y vuelve al principio al dar la vuelta completa.
+  const head = pass => t.planRun(t.SOURCES, null, '2026-12-06', undefined, undefined, { pass }).ordered[0].code;
+  assert.notEqual(head(0), head(1), 'la pasada 1 no empieza por la misma fuente que la 0');
+  assert.notEqual(head(1), head(2));
+  assert.equal(head(0), head(t.SOURCES.length), 'dar una vuelta completa devuelve la misma cabecera');
 });
 
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);

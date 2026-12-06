@@ -261,9 +261,11 @@ console.log('PASS  motor: presupuesto de subrequests por plan (16 → 966) y bar
 {
   const nowIso = new Date().toISOString();
   const run = sources => ({ id: 'run-x', day: '2026-12-06', status: 'completed', created_at: nowIso, completed_at: nowIso, sources: JSON.stringify(sources) });
+  // Solo `deferred` es cola: un run `completed` deja cada fuente en completed/failed/deferred, así que
+  // `truncated` y `queued` eran casos que no podían darse (se quitaron el 2026-12-06).
   assert.equal(t.hasPendingSources(JSON.stringify([{ code: 'a', status: 'deferred' }])), true);
-  assert.equal(t.hasPendingSources(JSON.stringify([{ code: 'a', status: 'truncated' }])), true);
-  assert.equal(t.hasPendingSources(JSON.stringify([{ code: 'a', status: 'completed' }])), false);
+  assert.equal(t.hasPendingSources(JSON.stringify([{ code: 'a', status: 'completed' }, { code: 'b', status: 'failed' }])), false);
+  assert.equal(t.hasPendingSources(JSON.stringify([{ code: 'a', status: 'truncated' }])), false, 'truncated no llega aquí: el run no está completed');
   assert.equal(t.hasPendingSources('no es json'), false, 'un estado ilegible no bloquea la recogida');
 
   const realFetch = globalThis.fetch;
@@ -273,6 +275,15 @@ console.log('PASS  motor: presupuesto de subrequests por plan (16 → 966) y bar
     assert.equal(limpio.skipped, true, 'sin cola, la recogida reciente manda y no se repite');
     const conCola = await t.runCollection({ DB: fakeDb({ run: run([{ code: 'a', status: 'deferred' }]) }), MAX_SUBREQUESTS: '1000' }, false);
     assert.notEqual(conCola.skipped, true, 'con fuentes aplazadas la pasada nueva sí corre');
+    // Con reloj (pasada de fondo) hay un suelo de 10 min: cada pasada deja cola a propósito, así que
+    // sin él cada lectura abriría una y pagaría sus escrituras.
+    const fondo = { timeBudgetMs: 12000, maxSources: 2 };
+    const pegada = await t.runCollection({ DB: fakeDb({ run: run([{ code: 'a', status: 'deferred' }]) }), MAX_SUBREQUESTS: '1000' }, false, fondo);
+    assert.equal(pegada.skipped, true, 'una pasada de fondo recién hecha no se repite');
+    assert.equal(pegada.reason, 'background_gap');
+    const viejo = { id: 'run-viejo', day: '2026-12-06', status: 'completed', created_at: new Date(Date.now() - 11 * 60_000).toISOString(), completed_at: new Date(Date.now() - 11 * 60_000).toISOString(), sources: JSON.stringify([{ code: 'a', status: 'deferred' }]) };
+    const pasada = await t.runCollection({ DB: fakeDb({ run: viejo }), MAX_SUBREQUESTS: '1000' }, false, fondo);
+    assert.notEqual(pasada.skipped, true, 'pasados los 10 minutos, la cola vuelve a moverse');
   } finally { globalThis.fetch = realFetch; }
 }
 
