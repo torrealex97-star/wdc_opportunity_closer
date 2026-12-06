@@ -31,7 +31,15 @@ step('una API sin clave, pausada o fallida deja su nota en el registro del cron;
   assert.doesNotMatch(fail[0], /AAA|BBB|coste_usd/); assert.match(fail[1], /^etapa=api-jooble · cortada · /);
   assert.equal(apiSkipNotes([{ provider: 'x', ok: false }])[0], 'etapa=api-x · fallida · sin motivo');
   const src = readFileSync(new URL('../../apps/web/app/api/cron/collect/route.ts', import.meta.url), 'utf8');
-  assert.match(src, /apiSkipNotes\(outcomes\)/);
+  assert.match(src, /apiSkipNotes\(outcomes, stageHistory\)/);
+});
+
+step('la misma nota no se repite en 24 h (una API sin clave dejaba una fila por ejecución)', () => {
+  const o = [{ provider: 'infojobs', ok: false, error: 'Sin clave guardada' }];
+  const note = 'etapa=api-infojobs · saltada · Sin clave guardada';
+  assert.deepEqual(apiSkipNotes(o, [{ note }]), []);
+  assert.deepEqual(apiSkipNotes(o, [{ note: 'otra cosa' }]), [note]);
+  assert.deepEqual(apiSkipNotes(o, null), [note], 'sin historial legible se anota igual');
 });
 
 for (const r of results) console.log(r[0] === 'PASS' ? 'PASS ' : 'FAIL ', r[1], r[2] ?? '');

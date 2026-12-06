@@ -10,7 +10,7 @@ import { guardedGet } from './urlGuard';
 // (la misma guarda que la verificación de vigencia: lista de sitios permitidos, sin IP literales, sin seguir redirecciones) y, si trae un JobPosting
 // o una descripción útil, se guarda y se vuelve a puntuar. No cuesta dinero; el «tope» es el reloj del cron y un máximo de lecturas por pasada.
 export const MIN_USEFUL = 120;
-export const MAX_PER_PASS = 6;
+export const MAX_PER_PASS = 12;
 const SHORT = 40;
 
 type Row = { id: string; title: string; company: string | null; location: string | null; salary: string | null; description: string | null; posted_at: string | null; url: string; raw: Record<string, unknown> | null };

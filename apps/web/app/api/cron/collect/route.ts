@@ -229,6 +229,6 @@ export async function GET(request: NextRequest) {
   const report = new Date().getUTCDay() === 1 && budget.remaining() >= MIN_STEP_MS ? await weeklyAiReport().catch(() => false) : null;
   // Una fila por etapa (corrió o se saltó, y por qué) bajo la fuente «cron-waterfall»: así el panel puede decir por qué una
   // fuente de pago no recogió hoy. No es gasto (la nota no lleva «coste_usd=»), solo registro; si falla no tumba el cron.
-  await Promise.all([...stages.map(stage => stageNote(stage.id, stage.ran, stage.why)), ...apiSkipNotes(outcomes)].map(note => recordSpend(CRON_LOG_SOURCE, 'cron', note).catch(() => false)));
+  await Promise.all([...stages.map(stage => stageNote(stage.id, stage.ran, stage.why)), ...apiSkipNotes(outcomes, stageHistory)].map(note => recordSpend(CRON_LOG_SOURCE, 'cron', note).catch(() => false)));
   return Response.json({ waterfall: wf ? { target: wf.target.target, source: wf.target.source, qualified_today: wf.qualified_today, pending_today: wf.pending_today, approval_rate: wf.approval_rate, gap_before: wf.gap, gap_after: gap, basis: wf.basis, stages } : { stages, error: 'No se pudo leer el estado del waterfall.' }, outcomes, fallback, googleJobs, rapidapi, tavily, feed, companyPages, brightAsync, vigencia, apify, auto, aiReview: auto.ai, detail, motor, engineAlert, weeklyReport: report, paidTierSkipped: paid.skip ? ('reason' in paid ? paid.reason : 'sin tiempo') : null, truncated: budget.truncated, spent_ms: budget.spent() });
 }
