@@ -224,7 +224,7 @@ tests afectados, en la rama de la sesión y con PR (fusión solo con `verify` y 
 configuración reversibles y registrados de Apify sobre fuentes medidas como improductivas (`apify_actors.schedule_daily`, `status`),
 anotando antes/después en `REGISTRO_FUENTES.md`.
 **Solo con orden expresa del propietario:** subir `paid_budget`/`provider_budget` o `CRON_BUDGET_MS`, DDL/migraciones, secretos, activar
-`AI_REVIEW_MODE=live`, retirar ofertas ya aprobadas en bloque, contactar empresas o personas, bajar `MIN_SCORE` (55) o `DAILY_CAP` (100).
+`AI_REVIEW_MODE=live`, retirar ofertas ya aprobadas en bloque, contactar empresas o personas, bajar `MIN_SCORE` (55) o `DAILY_CAP` (300, subido por el dueño el 2026-12-05).
 Gasto de pago: estima antes (precio × resultados); > 5 USD avisa; > 20 USD solo con orden.
 
 **Memoria persistente:** tabla `source_incidents` (migración 20261130: una incidencia ABIERTA por fuente con estado §8.5, causa §8.3,
@@ -266,7 +266,7 @@ select f.*, round(100.0*aprob/nullif(perfil,0)) pct_aprob, r.why perdida_top, r.
 ```
 - **Pérdida = perfil − aprobadas.** La fuente con más pérdida absoluta se diagnostica en las 7 capas (§9): lee **5 ofertas reales** de su
   motivo dominante (título, descripción, ubicación, `auto_review`) y decide si la regla acierta (eran malas: se deja y se anota) o se
-  equivoca (falso negativo: se corrige con test rojo → verde, sin bajar `MIN_SCORE` ni `DAILY_CAP`).
+  equivoca (falso negativo: se corrige con test rojo → verde, sin bajar `MIN_SCORE` ni `DAILY_CAP` (300)).
 - Un motivo como `sin_descripcion`, `comercial_sin_claridad` o `sin_mercado` repetido en una fuente es casi siempre un fallo de
   **extracción o de entrada del actor** (campo vacío, opción de detalle apagada), no de la oferta: mira `raw->>'item_keys'` y el esquema
   del actor antes de tocar las reglas.
