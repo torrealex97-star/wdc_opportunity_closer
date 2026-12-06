@@ -26,20 +26,30 @@ await step('login y Resumen: contador del objetivo, pendientes y siguiente paso'
   const exceptionsCard = page.getByTestId('kpi-exceptions');
   await exceptionsCard.waitFor();
   assert.equal(await exceptionsCard.locator('b').innerText(), '0', 'en el mock no hay excepciones humanas');
-  const draftsCard = page.getByTestId('kpi-drafts');
-  assert.equal(await draftsCard.locator('b').innerText(), '3', 'los tres borradores del motor son trabajo automático');
   // Las dos colas se declaran por separado: el total esconde cuál tiene trabajo si no se desglosa.
   assert.match(await exceptionsCard.innerText(), /0 del motor · 0 de fuentes externas/);
-  assert.match(await draftsCard.innerText(), /3 del motor · 0 de fuentes externas/);
   assert.ok(await page.getByText(/1 fuente\(s\) fallan/).isVisible());
   assert.equal(await page.getByText(/sin revisar/).count(), 0, 'el resumen ya no pide revisar borradores a mano');
 });
+await step('Resumen: objetivo + 3 cifras + como mucho 3 acciones, y nada de lo movido se queda aquí', async () => {
+  await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
+  assert.ok(await page.getByRole('progressbar').isVisible(), 'el objetivo sigue siendo el protagonista');
+  assert.equal(await page.locator('.dash-kpi').count(), 3, 'tres cifras, no seis');
+  for (const id of ['kpi-exceptions', 'summary-money', 'kpi-failed']) await page.getByTestId(id).waitFor();
+  assert.ok(await page.getByTestId('summary-step').count() <= 3, 'como mucho tres acciones');
+  // Lo movido ya no compite con la decisión del día.
+  for (const id of ['kpi-visible', 'kpi-drafts', 'command-center', 'mission', 'source-control']) {
+    assert.equal(await page.getByTestId(id).count(), 0, `${id} ya no vive en el Resumen`);
+  }
+});
 await step('Centro de mando: embudo, mercados, reparto y gasto con su propio estado, y «Resolver excepciones ahora» lleva a la bandeja', async () => {
-  await openTab(page, 'summary'); await page.getByTestId('command-center').waitFor();
+  await openTab(page, 'sources'); await page.getByTestId('command-center').waitFor();
   const funnel = page.getByTestId('cc-funnel'); await funnel.waitFor();
   assert.equal(await funnel.locator('li').count(), 5, 'cinco pasos del embudo');
   assert.match(await funnel.innerText(), /recogidas nuevas[\s\S]*retiradas por reglas[\s\S]*aprobadas[\s\S]*a criterio humano[\s\S]*visibles ahora/);
   await page.getByTestId('cc-markets').waitFor(); await page.getByTestId('cc-split').waitFor(); await page.getByTestId('cc-spend').waitFor();
+  // El centro de mando vive ahora en Fuentes y se monta al cambiar de pestaña: se espera su dato, no solo el bloque.
+  await page.getByTestId('cc-spend').getByText(/Gasto del mes: /).waitFor({ timeout: 15000 });
   assert.match(await page.getByTestId('cc-markets').innerText(), /No hay una meta por mercado fijada/, 'no se inventa una meta');
   assert.match(await page.getByTestId('cc-spend').innerText(), /Gasto del mes: /);
   // Filtros de fecha, categoría y mercado: cada cambio pide el embudo con sus parámetros y el título dice la ventana.
@@ -59,27 +69,39 @@ await step('Centro de mando: embudo, mercados, reparto y gasto con su propio est
   await filters.getByLabel('Categoría').selectOption(''); await filters.getByLabel('Mercado').selectOption(''); await filters.getByRole('button', { name: '7 días' }).click();
   // Un fallo del embudo se dice y se puede reintentar sin tumbar el resto del Centro de mando.
   await page.route('**/api/admin/funnel*', r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudo leer el embudo ahora.' }) }));
-  await page.reload(); await openTab(page, 'summary');
+  await page.reload(); await openTab(page, 'sources');
   await page.getByTestId('command-center').getByRole('alert').first().waitFor(); assert.match(await page.getByTestId('command-center').innerText(), /No se pudo leer el embudo ahora/);
   await page.getByTestId('cc-spend').waitFor();
-  await page.unroute('**/api/admin/funnel*'); await page.reload(); await openTab(page, 'summary');
+  await page.unroute('**/api/admin/funnel*'); await page.reload(); await openTab(page, 'sources');
   await page.getByRole('button', { name: /Resolver excepciones ahora/ }).click(); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   await openTab(page, 'summary');
 });
 // Vuelve a Resumen como una persona: pulsa el módulo «Centro de mando». Forzar #summary por hash no siempre cambia de pestaña (lo hizo fallar en CI
 // el 2026-11-24, PR #176/#177: la última espera de `source-control` agotaba 30 s). Si la tarjeta no sale, el error dice la pantalla real, no un tiempo agotado mudo.
+// El Resumen es objetivo + 3 cifras + acciones: la señal de que cargó es el titular del objetivo.
 const toSummary = async page => {
   await page.getByRole('navigation', { name: 'Secciones del panel' }).getByRole('button', { name: 'Centro de mando', exact: true }).click();
+  const hero = page.locator('article.dash-hero');
+  await hero.waitFor({ timeout: 15000 }).catch(async () => {
+    const where = await page.evaluate(() => ({ hash: location.hash, h1: document.querySelector('h1')?.textContent ?? null, login: !!document.querySelector('.auth-card'), tabs: [...document.querySelectorAll('[role=tab]')].map(t => `${t.textContent}:${t.getAttribute('aria-selected')}`).join('|') }));
+    throw new Error(`el objetivo del Resumen no apareció; pantalla: ${JSON.stringify(where)}`);
+  });
+  return hero;
+};
+// El control de fuentes, la misión y el centro de mando viven ahora en Fuentes (incremento 2 del panel).
+const toSources = async page => {
+  await openTab(page, 'sources');
+  await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor({ timeout: 15000 });
   const control = page.getByTestId('source-control');
   await control.waitFor({ timeout: 15000 }).catch(async () => {
-    const where = await page.evaluate(() => ({ hash: location.hash, h1: document.querySelector('h1')?.textContent ?? null, login: !!document.querySelector('.auth-card'), tabs: [...document.querySelectorAll('[role=tab]')].map(t => `${t.textContent}:${t.getAttribute('aria-selected')}`).join('|') }));
-    throw new Error(`source-control no apareció; pantalla: ${JSON.stringify(where)}`);
+    const where = await page.evaluate(() => ({ hash: location.hash, h1: document.querySelector('h1')?.textContent ?? null, tabs: [...document.querySelectorAll('[role=tab]')].map(t => `${t.textContent}:${t.getAttribute('aria-selected')}`).join('|') }));
+    throw new Error(`source-control no apareció en Fuentes; pantalla: ${JSON.stringify(where)}`);
   });
   return control;
 };
-await step('Resumen: control de fuentes con titular «X de N», estados medidos y la lista «A trabajar» con causa, siguiente paso y dueño', async () => {
-  const control = await toSummary(page);
+await step('Fuentes: control de fuentes con titular «X de N», estados medidos y la lista «A trabajar» con causa, siguiente paso y dueño', async () => {
+  const control = await toSources(page);
   await page.getByTestId('source-control-headline').filter({ hasText: /\d+ de \d+ fuentes dan ofertas cualificadas\./ }).waitFor();
   const text = await control.innerText();
   for (const label of ['Dan ofertas cualificadas', 'Recogen y no cualifican', 'Conectadas sin recoger', 'Rotas', 'Necesitan un dato tuyo', 'Sin vía verificada']) assert.ok(text.includes(label), label);
@@ -87,7 +109,7 @@ await step('Resumen: control de fuentes con titular «X de N», estados medidos 
   const todo = page.getByTestId('source-control-todo'); await todo.waitFor(); assert.ok(await todo.locator('tbody tr').count() > 0, 'hay fuentes a trabajar');
   assert.match(await todo.innerText(), /Siguiente paso:/); assert.match(await todo.innerText(), /Lo trabajo yo|Te toca a ti/);
   await control.getByRole('button', { name: 'Ver todas en el panel de fuentes' }).click(); await page.getByRole('heading', { name: 'Todas las fuentes, en una tabla.' }).waitFor();
-  await toSummary(page);
+  await toSources(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
 });
 await step('Menú en cuatro módulos: un botón por módulo, sus pantallas como pestañas, y «Equipo» aparte', async () => {
@@ -565,7 +587,7 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
     gaps: ['No se pudo leer el historial de ingestas: no se calcula el % de duplicados ni el coste de SerpApi.'],
   };
   await page.route('**/api/admin/mission', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mission) }));
-  await page.reload(); await toSummary(page);
+  await page.reload(); await toSources(page);
   const panel = page.getByTestId('mission'); await panel.waitFor();
   const kpis = await page.getByTestId('mission-kpis').innerText();
   assert.match(kpis, /4\s*válidas nuevas hoy \(6 ayer\)/); assert.match(kpis, /30\s*válidas en 7 días \(20 los 7 anteriores: \+10\)/);
@@ -582,7 +604,7 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
   assert.match(await page.getByTestId('mission-anomalies').innerText(), /Alta\s+apify-indeed gasta sin dar ofertas válidas/);
   assert.match(await page.getByTestId('mission-anomalies').innerText(), /Qué hacer: Pausar o cambiar los términos de apify-indeed/);
   await page.getByTestId('mission-anomalies').getByRole('button', { name: /Abrir Apify/ }).click(); await page.getByRole('tab', { name: /Apify/ }).first().waitFor({ timeout: 10000 }).catch(() => {});
-  await toSummary(page); await page.getByTestId('mission').waitFor();
+  await toSources(page); await page.getByTestId('mission').waitFor();
   assert.match(await page.getByTestId('mission-adjustments').innerText(), /Pausar o revisar los términos de apify-indeed/);
   const sources = await page.getByTestId('mission-sources').innerText();
   assert.match(sources, /google-jobs\s+12\s+\+4/); assert.match(sources, /apify-indeed\s+0\s+=\s+15\s+2\s+—\s*\*/, 'coste desconocido «—» con asterisco, no 0');
@@ -593,12 +615,12 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
   // Sin datos de términos y sin anomalías: estados vacíos que explican.
   await page.unroute('**/api/admin/mission');
   await page.route('**/api/admin/mission', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...mission, terms: [], anomalies: [], adjustments: [], gaps: [] }) }));
-  await page.reload(); await toSummary(page); await page.getByTestId('mission-terms-details').locator('summary').click(); await page.getByTestId('mission-terms-empty').waitFor();
+  await page.reload(); await toSources(page); await page.getByTestId('mission-terms-details').locator('summary').click(); await page.getByTestId('mission-terms-empty').waitFor();
   await page.getByTestId('mission-no-anomalies').waitFor(); await page.getByTestId('mission-no-adjustments').waitFor();
   // Error ≠ vacío: se dice y se puede reintentar.
   await page.unroute('**/api/admin/mission');
   await page.route('**/api/admin/mission', r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudieron calcular las métricas de la misión.' }) }));
-  await page.reload(); await toSummary(page); await page.getByTestId('mission-error').waitFor();
+  await page.reload(); await toSources(page); await page.getByTestId('mission-error').waitFor();
   assert.match(await page.getByTestId('mission-error').innerText(), /No se pudieron calcular las métricas de la misión/);
   await page.unroute('**/api/admin/mission'); await page.getByTestId('mission-error').getByRole('button', { name: 'Reintentar' }).click(); await page.getByTestId('mission').waitFor();
 });
@@ -632,8 +654,6 @@ await step('Resumen: la cola humana suma el motor y las fuentes externas, y llev
   for (const row of state.external.values()) row.editorial_status = 'draft';
   state.external.set('res|1', { id: crypto.randomUUID(), source: 'indeed', external_id: 'res-1', title: 'Closer sin condiciones claras', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, description: 'Buscamos closer con experiencia en ventas para el equipo comercial de la empresa', posted_at: new Date().toISOString(), editorial_status: 'needs_review', role: 'closer', spain: true, score: 55, also_seen: [], verified_result: null, first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString() });
   const engineNeeds = state.opps.filter(o => o.editorial_status === 'needs_review').length;
-  const engineDrafts = state.opps.filter(o => o.editorial_status === 'draft').length;
-  const extDrafts = [...state.external.values()].filter(r => r.editorial_status === 'draft').length;
   await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
   const exceptionsCard = page.getByTestId('kpi-exceptions');
   await exceptionsCard.locator('b').waitFor();
@@ -641,9 +661,7 @@ await step('Resumen: la cola humana suma el motor y las fuentes externas, y llev
   await page.getByText(new RegExp(`${engineNeeds} del motor · 1 de fuentes externas`)).waitFor();
   // El total incluye la excepción externa: antes solo contaba el motor y la cola real quedaba invisible.
   assert.equal(await exceptionsCard.locator('b').innerText(), String(engineNeeds + 1), 'la tarjeta suma las dos colas');
-  const draftsCard = page.getByTestId('kpi-drafts');
-  await page.getByText(new RegExp(`${engineDrafts} del motor · ${extDrafts} de fuentes externas`)).waitFor();
-  assert.equal(await draftsCard.locator('b').innerText(), String(engineDrafts + extDrafts));
+  assert.equal(await page.getByTestId('kpi-drafts').count(), 0, 'los borradores son trabajo automático: viven en Fuentes');
   // El aviso abre la cola externa (la que tiene trabajo), no la del motor.
   await page.getByRole('button', { name: 'Ver excepciones externas' }).click();
   await page.getByRole('heading', { name: 'Ofertas de España y del mercado en dólares.' }).waitFor();
@@ -667,9 +685,7 @@ await step('motor en pausa por cuota: el Resumen nombra la causa y pone «—» 
   assert.equal(await goal.getByText('Sin datos', { exact: true }).count(), 1, 'el estado del objetivo se declara, no se inventa');
   assert.equal(await goal.getByText(/Faltan/).count(), 0, 'sin datos no se puede decir cuántas faltan');
   assert.equal(await page.getByRole('progressbar').count(), 0, 'sin datos no hay barra: un 0 % sería un cero falso');
-  for (const id of ['kpi-exceptions', 'kpi-drafts']) {
-    assert.equal(await page.getByTestId(id).locator('b').innerText(), '—', `${id}: el hueco se declara`);
-  }
+  assert.equal(await page.getByTestId('kpi-exceptions').locator('b').innerText(), '—', 'kpi-exceptions: el hueco se declara');
   assert.equal(await page.getByTestId('kpi-failed').locator('b').innerText(), '—');
   assert.match(await page.getByTestId('kpi-failed').innerText(), /sin datos del motor cloud/);
   assert.ok(await page.getByRole('button', { name: 'Ver fuentes' }).isVisible(), 'y el paso lleva a donde se ve el estado real');

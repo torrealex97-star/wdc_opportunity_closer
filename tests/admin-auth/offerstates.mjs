@@ -75,7 +75,7 @@ step('un solo predicado de «aprobada»: nadie repite la comparación en lib ni 
 });
 
 // Pantallas del panel: sus cifras y fechas salen todas de `lib/fmt.ts` (que se apoya en `money` y `formatInt`).
-const PANEL = ['AdminShell', 'AlertsPanel', 'ApifyTab', 'ApisTab', 'CatalogTab', 'ClassificationsPanel', 'CloudAdminPanel', 'CollectionPanel', 'CommandCenter', 'CompanyPages', 'ExternalTab', 'FunnelPanel', 'MetricsPanel', 'MissionPanel', 'PortalActors', 'QuickReview', 'ReviewPanel', 'SourceControl', 'SourceSample', 'SourceScorecard', 'Sources', 'SourcesCenter', 'SourcesEngine', 'SourceTargets', 'SpendControl', 'StudentsTab', 'SummaryTab', 'VoicePanel', 'WaterfallPanel'];
+const PANEL = ['AdminShell', 'AlertsPanel', 'ApifyTab', 'ApisTab', 'CatalogTab', 'ClassificationsPanel', 'CloudAdminPanel', 'CollectionPanel', 'CommandCenter', 'CompanyPages', 'ExternalTab', 'FunnelPanel', 'MetricsPanel', 'MissionPanel', 'PortalActors', 'QuickReview', 'ReviewPanel', 'SourceControl', 'SourceSample', 'SourceScorecard', 'Sources', 'SourcesCenter', 'SourcesDigest', 'SourcesEngine', 'SourceTargets', 'SpendControl', 'StudentsTab', 'SummaryTab', 'VoicePanel', 'WaterfallPanel'];
 
 step('un solo formato de cifras y fechas en el panel: ninguna pantalla trae el suyo', () => {
   const bad = [];

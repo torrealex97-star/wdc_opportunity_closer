@@ -15,6 +15,10 @@ import StudentsTab from './StudentsTab';
 import SourceScorecard from './SourceScorecard';
 import SummaryTab from './SummaryTab';
 import SourcesCenter from './SourcesCenter';
+import SourcesDigest from './SourcesDigest';
+import CommandCenter from './CommandCenter';
+import MissionPanel from './MissionPanel';
+import SourceControl from './SourceControl';
 import QualificationPanel from './QualificationPanel';
 import MasterSourcesTable from './MasterSourcesTable';
 import SourcesEngine from './SourcesEngine';
@@ -85,7 +89,7 @@ const statusClass = (s: string | null) => s === 'ok' || s === 'completed' ? 'sta
 type ExtSource = { source: string; live: number; approved: number; last_seen: string | null };
 type CloudSource = Overview['sources'][number];
 
-function SourcesTab({ onSessionLost, onOpenApis, owner, go }: { onSessionLost: () => void; onOpenApis: () => void; owner: boolean; go: (tab: 'sources' | 'apify' | 'companies') => void }) {
+function SourcesTab({ onSessionLost, onOpenApis, owner, go }: { onSessionLost: () => void; onOpenApis: () => void; owner: boolean; go: (tab: Tab) => void }) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
@@ -108,6 +112,13 @@ function SourcesTab({ onSessionLost, onOpenApis, owner, go }: { onSessionLost: (
       <SourcesCenter sources={data.sources} external={data.external?.sources} paused={data.external?.paused} engineDown={data.engine === null}
         connections={data.connections} paid={data.paid} engine={data.engine} owner={owner} onOpenApis={onOpenApis} />
       <QualificationPanel onSessionLost={onSessionLost} />
+      {/* Lo que antes ocupaba el medio del Resumen: son tablas por fuente y decisiones de suministro, no la
+          decisión del día. Vivir aquí permite leerlas con su periodo al lado (incremento 2 del panel). */}
+      <h2 className="section-title">Qué hacer ahora</h2>
+      <MissionPanel onSessionLost={onSessionLost} go={tab => go(tab)} />
+      <SourceControl onSessionLost={onSessionLost} goEngine={() => go('engine')} />
+      <CommandCenter onResolve={() => go('inbox')} onSessionLost={onSessionLost} />
+      <SourcesDigest onSessionLost={onSessionLost} />
       <h2 className="section-title">Auditoría de enlaces JobToday{data.audit ? ` · ${data.audit.day}` : ''}</h2>
       {!data.audit ? <p className="muted">Sin auditoría disponible hoy.</p> : <div className="table-wrap"><table className="data-table">
         <thead><tr><th>Fuente</th><th>Enlace</th><th>Estado</th><th className="num">HTTP</th></tr></thead>
