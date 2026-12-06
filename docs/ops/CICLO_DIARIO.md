@@ -2,6 +2,12 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-06 · ciclo 8b (orden del dueño: arreglar, no parar)
+
+- **Integración:** `main` contiene todo; las ramas `claude/voz-consumo` y `docs/panel-fuentes-aplicado` están a 0 commits por delante. Quedan solo 9 PR de Dependabot (no son del ciclo).
+- **APIs oficiales (test rojo→verde, `tests/admin-auth/apistep.mjs`):** el paso de APIs sube de 10 a 15 s (`API_STEP_MS`; Jooble salía «cortada por presupuesto de tiempo» cada día) y toda API que se salta (sin clave, pausada, fallida) deja su nota `etapa=api-<proveedor> · saltada · <motivo>` en el registro del cron; antes InfoJobs y Adzuna no dejaban rastro.
+- **Diagnóstico sin tocar, pendiente de datos:** Bright Data Google Jobs devuelve 0 en 21 ejecuciones (es el primer eslabón de la cadena Bright Data → JSearch → SerpApi y la cadena sigue entregando por SerpApi, así que no se apaga: hace falta medir otra variante de URL con la sesión alcanzable). Apify sigue en 0 por el plan (decisión del dueño).
+
 ## 2026-12-06 · ciclo 8 (tarea programada, Anexo B)
 
 Real = *verified* (base, solo lectura salvo `source_incidents`). Hoy es domingo. Hosts de Apify bloqueados por el proxy (no se eluden).

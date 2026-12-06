@@ -256,6 +256,10 @@ export async function collectProvider(provider: ApiProvider, via: string, deadli
   } catch (err) { return { provider, ok: false, error: (err as Error).message }; }
 }
 
+/** Notas para el registro del cron de las APIs que NO recogieron (sin clave, pausadas, fallidas): antes se callaban y no dejaban rastro. */
+export const apiSkipNotes = (outcomes: Array<{ provider: string; ok: boolean; error?: string }>): string[] =>
+  outcomes.filter(o => !o.ok).map(o => `etapa=api-${o.provider} · saltada · ${o.error ?? 'sin motivo'}`.slice(0, 300));
+
 // Reparte el tiempo que queda a partes iguales entre los proveedores que faltan: uno lento no deja sin hueco a los demás.
 export async function collectAll(via: string, only?: ApiProvider, deadline?: number): Promise<CollectOutcome[]> {
   const list = only ? [only] : [...API_PROVIDERS];
