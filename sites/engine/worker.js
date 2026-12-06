@@ -12728,25 +12728,17 @@ const FUNNEL_CACHE_SECONDS = 60;
 async function handleFunnel(env) {
   // Caché de borde de 60 s: sin ella, tres peticiones seguidas agotaban el presupuesto de D1 de la
   // ventana de 10 s (medido el 2026-12-06: 3 x 200 y 5 x `D1 DB is overloaded`). Se guarda la
-  // medición y **no** el fallo: un 503 no se cachea, para que el reintento pueda medir.
-  const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null;
-  const key = new Request('https://closer-engine.internal/api/funnel', { method: 'GET' });
-  if (cache) {
-    const hit = await cache.match(key);
-    if (hit) return hit;
-  }
+  // medición y **no** el fallo: un error no se cachea, para que el reintento pueda medir.
+  const cache = typeof caches !== 'undefined' ? (caches.default ?? null) : null;
+  const key = cache ? new Request('https://closer-engine.internal/api/funnel') : null;
+  const hit = cache ? await cache.match(key) : null;
+  if (hit) return hit;
   try {
-    const payload = await funnelPayload(env);
-    const response = Response.json(payload, {
-      headers: { 'Cache-Control': `public, max-age=${FUNNEL_CACHE_SECONDS}` },
-    });
+    const response = Response.json(await funnelPayload(env), { headers: { 'Cache-Control': `public, max-age=${FUNNEL_CACHE_SECONDS}` } });
     if (cache) await cache.put(key, response.clone());
     return response;
   } catch (err) {
-    const cause = String(err?.message ?? err).slice(0, 300);
-    return Response.json({ detail: `motor sin medir: ${cause}` }, {
-      status: 503, headers: { 'Retry-After': '10', 'Cache-Control': 'no-store' },
-    });
+    return failureResponse(err);
   }
 }
 
@@ -12946,6 +12938,20 @@ const corsHeaders = request => ({
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, PATCH',
 });
 
+// Una excepción sin capturar no es una respuesta: la plataforma contesta «error code: 1101» con un
+// cuerpo de 17 bytes y el panel se queda sin causa que enseñar. Este es el ÚNICO sitio que convierte
+// un fallo en respuesta, y lo usan el embudo y la entrada del Worker: 503 si es transitorio (D1
+// sobrecargada, red, tope de subrequests) con `Retry-After`, 500 si es un fallo del propio código.
+// Nunca se cachea: un fallo no es una medición.
+function failureResponse(err) {
+  const cause = String(err?.message ?? err).slice(0, 300);
+  const transient = /D1_ERROR|overloaded|too many subrequests|network|timed out|timeout|ECONN|fetch failed/i.test(cause);
+  return Response.json({ detail: `motor sin medir: ${cause}` }, {
+    status: transient ? 503 : 500,
+    headers: { 'Cache-Control': 'no-store', ...(transient ? { 'Retry-After': '10' } : {}) },
+  });
+}
+
 // ------ entrada ------
 export default {
   async scheduled(controller, env, ctx) {
@@ -12953,7 +12959,13 @@ export default {
     // Audit de slugs en cada tick programado: cubre también días sin lecturas.
     ctx.waitUntil(runSlugAudit(env).catch(logFail('slug_audit_failed')));
   },
+  // Ninguna ruta puede morir con un 1101: lo que lance cualquier manejador se responde con su causa.
   async fetch(request, env, ctx) {
+    try { return await route(request, env, ctx); } catch (err) { return failureResponse(err); }
+  },
+};
+
+async function route(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(request) });
     // Siembra del guardián con el contador real de la plataforma (ver handleWriteLedgerSeed). Antes de
@@ -13062,5 +13074,4 @@ export default {
     }
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return Response.json({ engine: 'closer-ia-ops-engine', hint: 'Lecturas: /api/offers · /api/status · /api/audit' });
-  },
-};
+}

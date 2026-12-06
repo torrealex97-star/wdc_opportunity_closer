@@ -9,7 +9,7 @@
 //   · `raw_items_by_route` da `collection` y `verification` separados, y el reparto se hace en SQL por
 //     `source='verification'`, no adivinando en el cliente;
 //   · una ruta sin filas es un CERO medido (es un conteo de la misma tabla), no un hueco; y un fallo de
-//     la consulta no se convierte en ceros: `/api/status` falla, como antes.
+//     la consulta no se convierte en ceros: `/api/status` responde 503 con su causa, no un 200 ni un 1101.
 // No necesita red ni Cloudflare: D1 es un stub que responde a las tres consultas del estado.
 // Uso: node tests/engine/status.mjs
 import assert from 'node:assert/strict';
@@ -89,7 +89,9 @@ const status = async db => {
   assert.deepEqual(vacio.body.raw_items_by_route, { collection: 0, verification: 0 }, 'base vacía: dos ceros medidos');
 }
 
-// 3) Si la consulta del desglose falla, el estado falla: no se publican ceros que parezcan medidos.
+// 3) Si la consulta del desglose falla, el estado falla en voz alta: no se publican ceros que parezcan
+//    medidos. Falla como RESPUESTA con su causa (503), no como excepción: una excepción sin capturar
+//    llegaba al cliente como `error code: 1101`, sin cuerpo ni motivo que enseñar en el panel.
 {
   const db = fakeDb({ total: 5, catalog: 1, routes: [] });
   const original = db.batch;
@@ -97,7 +99,9 @@ const status = async db => {
     if (stmts.some(stmt => /GROUP BY route/.test(stmt.sql))) throw new Error('D1_ERROR: boom');
     return original(stmts);
   };
-  await assert.rejects(() => status(db), /boom/);
+  const out = await status(db);
+  assert.equal(out.status, 503, 'transitorio: 503, no un 200 con ceros ni un 1101');
+  assert.match(out.body.detail, /boom/, 'la causa viaja en la respuesta');
 }
 
 // 4) El paso crudo → catálogo viaja por FUENTE y con motivo. Una fuente que no corrió no publica
