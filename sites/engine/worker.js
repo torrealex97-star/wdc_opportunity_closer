@@ -12717,7 +12717,40 @@ async function handleStar(request, env, jobId) {
 // fuente y elegibles/seleccionadas del catálogo con la vista alumna por defecto
 // (ES por gate, bilingüe opt-in off, frescura 10 días). Los elegibles son del
 // catálogo actual, no delta del run: el mismo cuerpo alimenta varias recogidas.
+// `/api/funnel` toca D1 con dos consultas caras (el pool de 800 y el catálogo agrupado por fuente).
+// Con dos peticiones seguidas D1 contestaba `D1_ERROR: D1 DB is overloaded` y esa excepción salía
+// sin capturar: el Worker devolvía **1101** (error 1101 en producción, 2026-12-06) en vez de una
+// respuesta. Un diagnóstico de una ventana de 10 días no cambia de un segundo a otro, así que la
+// respuesta se guarda 60 s en el borde, y si aun así D1 se queja se dice la causa con un 503: el
+// panel pinta «—» con su motivo, que es la regla de la casa, en lugar de romperse.
+const FUNNEL_CACHE_SECONDS = 60;
+
 async function handleFunnel(env) {
+  // Caché de borde de 60 s: sin ella, tres peticiones seguidas agotaban el presupuesto de D1 de la
+  // ventana de 10 s (medido el 2026-12-06: 3 x 200 y 5 x `D1 DB is overloaded`). Se guarda la
+  // medición y **no** el fallo: un 503 no se cachea, para que el reintento pueda medir.
+  const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null;
+  const key = new Request('https://closer-engine.internal/api/funnel', { method: 'GET' });
+  if (cache) {
+    const hit = await cache.match(key);
+    if (hit) return hit;
+  }
+  try {
+    const payload = await funnelPayload(env);
+    const response = Response.json(payload, {
+      headers: { 'Cache-Control': `public, max-age=${FUNNEL_CACHE_SECONDS}` },
+    });
+    if (cache) await cache.put(key, response.clone());
+    return response;
+  } catch (err) {
+    const cause = String(err?.message ?? err).slice(0, 300);
+    return Response.json({ detail: `motor sin medir: ${cause}` }, {
+      status: 503, headers: { 'Retry-After': '10', 'Cache-Control': 'no-store' },
+    });
+  }
+}
+
+async function funnelPayload(env) {
   const db = env.DB;
   await ensureSchema(db);
   const { ranked, selectionTotal } = await studentSurface(env, {
@@ -12771,7 +12804,7 @@ async function handleFunnel(env) {
       idioma: counterOf(post?.idioma?.titulo_es_cuerpo_en),
       idioma_runs: idiomaByCode.get(r.code) ?? [] };
   });
-  return Response.json({
+  return {
     engine: 'closer-ia-ops-engine', org: ORG,
     generated_at: now(),
     last_run: run ? { id: run.id, day: run.day, status: lease?.status ?? run.status, phase: lease?.phase ?? null, heartbeat_at: lease?.heartbeat_at ?? null, lease_expired: Boolean(lease?.expired) } : null,
@@ -12782,7 +12815,7 @@ async function handleFunnel(env) {
       seleccionada: selectionTotal,
     },
     sources,
-  });
+  };
 }
 
 async function handleStatus(env) {
