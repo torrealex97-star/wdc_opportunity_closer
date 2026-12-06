@@ -68,8 +68,9 @@ export async function GET(request: NextRequest) {
   // MÍNIMO DIARIO por etapa de pago: con el objetivo cumplido una fuente bien conectada igual corre un poco cada día (con su tope
   // propio, `FLOOR_LIMITS`) para acumular muestra; no es una cuota de resultados. Solo si se pudo leer el objetivo (`gap` conocido)
   // y el registro de etapas de las últimas 24 h: un hueco no es un cero. Cada proveedor sigue limitado por su tope y por el global.
+  let recentRows: StageRow[] | null = null; // filas crudas de las últimas 24 h: sirven para no repetir notas
   const stageHistory = wfTime && gap !== null
-    ? await pagedRest<StageRow>(`external_ingest_runs?org_id=eq.${ORG}&source=eq.${CRON_LOG_SOURCE}&created_at=gte.${encodeURIComponent(new Date(Date.now() - 24 * 3600_000).toISOString())}&select=note,created_at`, 'created_at.desc', 500).then(page => (page && !page.truncated ? lastRanByStage(page.rows) : null)).catch(() => null)
+    ? await pagedRest<StageRow>(`external_ingest_runs?org_id=eq.${ORG}&source=eq.${CRON_LOG_SOURCE}&created_at=gte.${encodeURIComponent(new Date(Date.now() - 24 * 3600_000).toISOString())}&select=note,created_at`, 'created_at.desc', 500).then(page => { recentRows = page && !page.truncated ? page.rows : null; return recentRows ? lastRanByStage(recentRows) : null; }).catch(() => null)
     : null;
   const floorOf = (id: string) => !canSpend() && floorDue(id, stageHistory);
   // Solo se reserva si Apify puede lanzar de verdad (hay hueco de objetivo o le toca su mínimo diario): si no, las demás etapas conservan todo el reloj.
@@ -229,6 +230,6 @@ export async function GET(request: NextRequest) {
   const report = new Date().getUTCDay() === 1 && budget.remaining() >= MIN_STEP_MS ? await weeklyAiReport().catch(() => false) : null;
   // Una fila por etapa (corrió o se saltó, y por qué) bajo la fuente «cron-waterfall»: así el panel puede decir por qué una
   // fuente de pago no recogió hoy. No es gasto (la nota no lleva «coste_usd=»), solo registro; si falla no tumba el cron.
-  await Promise.all([...stages.map(stage => stageNote(stage.id, stage.ran, stage.why)), ...apiSkipNotes(outcomes, stageHistory)].map(note => recordSpend(CRON_LOG_SOURCE, 'cron', note).catch(() => false)));
+  await Promise.all([...stages.map(stage => stageNote(stage.id, stage.ran, stage.why)), ...apiSkipNotes(outcomes, recentRows)].map(note => recordSpend(CRON_LOG_SOURCE, 'cron', note).catch(() => false)));
   return Response.json({ waterfall: wf ? { target: wf.target.target, source: wf.target.source, qualified_today: wf.qualified_today, pending_today: wf.pending_today, approval_rate: wf.approval_rate, gap_before: wf.gap, gap_after: gap, basis: wf.basis, stages } : { stages, error: 'No se pudo leer el estado del waterfall.' }, outcomes, fallback, googleJobs, rapidapi, tavily, feed, companyPages, brightAsync, vigencia, apify, auto, aiReview: auto.ai, detail, motor, engineAlert, weeklyReport: report, paidTierSkipped: paid.skip ? ('reason' in paid ? paid.reason : 'sin tiempo') : null, truncated: budget.truncated, spent_ms: budget.spent() });
 }
