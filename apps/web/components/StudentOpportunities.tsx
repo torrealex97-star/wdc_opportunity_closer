@@ -11,8 +11,8 @@ import StudentSuccess from './StudentSuccess';
 import StudentTraining from './StudentTraining';
 import DailyQuote from './DailyQuote';
 import { hasPay } from './offerFacts';
-import { ROLE_EVAL_ORDER, ROLE_LABELS, ROLE_OPTIONS } from '../lib/vocabulary';
-import { studentQuery } from '../lib/studentQuery';
+import { ROLE_LABELS, ROLE_OPTIONS } from '../lib/vocabulary';
+import { studentQuery, studentQueryFromParams, savedStudentQuery } from '../lib/studentQuery';
 import { request } from './client';
 import type { components } from '../../../packages/contracts/api';
 
@@ -31,13 +31,7 @@ type Results = components['schemas']['OpportunityList'] & { degraded?: 'motor' }
 const defaults: Query = studentQuery();
 // Una sola lista de familias y etiquetas (lib/vocabulary): el desplegable y la frase no pueden
 // decir cosas distintas de lo que filtra el motor.
-const ROLES = ROLE_EVAL_ORDER;
 const label = (role: NonNullable<Query['role']>): string => `las del perfil ${ROLE_LABELS[role]}`;
-const MARKETS = ['any', 'ES', 'EU', 'LATAM', 'US'] as const;
-// Idioma, modalidad y prospección se eligen por separado: la modalidad la declara el anuncio y la
-// prospección solo consta cuando el anuncio la menciona, así que ninguna se supone.
-const MODALITIES = ['any', 'remote', 'hybrid', 'onsite'] as const;
-const MOTIONS = ['any', 'outbound', 'inbound'] as const;
 // El catálogo se recorre por páginas reales: con la lista entera en una tirada, «cuántas hay» no se ve.
 // Doce caben en dos columnas sin que la página pese de más y el recuento («Mostrando 1–12 de N») dice la verdad.
 const PAGE_SIZE = 12;
@@ -66,23 +60,7 @@ function Ticks({ legend, hint, value, options, onChange }: { legend: string; hin
 // validados contra las opciones reales del desplegable para no inventar estados.
 function queryFromUrl(): Query | null {
   if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  if (![...params.keys()].length) return null;
-  const role = params.get('role') ?? '';
-  const market = params.get('market') ?? 'any';
-  const days = Number(params.get('days'));
-  const modality = params.get('modality') ?? 'any';
-  const motion = params.get('motion') ?? 'any';
-  return {
-    role: ROLES.includes(role as typeof ROLES[number]) ? role as Query['role'] : null,
-    market: MARKETS.includes(market as typeof MARKETS[number]) ? market as Query['market'] : 'any',
-    days: [1, 3, 7, 10].includes(days) ? days : 10,
-    include_bilingual: params.get('bilingual') !== '0',
-    starred_only: false,
-    include_extra_roles: true,
-    modality: MODALITIES.includes(modality as (typeof MODALITIES)[number]) ? modality as Query['modality'] : 'any',
-    sales_motion: MOTIONS.includes(motion as (typeof MOTIONS)[number]) ? motion as Query['sales_motion'] : 'any',
-  };
+  return studentQueryFromParams(window.location.search);
 }
 function urlFromQuery(query: Query): string {
   const params = new URLSearchParams();
@@ -256,7 +234,7 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
     setBusy(true); setError(''); setWider(null); setDegraded(false); setPage(1);
     // Hosted: Guardadas son las marcadas en Este navegador (filtrado en cliente);
     // el marcador starred_only del engine queda como curación del operador.
-    request<Results>('opportunities/search', saved ? (hosted ? { role: null, market: 'any', days: 10, include_bilingual: true, starred_only: false, include_extra_roles: true } : { role: null, market: 'any', days: 10, include_bilingual: true, starred_only: true, include_extra_roles: true }) : applied)
+    request<Results>('opportunities/search', saved ? savedStudentQuery(hosted) : applied)
       .then(result => {
         if (!stopped && sequence.current === id) { setItems(result.items); setSelectionTotal(result.selection_total ?? 0); setDegraded(result.degraded === 'motor'); }
         // Filtro estrecho con pocas ofertas: presentamos también el hueco más amplio

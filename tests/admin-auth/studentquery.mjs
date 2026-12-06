@@ -1,48 +1,68 @@
-// El titular del Resumen cuenta lo MISMO que la vista de la alumna: sus filtros por defecto, sin perfiles extra
-// (AE, SDR, mando) y con las bilingües incluidas. Antes pedía perfiles extra y excluía las bilingües, así que
-// sumaba ofertas que ella no verá y restaba otras que sí ve.
+// La definición de «lo que ve una alumna» es una sola y ninguna pantalla puede escribir una variante a mano:
+// el titular del Resumen cuenta con ella y la vista de la alumna también. El caso que se cerró: un enlace
+// filtrado ponía `include_extra_roles: true`, así que enseñaba AE/SDR/mando que su vista por defecto oculta.
 // Uso: node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/studentquery.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { studentQuery, STUDENT_DEFAULTS } from '../../apps/web/lib/studentQuery.ts';
+import { studentQuery, studentQueryFromParams, savedStudentQuery } from '../../apps/web/lib/studentQuery.ts';
 
 const component = new URL('../../apps/web/components/', import.meta.url);
+const source = name => readFileSync(new URL(name, component), 'utf8');
 
-// 1) La definición por defecto es la de su vista: sin extra roles, con bilingües, 10 días, cualquier mercado.
+// 1) La definición por defecto: sin extra roles, con bilingües, 10 días, cualquier mercado.
 {
   const q = studentQuery();
-  assert.equal(q.include_extra_roles, false, 'por defecto la alumna no ve AE/SDR/mando');
-  assert.equal(q.include_bilingual, true, 'por defecto las bilingües sí se ven');
-  assert.equal(q.starred_only, false);
-  assert.equal(q.days, 10);
-  assert.equal(q.market, 'any');
-  assert.equal(q.role, null);
-  assert.deepEqual(q, STUDENT_DEFAULTS, 'sin overrides la consulta ES la definición');
+  assert.deepEqual(q, { role: null, market: 'any', days: 10, include_bilingual: true, starred_only: false, include_extra_roles: false, modality: 'any', sales_motion: 'any' });
 }
 
-// 2) El titular del Resumen: perfil closer y mercado España, pero la misma regla de visibilidad.
+// 2) El titular del Resumen: perfil closer y mercado España, misma regla de visibilidad.
 {
   const q = studentQuery({ role: 'closer', market: 'ES' });
   assert.equal(q.role, 'closer');
   assert.equal(q.market, 'ES');
-  assert.equal(q.days, 10);
   assert.equal(q.include_extra_roles, false, 'el titular no puede contar perfiles que ella no ve');
   assert.equal(q.include_bilingual, true, 'excluir las bilingües resta ofertas que ella sí ve');
 }
 
-// 3) La variante explícita (tarjeta «todos los perfiles») sigue existiendo, y solo si lo pide por su nombre.
+// 3) La URL de la alumna: mismos filtros, misma visibilidad. Sin parámetros no hay filtro que aplicar.
 {
-  assert.equal(studentQuery({ include_extra_roles: true }).include_extra_roles, true);
+  assert.equal(studentQueryFromParams(''), null);
+  const q = studentQueryFromParams('?role=setter&market=ES&days=7&bilingual=0&modality=remote&motion=inbound');
+  assert.equal(q.role, 'setter');
+  assert.equal(q.market, 'ES');
+  assert.equal(q.days, 7);
+  assert.equal(q.include_bilingual, false, 'la casilla de la alumna se respeta');
+  assert.equal(q.modality, 'remote');
+  assert.equal(q.sales_motion, 'inbound');
+  assert.equal(q.include_extra_roles, false, 'un enlace filtrado no enseña perfiles que su vista oculta');
 }
 
-// 4) Ningún componente se escribe su propia definición: la piden a lib/studentQuery.
+// 4) Basura en la URL: se cae a la definición, no a valores inventados.
 {
-  const summary = readFileSync(new URL('SummaryTab.tsx', component), 'utf8');
-  assert.match(summary, /from '\.\.\/lib\/studentQuery'/, 'el Resumen importa la definición única');
-  // Ni el idioma ni los perfiles extra se deciden en la pantalla: era exactamente ahí donde el titular se
-  // separó de la vista de alumna (`include_extra_roles: true`, `include_bilingual: false`).
-  assert.doesNotMatch(summary, /include_(extra_roles|bilingual)\s*:\s*(true|false)/, 'la pantalla no fija visibilidad por su cuenta');
+  const q = studentQueryFromParams('?role=astronauta&market=MARTE&days=99&modality=teletransporte&motion=ninguna');
+  assert.deepEqual(q, studentQuery());
+}
 
-  const student = readFileSync(new URL('StudentOpportunities.tsx', component), 'utf8');
-  assert.match(student, /const defaults: Query = studentQuery\(\)/, 'la vista de alumna usa la misma definición');
+// 5) Guardadas: la única variante deliberada, y solo pide perfiles extra para no perder una guardada.
+{
+  const hosted = savedStudentQuery(true);
+  assert.equal(hosted.include_extra_roles, true);
+  assert.equal(hosted.starred_only, false);
+  assert.equal(savedStudentQuery(false).starred_only, true);
+  assert.equal(hosted.include_bilingual, true);
+}
+
+// 6) Ninguna pantalla decide la visibilidad ni copia los valores por defecto: todo pasa por la lib.
+{
+  for (const name of ['SummaryTab.tsx', 'StudentOpportunities.tsx']) {
+    const text = source(name);
+    assert.match(text, /from '\.\.\/lib\/studentQuery'/, `${name} importa la definición única`);
+    // Un override explícito (un booleano que viene de fuera) se permite; lo que no se permite es que la
+    // pantalla decida la visibilidad con un valor fijo, que es cómo se separó el titular de la vista.
+    assert.doesNotMatch(text, /include_(extra_roles|bilingual)\s*:\s*(true|false)/, `${name} no fija la visibilidad por su cuenta`);
+    assert.doesNotMatch(text, /market: 'any', days: 10/, `${name} no copia los valores por defecto`);
+  }
+  assert.match(source('StudentOpportunities.tsx'), /const defaults: Query = studentQuery\(\)/);
+  assert.match(source('StudentOpportunities.tsx'), /return studentQueryFromParams\(/, 'la URL se interpreta en la lib');
+  assert.match(source('StudentOpportunities.tsx'), /savedStudentQuery\(hosted\)/, 'guardadas usa la variante con nombre');
 }
