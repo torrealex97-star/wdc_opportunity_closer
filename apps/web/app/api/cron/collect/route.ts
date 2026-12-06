@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
-import { collectAll } from '../../../../lib/collectors';
+import { apiSkipNotes, collectAll } from '../../../../lib/collectors';
 import { collectFallback } from '../../../../lib/serpapiFallback';
 import { loadMeter } from '../../../../lib/providerCaps';
 import { waterfallState } from '../../../../lib/waterfallStore';
@@ -23,7 +23,7 @@ import { CRON_LOG_SOURCE, ORG, recordSpend, refreshVigencia } from '../../../../
 import { FLOOR_LIMITS, apifyStageWhy, floorDue, lastRanByStage, stageNote, type StageRow } from '../../../../lib/spendFloor';
 import { pagedRest } from '../../../../lib/supabaseAuth';
 import { checkEngine } from '../../../../lib/engineAlert';
-import { APIFY_RESERVE_MS, createBudget, MIN_STEP_MS, reservePlan, totalFromEnv } from '../../../../lib/cronBudget';
+import { API_STEP_MS, APIFY_RESERVE_MS, createBudget, MIN_STEP_MS, reservePlan, totalFromEnv } from '../../../../lib/cronBudget';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -45,14 +45,14 @@ export async function GET(request: NextRequest) {
   // Salud del motor ANTES de nada y FUERA del presupuesto de la recogida: es una sola llamada (≤ 8 s) y su
   // aviso no debe depender de que quede tiempo para recoger. Registra la comprobación y avisa por correo al
   // propietario en cuanto el motor se pausa o deja de responder (un aviso por estado). El total del cron sigue
-  // muy por debajo de maxDuration (60 s): 8 s aquí + 40 s de presupuesto.
+  // muy por debajo de maxDuration (60 s): 8 s aquí + 45 s de presupuesto.
   const engineAlert = await checkEngine({ by: 'cron' }).catch(failed('engine_alert', null));
-  // Un solo reloj para todo el cron (40 s de 60): cada paso recibe su fin, comprueba el reloj antes de cada llamada externa y, si se
+  // Un solo reloj para todo el cron (45 s de 60): cada paso recibe su fin, comprueba el reloj antes de cada llamada externa y, si se
   // queda sin tiempo, se corta y lo DECLARA (`truncated`). Todo es idempotente: la siguiente ejecución continúa. Orden por prioridad:
   // datos nuevos (APIs oficiales → Google Jobs, que cuesta por búsqueda) → lo ya pagado en Apify →
   // vigencia (las más antiguas primero) → revisor IA (shadow).
   const budget = createBudget(totalFromEnv());
-  const outcomes = await collectAll('cron', undefined, budget.deadline(10_000)).catch(failed('collect', []));
+  const outcomes = await collectAll('cron', undefined, budget.deadline(API_STEP_MS)).catch(failed('collect', []));
   if (outcomes.some(o => o.truncated)) budget.cut('apis');
   // WATERFALL: lo gratuito (motor y APIs oficiales) ya corrió. Las vías de pago se recorren por coste —Google Jobs
   // (Bright Data → JSearch → SerpApi), respaldo por portal y actores de Apify— y SOLO mientras falte objetivo de ofertas
@@ -229,6 +229,6 @@ export async function GET(request: NextRequest) {
   const report = new Date().getUTCDay() === 1 && budget.remaining() >= MIN_STEP_MS ? await weeklyAiReport().catch(() => false) : null;
   // Una fila por etapa (corrió o se saltó, y por qué) bajo la fuente «cron-waterfall»: así el panel puede decir por qué una
   // fuente de pago no recogió hoy. No es gasto (la nota no lleva «coste_usd=»), solo registro; si falla no tumba el cron.
-  await Promise.all(stages.map(stage => recordSpend(CRON_LOG_SOURCE, 'cron', stageNote(stage.id, stage.ran, stage.why)).catch(() => false)));
+  await Promise.all([...stages.map(stage => stageNote(stage.id, stage.ran, stage.why)), ...apiSkipNotes(outcomes)].map(note => recordSpend(CRON_LOG_SOURCE, 'cron', note).catch(() => false)));
   return Response.json({ waterfall: wf ? { target: wf.target.target, source: wf.target.source, qualified_today: wf.qualified_today, pending_today: wf.pending_today, approval_rate: wf.approval_rate, gap_before: wf.gap, gap_after: gap, basis: wf.basis, stages } : { stages, error: 'No se pudo leer el estado del waterfall.' }, outcomes, fallback, googleJobs, rapidapi, tavily, feed, companyPages, brightAsync, vigencia, apify, auto, aiReview: auto.ai, detail, motor, engineAlert, weeklyReport: report, paidTierSkipped: paid.skip ? ('reason' in paid ? paid.reason : 'sin tiempo') : null, truncated: budget.truncated, spent_ms: budget.spent() });
 }
