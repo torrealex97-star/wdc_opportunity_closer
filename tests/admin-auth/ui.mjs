@@ -360,6 +360,10 @@ await step('Fuentes: cualificación por fuente con ventana, motivos y tendencia'
   await openTab(page, 'sources');
   const panel = page.getByTestId('qualification');
   await panel.waitFor();
+  // El embudo se pinta UNA vez en Fuentes, en «Cómo va la selección», y aquí no se repite como tarjetas.
+  assert.equal(await page.getByTestId('cc-funnel').count(), 1, 'un solo embudo en la pantalla');
+  assert.equal(await panel.locator('.dash-kpi').count(), 0, 'la cualificación no repite las cifras del embudo');
+  assert.match(await panel.getByTestId('qualification-totals-note').innerText(), /recibidas en los últimos 7 días antes de deduplicar/);
   const table = panel.getByTestId('qualification-table');
   await table.locator('tbody tr').first().waitFor();
   // Las nueve columnas, por su nombre: `getByRole` compara sin caja, así que el CSS en mayúsculas no engaña.
@@ -648,7 +652,11 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
   assert.match(sources, /google-jobs\s+12\s+\+4/); assert.match(sources, /apify-indeed\s+0\s+=\s+15\s+2\s+—\s*\*/, 'coste desconocido «—» con asterisco, no 0');
   await page.getByTestId('mission-terms-details').locator('summary').click();
   assert.match(await page.getByTestId('mission-terms').innerText(), /closer online\s+3\s+0.*168, 24\s+Agotado: se prueba en otra fecha/);
-  assert.match(await page.getByTestId('mission-funnel').innerText(), /40 aprobadas.*30 cumplen los 5 criterios \(25 closer · 5 comercial\)/);
+  // De la medida de la misión solo queda lo que el embudo no dice: por qué una aprobada no cuenta como válida.
+  const missionFunnel = await page.getByTestId('mission-funnel').innerText();
+  assert.match(missionFunnel, /Últimos 7 días, por qué no cuentan las demás aprobadas/);
+  assert.match(missionFunnel, /remoto: 6 · fecha de publicación conocida: 4/);
+  assert.doesNotMatch(missionFunnel, /40 aprobadas|30 cumplen los 5 criterios/, 'la misión ya no repite el embudo');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   // Sin datos de términos y sin anomalías: estados vacíos que explican.
   await page.unroute('**/api/admin/mission');

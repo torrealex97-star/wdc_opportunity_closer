@@ -102,14 +102,12 @@ export default function QualificationPanel({ onSessionLost }: { onSessionLost: (
       : data && win && <>
         {data.truncated && <div className="alert error" role="alert">Se leyó hasta el tope de filas: las cifras son un mínimo, no el total.</div>}
 
-        <div className="dash-kpis" style={{ marginBottom: 20 }}>
-          <article className="dash-kpi"><span className="eyebrow">NUEVAS</span><b>{int(win.new)}</b><span className="card-meta">primera vez vistas en la ventana</span></article>
-          <article className="dash-kpi"><span className="eyebrow">CUALIFICADAS</span><b>{int(win.approved)}</b><span className="card-meta">{pct(share(win.approved, win.new))} sobre las nuevas de la ventana (puede pasar del 100 %)</span></article>
-          <article className="dash-kpi"><span className="eyebrow">A CRITERIO HUMANO</span><b>{int(win.human)}</b><span className="card-meta">esperan una persona, con su motivo</span></article>
-          <article className="dash-kpi"><span className="eyebrow">RETIRADAS POR REGLAS</span><b>{int(win.withdrawn)}</b><span className="card-meta">descartadas automáticamente</span></article>
-          <article className="dash-kpi"><span className="eyebrow">VIGENTES AHORA</span><b>{int(data.totals.visible)}</b><span className="card-meta">aprobadas y sin caducar (foto de ahora)</span></article>
-          <article className="dash-kpi" data-testid="qualification-ingest"><span className="eyebrow">RECIBIDAS EN INGESTA</span><b>{int(ingReceived)}</b><span className="card-meta">{ingReceived === null ? 'sin ejecuciones de ingesta en 7 días: no hay nada con lo que comparar' : 'últimos 7 días, antes de deduplicar: no es «guardadas»'}</span></article>
-        </div>
+        {/* El embudo —nuevas, cualificadas, a humano, retiradas y vigentes— se pinta UNA sola vez, en «Cómo va la
+            selección» (Centro de mando), que es además donde se elige su ventana. Aquí no se repiten esas cifras:
+            esta tabla aporta el reparto POR FUENTE, los motivos y lo recibido en la ingesta, que no está allí. */}
+        <p className="card-meta" style={{ margin: '0 0 20px', maxWidth: 880 }} data-testid="qualification-totals-note">
+          Los totales de la ventana están una sola vez, en <strong>«Cómo va la selección»</strong>, con el rango de fechas que elijas allí. Aquí queda el reparto <strong>por fuente</strong>, los motivos del descarte y lo recibido en la ingesta: <strong data-testid="qualification-ingest">{int(ingReceived)}</strong> recibidas en los últimos 7 días antes de deduplicar{ingReceived === null ? ' — sin ejecuciones de ingesta en 7 días: no hay nada con lo que comparar' : ''}.
+        </p>
 
         <div className="dash-bars" data-testid="qualification-bars">
           <div className="dash-bars-head"><span className="eyebrow">NUEVAS FRENTE A CUALIFICADAS, POR FUENTE</span><span className="card-meta">{shown.length < sources.length ? `Las ${shown.length} fuentes con más cualificadas de ${sources.length}. ` : ''}Todas las barras comparten la misma escala: el 100 % es la fuente mayor de esta lista, así que se comparan entre sí. La tabla de abajo lleva las cifras de todas.</span></div>

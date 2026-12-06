@@ -89,7 +89,9 @@ export default function MissionPanel({ onSessionLost, go }: { onSessionLost: () 
         <thead><tr><th scope="col">Día</th><th scope="col" className="num">Closer</th><th scope="col" className="num">Comercial</th><th scope="col" className="num">Coste</th><th scope="col" className="num">Duplicados (est.)</th></tr></thead>
         <tbody>{m.series.days.map((d, i) => <tr key={d}><th scope="row" style={{ fontWeight: 400 }}>{label(d)}</th><td className="num">{m.series.closer[i]}</td><td className="num">{m.series.comercial[i]}</td><td className="num">{dash(m.series.cost[i], usdFmt)}</td><td className="num">{dash(m.series.dupPct[i], n => pct(n, 1))}</td></tr>)}</tbody></table></div></details>
 
-    {f && <p className="card-meta" data-testid="mission-funnel">Últimos 7 días: {f.approved} aprobadas de closer/comercial, {f.valid} cumplen los 5 criterios ({f.closer} closer · {f.comercial} comercial). {failText ? `Por qué las demás no cuentan (una oferta puede fallar en varios): ${failText}.` : ''}</p>}
+    {/* El embudo no se repite aquí: cuánto entra y cuánto se cualifica se pinta una sola vez, en «Cómo va la selección».
+        De aquella cifra sobrevive lo que solo esta medida sabe decir: por qué una aprobada no cuenta como válida. */}
+    {f && failText && <p className="card-meta" data-testid="mission-funnel">Últimos 7 días, por qué no cuentan las demás aprobadas (una oferta puede fallar en varios criterios): {failText}.</p>}
 
     <h4 style={{ marginTop: 16 }}>Próximos ajustes</h4>
     {m.adjustments.length === 0 ? <p className="card-meta" data-testid="mission-no-adjustments">Sin ajustes propuestos: ninguna regla se dispara con los datos de hoy.</p>
