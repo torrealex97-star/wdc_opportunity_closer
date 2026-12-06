@@ -2,6 +2,11 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-06 · ciclo 8c (orden: «soluciona todo lo que puedas y déjame el listado»)
+
+- **Resuelto (test rojo→verde):** el enriquecimiento de descripciones sube de 6 a 12 anuncios por pasada (`MAX_PER_PASS`; Google Jobs llegaba con 28 % vacío); las notas de API saltada no se repiten en 24 h (`apistep.mjs`, 3/3).
+- **No resoluble desde la sesión (listado en el informe al dueño):** plan/clave de Apify, claves de InfoJobs y Adzuna, token de Upwork, Bright Data Google Jobs (0 de 21), páginas de empresa paradas desde el 01-dic, hosts de las candidatas gratuitas.
+
 ## 2026-12-06 · ciclo 8b (orden del dueño: arreglar, no parar)
 
 - **Integración:** `main` contiene todo; las ramas `claude/voz-consumo` y `docs/panel-fuentes-aplicado` están a 0 commits por delante. Quedan solo 9 PR de Dependabot (no son del ciclo).

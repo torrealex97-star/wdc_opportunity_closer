@@ -57,7 +57,7 @@ await step('la guarda de URL manda: un host fuera de la lista o una IP no recibe
 await step('máximo de lecturas por pasada: aunque haya 20 pendientes solo se leen y enriquecen 6', async () => {
   seed(); for (let n = 10; n < 30; n++) rows.set(offer(n).id, offer(n));
   const out = await enrichDescriptions({ fetchImpl: async () => new Response(page(long), { status: 200 }) });
-  assert.equal(out.checked, MAX_PER_PASS); assert.equal(out.enriched, MAX_PER_PASS);
+  assert.equal(MAX_PER_PASS, 12, 'Google Jobs llegaba con 28 % sin descripción por el tope de 6 por pasada'); assert.equal(out.checked, MAX_PER_PASS); assert.equal(out.enriched, MAX_PER_PASS);
 });
 
 server.close();

@@ -261,12 +261,12 @@ export async function collectProvider(provider: ApiProvider, via: string, deadli
  * «saltada» = ni se intentó (sin clave o pausada); «fallida» = se intentó y falló o se cortó por tiempo.
  * El motivo se sanea: sin URL ni claves (`app_key=…`) ni la marca `coste_usd=` que el registro cuenta como gasto.
  */
-export const apiSkipNotes = (outcomes: Array<{ provider: string; ok: boolean; error?: string; truncated?: boolean }>): string[] =>
+export const apiSkipNotes = (outcomes: Array<{ provider: string; ok: boolean; error?: string; truncated?: boolean }>, recent: Array<{ note?: string | null }> | null = null): string[] =>
   outcomes.filter(o => !o.ok).map(o => {
     const why = (o.error ?? 'sin motivo').replace(/https?:\/\/\S+/gi, '[url]').replace(/(key|token|secret|pass(word)?|app_id)=\S+/gi, '$1=[oculto]').replace(/coste_usd=/gi, 'coste=');
     const skipped = why === 'Sin clave guardada' || why === 'Fuente pausada';
     return `etapa=api-${o.provider} · ${skipped ? 'saltada' : o.truncated ? 'cortada' : 'fallida'} · ${why}`.slice(0, 300);
-  });
+  }).filter(note => !recent?.some(r => r.note === note)); // misma nota en las últimas 24 h: no se repite
 
 // Reparte el tiempo que queda a partes iguales entre los proveedores que faltan: uno lento no deja sin hueco a los demás.
 export async function collectAll(via: string, only?: ApiProvider, deadline?: number): Promise<CollectOutcome[]> {
