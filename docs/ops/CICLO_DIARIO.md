@@ -2,6 +2,11 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-06 · ciclo 8d (orden: «usa todo lo que puedas de Scrapling, ScrapeGraphAI y Agent Reach»)
+
+- **Scrapling aplicado:** `scripts/scrapling_collect.py` (listado → fichas → JSON-LD `JobPosting`, rol/fecha/caducidad/idioma, estado por sitio), workflow manual `scrapling-collect.yml` (sin cron hasta verificar) y 10 pruebas. Los sitios no están verificados contra las webs reales (proxy de la sesión): primera ejecución manual con `dry_run=1`.
+- **ScrapeGraphAI:** no aplicado, necesita LLM o API de pago (decisión y secreto del dueño). **Agent Reach:** descartado (plataformas chinas y cuentas con sesión). Detalle en `docs/REFERENCIAS_SCRAPERS.md` §7.
+
 ## 2026-12-06 · ciclo 8c (orden: «soluciona todo lo que puedas y déjame el listado»)
 
 - **Resuelto (test rojo→verde):** el enriquecimiento de descripciones sube de 6 a 12 anuncios por pasada (`MAX_PER_PASS`; Google Jobs llegaba con 28 % vacío); las notas de API saltada no se repiten en 24 h (`apistep.mjs`, 3/3).

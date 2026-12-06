@@ -99,3 +99,14 @@ Dueño `C` = lo hace Claude; `P` = lo decide o aporta el propietario. Marcado `[
 3. **job-radar** y **career-site-jobs-scraper:** he leído `maccydee/job-radar` y `unbrowse-ai/career-site-jobs-scraper` por coincidir con la descripción; confirma que son los tuyos.
 4. **Scraper-InfoJobs-Python:** su README no se pudo bajar; si es importante, pásame el enlace o el contenido.
 5. **Dataset de ats-scrapers:** ¿te parece bien que lo consultemos desde Actions? El código es MIT, pero el README no declara licencia para el dato.
+
+## 7. Scrapling, ScrapeGraphAI y Agent Reach (orden del dueño, 2026-12-06)
+
+Leídos los tres repos (README) el 2026-12-06; Scrapling instalado y su API comprobada en este entorno (los portales siguen bloqueados por el proxy: no se probó contra webs reales).
+
+| Herramienta | Licencia | Veredicto | Estado |
+|---|---|---|---|
+| **Scrapling** ([D4Vinci/Scrapling](https://github.com/D4Vinci/Scrapling)) | BSD-3 | **Aplicado.** Cliente HTTP con huella de navegador (`Fetcher`), navegador sigiloso contra Cloudflare (`StealthyFetcher`), selectores adaptativos. Gratis; no pasa por Apify | `scripts/scrapling_collect.py` + `.github/workflows/scrapling-collect.yml` + `tests/test_scrapling_collect.py` (10 pasos). Lee listado → fichas → JSON-LD `JobPosting`; informa el estado de cada sitio. **Los `SITES` (workremoto, remoterocketship, tienequehaberalgomas, es.trabajo.org) no están verificados contra las webs reales**: la primera ejecución manual con `dry_run=1` dice cuáles dan ofertas |
+| **ScrapeGraphAI** ([ScrapeGraphAI/Scrapegraph-ai](https://github.com/ScrapeGraphAI/Scrapegraph-ai)) | MIT (SDK); la API es de pago | **No aplicado: necesita decisión del dueño.** Exige un LLM propio (tokens) o la API gestionada (`SGAI_API_KEY`, créditos): es gasto y secreto, y no se contrata sin orden. Solo para webs sin estructura (JSON-LD) y sin datos de alumnas | Pendiente (T9) |
+| **Agent Reach** ([Panniantong/Agent-Reach](https://github.com/Panniantong/Agent-Reach)) | — | **No aplicado: no aporta ofertas de closer en español.** CLI para que un agente lea Twitter/X, Reddit, YouTube, GitHub, Bilibili, Xiaohongshu, Boss (China) y web; lo útil requiere iniciar sesión en cuentas reales (riesgo de bloqueo y de términos, como linkedin-mcp-server) y está centrado en plataformas chinas. Su lectura web ya la cubre Tavily/Scrapling | Descartado; revisar si se quiere leer Reddit/X con cuenta de servicio |
+
