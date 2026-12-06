@@ -2,7 +2,8 @@
 // cada paso recibe un `deadline` absoluto (epoch ms) acotado por el fin global y comprueba el reloj ANTES de cada llamada
 // externa. Quedarse sin tiempo no es un fallo: el paso se corta, se declara (`truncated`) y el trabajo es idempotente, así que
 // la siguiente ejecución continúa. El total interno debe quedar MUY por debajo de `maxDuration` (arranque en frío, middleware).
-export const DEFAULT_TOTAL_MS = 40_000;
+// 45 s (antes 40): se suman los 5 s del paso de APIs (`API_STEP_MS`) para no quitárselos a la cascada, Apify ni la revisión. Con los 8 s del motor, 53 s de 60.
+export const DEFAULT_TOTAL_MS = 45_000;
 export const MIN_STEP_MS = 3_000;
 // Techo del paso de APIs oficiales (InfoJobs, Adzuna, Jooble). Con 10 s Jooble salía «cortada por presupuesto de tiempo» cada día (3.288 recibidas en 7 días, sin recorrer todas las búsquedas).
 export const API_STEP_MS = 15_000;

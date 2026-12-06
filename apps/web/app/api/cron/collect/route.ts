@@ -45,9 +45,9 @@ export async function GET(request: NextRequest) {
   // Salud del motor ANTES de nada y FUERA del presupuesto de la recogida: es una sola llamada (≤ 8 s) y su
   // aviso no debe depender de que quede tiempo para recoger. Registra la comprobación y avisa por correo al
   // propietario en cuanto el motor se pausa o deja de responder (un aviso por estado). El total del cron sigue
-  // muy por debajo de maxDuration (60 s): 8 s aquí + 40 s de presupuesto.
+  // muy por debajo de maxDuration (60 s): 8 s aquí + 45 s de presupuesto.
   const engineAlert = await checkEngine({ by: 'cron' }).catch(failed('engine_alert', null));
-  // Un solo reloj para todo el cron (40 s de 60): cada paso recibe su fin, comprueba el reloj antes de cada llamada externa y, si se
+  // Un solo reloj para todo el cron (45 s de 60): cada paso recibe su fin, comprueba el reloj antes de cada llamada externa y, si se
   // queda sin tiempo, se corta y lo DECLARA (`truncated`). Todo es idempotente: la siguiente ejecución continúa. Orden por prioridad:
   // datos nuevos (APIs oficiales → Google Jobs, que cuesta por búsqueda) → lo ya pagado en Apify →
   // vigencia (las más antiguas primero) → revisor IA (shadow).

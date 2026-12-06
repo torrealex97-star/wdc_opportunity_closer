@@ -6,6 +6,7 @@ Un bloque por día, el más reciente arriba: auditoría con cifras reales, decis
 
 - **Integración:** `main` contiene todo; las ramas `claude/voz-consumo` y `docs/panel-fuentes-aplicado` están a 0 commits por delante. Quedan solo 9 PR de Dependabot (no son del ciclo).
 - **APIs oficiales (test rojo→verde, `tests/admin-auth/apistep.mjs`):** el paso de APIs sube de 10 a 15 s (`API_STEP_MS`; Jooble salía «cortada por presupuesto de tiempo» cada día) y toda API que se salta (sin clave, pausada, fallida) deja su nota `etapa=api-<proveedor> · saltada · <motivo>` en el registro del cron; antes InfoJobs y Adzuna no dejaban rastro.
+- **Code review (PR #231), corregido:** el total del cron sube de 40 a 45 s para pagar los 5 s extra de las APIs sin quitárselos a Apify ni a la revisión (motor 8 s + 45 s < 60 s); las notas se saneadas (sin URL, claves ni `coste_usd=`) y distinguen «saltada», «fallida» y «cortada»; `apistep.mjs` entra en `run.sh` (antes no corría en CI).
 - **Diagnóstico sin tocar, pendiente de datos:** Bright Data Google Jobs devuelve 0 en 21 ejecuciones (es el primer eslabón de la cadena Bright Data → JSearch → SerpApi y la cadena sigue entregando por SerpApi, así que no se apaga: hace falta medir otra variante de URL con la sesión alcanzable). Apify sigue en 0 por el plan (decisión del dueño).
 
 ## 2026-12-06 · ciclo 8 (tarea programada, Anexo B)

@@ -256,9 +256,17 @@ export async function collectProvider(provider: ApiProvider, via: string, deadli
   } catch (err) { return { provider, ok: false, error: (err as Error).message }; }
 }
 
-/** Notas para el registro del cron de las APIs que NO recogieron (sin clave, pausadas, fallidas): antes se callaban y no dejaban rastro. */
-export const apiSkipNotes = (outcomes: Array<{ provider: string; ok: boolean; error?: string }>): string[] =>
-  outcomes.filter(o => !o.ok).map(o => `etapa=api-${o.provider} · saltada · ${o.error ?? 'sin motivo'}`.slice(0, 300));
+/**
+ * Notas para el registro del cron de las APIs que NO recogieron. Antes se callaban y no dejaban rastro.
+ * «saltada» = ni se intentó (sin clave o pausada); «fallida» = se intentó y falló o se cortó por tiempo.
+ * El motivo se sanea: sin URL ni claves (`app_key=…`) ni la marca `coste_usd=` que el registro cuenta como gasto.
+ */
+export const apiSkipNotes = (outcomes: Array<{ provider: string; ok: boolean; error?: string; truncated?: boolean }>): string[] =>
+  outcomes.filter(o => !o.ok).map(o => {
+    const why = (o.error ?? 'sin motivo').replace(/https?:\/\/\S+/gi, '[url]').replace(/(key|token|secret|pass(word)?|app_id)=\S+/gi, '$1=[oculto]').replace(/coste_usd=/gi, 'coste=');
+    const skipped = why === 'Sin clave guardada' || why === 'Fuente pausada';
+    return `etapa=api-${o.provider} · ${skipped ? 'saltada' : o.truncated ? 'cortada' : 'fallida'} · ${why}`.slice(0, 300);
+  });
 
 // Reparte el tiempo que queda a partes iguales entre los proveedores que faltan: uno lento no deja sin hueco a los demás.
 export async function collectAll(via: string, only?: ApiProvider, deadline?: number): Promise<CollectOutcome[]> {

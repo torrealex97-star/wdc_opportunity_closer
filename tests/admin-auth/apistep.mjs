@@ -2,7 +2,7 @@
 // Uso: node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/apistep.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { API_STEP_MS, DEFAULT_TOTAL_MS, REVIEW_RESERVE_MS, MIN_STEP_MS } from '../../apps/web/lib/cronBudget.ts';
+import { API_STEP_MS, APIFY_RESERVE_MS, DEFAULT_TOTAL_MS, REVIEW_RESERVE_MS, MIN_STEP_MS, reservePlan, totalFromEnv } from '../../apps/web/lib/cronBudget.ts';
 import { apiSkipNotes } from '../../apps/web/lib/collectors.ts';
 
 const results = [];
@@ -10,7 +10,11 @@ const step = (name, fn) => { try { fn(); results.push(['PASS', name]); } catch (
 
 step('las APIs oficiales tienen 15 s (con 10 s Jooble salía «cortada por presupuesto de tiempo» cada día) y dejan hueco al resto del cron', () => {
   assert.equal(API_STEP_MS, 15_000);
-  assert.ok(DEFAULT_TOTAL_MS - API_STEP_MS - REVIEW_RESERVE_MS >= MIN_STEP_MS * 3, 'tras las APIs queda reloj para cascada, Apify y revisión');
+  // Peor día: las APIs gastan sus 15 s. Lo que queda debe cubrir las reservas de Apify y de la revisión y aún dejar 2 pasos de cascada.
+  assert.equal(DEFAULT_TOTAL_MS, 45_000); assert.equal(totalFromEnv({}), 45_000);
+  assert.ok(DEFAULT_TOTAL_MS - API_STEP_MS - reservePlan(true).start >= MIN_STEP_MS * 2, 'tras las APIs queda reloj para la cascada');
+  assert.equal(reservePlan(true).start, APIFY_RESERVE_MS + REVIEW_RESERVE_MS);
+  assert.ok(8_000 + DEFAULT_TOTAL_MS <= 55_000, 'motor (8 s) + cron muy por debajo de maxDuration (60 s)');
   const src = readFileSync(new URL('../../apps/web/app/api/cron/collect/route.ts', import.meta.url), 'utf8');
   assert.match(src, /collectAll\('cron', undefined, budget\.deadline\(API_STEP_MS\)\)/);
 });
@@ -22,7 +26,10 @@ step('una API sin clave, pausada o fallida deja su nota en el registro del cron;
     { provider: 'jooble', ok: true, received: 10, accepted: 10 },
   ]);
   assert.deepEqual(notes, ['etapa=api-infojobs · saltada · Sin clave guardada', 'etapa=api-adzuna · saltada · Fuente pausada']);
-  assert.equal(apiSkipNotes([{ provider: 'x', ok: false }])[0], 'etapa=api-x · saltada · sin motivo');
+  const fail = apiSkipNotes([{ provider: 'adzuna', ok: false, error: 'HTTP 401 https://api.adzuna.com/v1?app_id=AAA&app_key=BBB coste_usd=1' }, { provider: 'jooble', ok: false, error: 'Sin tiempo en el presupuesto', truncated: true }]);
+  assert.match(fail[0], /^etapa=api-adzuna · fallida · HTTP 401 \[url\] coste=1$/, 'ni URL ni claves ni marca de gasto');
+  assert.doesNotMatch(fail[0], /AAA|BBB|coste_usd/); assert.match(fail[1], /^etapa=api-jooble · cortada · /);
+  assert.equal(apiSkipNotes([{ provider: 'x', ok: false }])[0], 'etapa=api-x · fallida · sin motivo');
   const src = readFileSync(new URL('../../apps/web/app/api/cron/collect/route.ts', import.meta.url), 'utf8');
   assert.match(src, /apiSkipNotes\(outcomes\)/);
 });
