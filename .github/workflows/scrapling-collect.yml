@@ -1,0 +1,47 @@
+name: Scrapling collect
+# Webs de empleo sin API que la nube del panel no lee (Cloudflare, listados HTML): Scrapling + JSON-LD JobPosting -> borradores. Gratuito.
+# Secretos: INGEST_URL (https://<dominio>/api/ingest) e INGEST_TOKEN. La primera vez, lanzar a mano con dry_run=1 y mirar el estado por sitio.
+# SIN cron hasta verificar los sitios: tras una ejecución manual con dry_run=1 que dé ofertas, añadir `schedule: - cron: '17 5 * * *'`.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Solo buscar y mostrar, sin enviar (1 = sí)'
+        default: '1'
+      stealth:
+        description: 'Navegador sigiloso de Scrapling para Cloudflare (1 = sí)'
+        default: '0'
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install "scrapling[fetchers]==0.5.3"
+      - name: Navegador sigiloso (solo si se pide)
+        if: github.event.inputs.stealth == '1'
+        run: scrapling install
+      - name: Recoger y enviar borradores
+        env:
+          INGEST_URL: ${{ secrets.INGEST_URL }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || '1' }}
+          STEALTH: ${{ github.event.inputs.stealth || '0' }}
+        run: |
+          set -o pipefail
+          ARGS=""
+          [ "$DRY_RUN" = "1" ] && ARGS="$ARGS --dry-run"
+          [ "$STEALTH" = "1" ] && ARGS="$ARGS --stealth"
+          python scripts/scrapling_collect.py $ARGS 2>&1 | tee scrapling.log
+      - name: Resumen (estado por sitio)
+        if: always()
+        run: |
+          echo '### Scrapling' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          tail -20 scrapling.log >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo 'sin salida' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
