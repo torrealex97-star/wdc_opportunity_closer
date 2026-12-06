@@ -117,7 +117,9 @@ step('coste en peticiones por fuente: se usa para aplazar, no para recortar ofer
   assert.equal(t.fetchCost({ kind: 'freehire', region: 'es' }), 14);
   assert.equal(t.fetchCost({ kind: 'freehire', region: 'latam' }), 6);
   assert.equal(t.fetchCost({ kind: 'freehire', region: 'es', terms: true, termsPerRun: 3 }), 14);
-  assert.equal(t.fetchCost({ kind: 'himalayas', terms: true, termsPerRun: 3 }), 3);
+  // Himalayas reintenta cada término (2026-12-06: los 4 del 07:49Z cayeron con HTTP 429 desde la IP
+  // del Worker), así que declara dos peticiones por término.
+  assert.equal(t.fetchCost({ kind: 'himalayas', terms: true, termsPerRun: 3 }), 6);
   assert.equal(t.fetchCost({ kind: 'jobtoday-cities', paths: ['a', 'b', 'c'] }), 3);
   assert.equal(t.fetchCost({ kind: 'getonbrd' }), 2);
   assert.equal(t.fetchCost({ kind: 'jobtoday' }), 1);

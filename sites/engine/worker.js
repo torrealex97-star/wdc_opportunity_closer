@@ -6,6 +6,12 @@
 const ORG = 'cloud-wdc';
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125 Safari/537.36';
 const COLLECTION_INTERVAL_MS = 6 * 60 * 60 * 1000; // refresco si la última recogida > 6 h
+// Tope de TIEMPO de la pasada que se lanza desde una lectura con `ctx.waitUntil`. La plataforma corta
+// esas tareas 30 s después de responder: una pasada completa (40 fuentes, ~110 s en el POST) moría a
+// mitad y dejaba el run en `running` para siempre, con el embudo en «—». Medido el 2026-12-06: cinco
+// runs (15:20–15:43Z) muertos a los 18–22 s, los cinco en `fuente:freehire-latam-closer`. El tope deja
+// margen a la fuente más lenta (15 s de `timeout`): 12 + 15 = 27 s < 30 s.
+const WAIT_UNTIL_BUDGET_MS = 12000;
 const MAX_ITEMS_PER_SOURCE = 300;
 // Vigencia del catálogo: ventana de 10 días; el refresco (escrita D1) solo se
 // paga cuando la ventana queda a punto de vencer (< REFRESH_AHEAD_MS de vida).
@@ -110,6 +116,18 @@ async function freehireGate() {
   freehireGatedAt = Date.now() + FREEHIRE_GLOBAL_SPACING_MS;
 }
 
+// Ritmo GLOBAL del dominio de Workable: sus dos fuentes (`workable-es` y `workable-latam`) corren
+// seguidas y la segunda pedía en el mismo instante que la primera. El 2026-12-06 las dos cayeron con
+// HTTP **429** en su primer término (`sdr@Spain` y `sdr@Mexico`) mientras la misma API respondía 200
+// desde otra IP: es límite por IP, no caída. Se les da aire entre peticiones y dos reintentos.
+const WORKABLE_GLOBAL_SPACING_MS = 1500;
+let workableGatedAt = 0;
+async function workableGate() {
+  const now = Date.now();
+  if (now < workableGatedAt) await sleep(workableGatedAt - now);
+  workableGatedAt = Date.now() + WORKABLE_GLOBAL_SPACING_MS;
+}
+
 // Presupuesto de detalles de SmartRecruiters (`detailBudget`): una sola definición para el extractor y
 // para `fetchCost`. Si divergen, el planificador reserva peticiones que no existen o se queda corto y la
 // invocación muere con «Too many subrequests».
@@ -122,11 +140,14 @@ function fetchCost(source) {
   // Workable reintenta cada búsqueda; SmartRecruiters reintenta la búsqueda y NO los detalles (un detalle
   // caído se cuenta y la oferta se omite: reintentarlo costaría más que perderla en esta pasada, y el
   // planificador ya reanuda la fuente en la siguiente).
-  if (source.kind === 'workable') return (source.termsPerRun || 2) * 2;
+  // Workable pacea el dominio y reintenta dos veces por término: tres peticiones por término.
+  if (source.kind === 'workable') return (source.termsPerRun || 2) * 3;
   if (source.kind === 'smartrecruiters') return 2 + srDetailBudget(source);
   // openradar reintenta UNA vez un timeout transitorio (medido 2026-12-05: los tres términos del día
   // murieron con «The operation was aborted due to timeout»): dos peticiones por término.
   if (source.kind === 'openradar') return (source.termsPerRun || 3) * 2;
+  // Himalayas reintenta cada término una vez (429 documentado el 2026-12-06): dos por término.
+  if (source.kind === 'himalayas') return (source.termsPerRun || 4) * 2;
   if (source.kind === 'freehire') {
     const searches = source.terms ? (source.termsPerRun || 3) : (source.region === 'latam' ? 1 : 3);
     // +FREEHIRE_DATA_PAGES por término: las páginas de datos que se piden si la API responde 429 (el
@@ -583,10 +604,15 @@ async function sourceHimalayas(source = {}) {
   // Términos del vocabulario (rotan por día). Cada término es una búsqueda pública: si una
   // falla, las demás siguen y lo traído se ingiere; sólo si fallan TODAS la fuente se declara
   // caída (un fallo no puede esconder los resultados buenos de los otros términos).
+  // 2026-12-06: la pasada de las 07:49Z se cayó con `ningún término respondió (…: HTTP 429)`. La
+  // fuente limita por IP y el Worker comparte la de egreso, así que los 4 términos en ráfaga se
+  // comieron el límite. Se le da el mismo aire que a FreeHire —pausa entre términos y un reintento
+  // que respeta `Retry-After`— y el coste se declara en `fetchCost` (2 por término).
   const seen = new Set(); const all = []; const errors = [];
-  for (const term of pickTerms(source.termsPerRun || 3)) {
+  for (const [index, term] of pickTerms(source.termsPerRun || 3).entries()) {
+    if (index > 0) await sleep(1200);
     try {
-      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`));
+      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, 15000, { retry: 1, backoffMs: 1500, retryAfterMaxMs: 5000 }));
       for (const j of (data.jobs || data || []).slice(0, 100)) {
         const external = String(pick(j, 'id', 'jobId', 'slug') || j.title || '');
         if (!external || seen.has(external)) continue;
@@ -1107,9 +1133,10 @@ async function sourceWorkable(source = {}) {
     const term = terms[i];
     const country = locations[(i + shift) % locations.length];
     try {
+      await workableGate();
       const data = JSON.parse(await fetchText(
         `https://jobs.workable.com/api/v1/jobs?query=${encodeURIComponent(term)}&location=${encodeURIComponent(country)}`,
-        20000, { retry: 1 }));
+        20000, { retry: 2, backoffMs: 2000, retryAfterMaxMs: 6000 }));
       for (const j of (data.jobs || [])) {
         if (!j?.title) continue;
         if (!j.url) { countFiltered(source.code, 'sin_url'); continue; }
@@ -1234,7 +1261,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -2690,6 +2717,15 @@ function markStaleSources(states, phase) {
     : state);
 }
 
+// ¿La última pasada dejó fuentes sin medir (aplazadas, cortadas o sin empezar)? Sirve para no esperar
+// las 6 h del intervalo cuando todavía queda cola: la pasada de fondo acotada aplaza, y la siguiente
+// lectura retoma por lo aplazado (van primero en `planRun`).
+function hasPendingSources(sourcesJson) {
+  try {
+    return (JSON.parse(sourcesJson || '[]') || []).some(state => state && ['deferred', 'truncated', 'queued'].includes(state.status));
+  } catch { return false; }
+}
+
 // Cierra los runs colgados. El UPDATE lleva `AND status='running'` para no pisar una pasada que se
 // reanudó entre la lectura y la escritura: si ya no está en `running`, no se toca nada.
 async function sweepStaleRuns(db, { nowMs = Date.now(), leaseMs = RUN_LEASE_MS, limit = 5 } = {}) {
@@ -2731,8 +2767,12 @@ function funnelSourceRow(row, post, lease) {
   };
 }
 
-async function runCollection(env, force = false) {
+async function runCollection(env, force = false, opts = {}) {
   const db = env.DB;
+  // Presupuesto de tiempo de ESTA pasada (0 = sin tope, como el `POST /api/collect`, que sí puede
+  // durar los ~110 s que necesita el barrido completo).
+  const timeBudgetMs = Number(opts?.timeBudgetMs) > 0 ? Number(opts.timeBudgetMs) : 0;
+  const runDeadline = timeBudgetMs ? Date.now() + timeBudgetMs : 0;
   await ensureSchema(db);
   const leaseMs = runLeaseMs(env);
   // Antes de decidir nada: cerrar lo colgado. Si no, su fila se queda `running` para siempre y el
@@ -2768,7 +2808,9 @@ async function runCollection(env, force = false) {
   ).bind(ORG).first();
   if (!force && last?.completed_at) {
     const age = Date.now() - Date.parse(last.completed_at);
-    if (Number.isFinite(age) && age < COLLECTION_INTERVAL_MS) return { skipped: true, last_run: last };
+    // Una pasada que se aplazó a sí misma no cuenta como «recogida hecha»: si se esperara el
+    // intervalo de 6 h, lo aplazado aguantaría medio día. Sin nada pendiente, sí se espera.
+    if (Number.isFinite(age) && age < COLLECTION_INTERVAL_MS && !hasPendingSources(last?.sources)) return { skipped: true, last_run: last };
   }
   if (!force) {
     // Una recogida en curso (lecturas simultáneas) no se duplica: cada pasada repetiría fetches y
@@ -2819,6 +2861,12 @@ async function runCollection(env, force = false) {
   // la reconstrucción de tablas de la forma barata.
   let wrote = migration.writes;
   for (const source of ordered) {
+    // Corte por tiempo ANTES de empezar la fuente: lo que no se empezó se aplaza CON su causa. Dejar
+    // que la plataforma mate la invocación deja el run `running` y la fuente sin medir ni declarar.
+    if (runDeadline && Date.now() >= runDeadline) {
+      setState(source.code, { status: 'deferred', warning: `Aplazada: no cabe en los ${Math.round(timeBudgetMs / 1000)} s de una pasada de fondo (la retoma la siguiente lectura)` });
+      continue;
+    }
     const cost = fetchCost(source);
     if (spent + cost > budget) {
       setState(source.code, { status: 'deferred', warning: `Aplazada: no cabe en el presupuesto de ${budget} peticiones de esta ejecución (abre la siguiente pasada)` });
@@ -13041,15 +13089,17 @@ async function route(request, env, ctx) {
     }
     if (url.pathname === '/api/offers') {
       // Refresco perezoso: si la última recogida es vieja, lanza una en segundo plano sin bloquear la lectura.
-      ctx.waitUntil(runCollection(env).catch(logFail('collection_failed')));
+      // Acotada por tiempo: `waitUntil` muere 30 s después de responder y una pasada completa no cabe.
+      ctx.waitUntil(runCollection(env, false, { timeBudgetMs: WAIT_UNTIL_BUDGET_MS }).catch(logFail('collection_failed')));
       return handleOffers(request, env, url);
     }
     if (url.pathname === '/v1/opportunities/search') {
       // Refresco perezoso en la superficie de la alumna (elección del operador 2026-10-15,
       // mientras el schema de Sites deploy no acepte `crons`): una lectura con la última
       // recogida >6 h lanza la recogida en 2º plano. El umbral anti-duplicados interno de
-      // runCollection (6 h) evita que dos lecturas juntas paguen dos veces.
-      ctx.waitUntil(runCollection(env).catch(logFail('collection_failed')));
+      // runCollection (6 h) evita que dos lecturas juntas paguen dos veces, y el tope de tiempo
+      // (`WAIT_UNTIL_BUDGET_MS`) impide que la plataforma la mate a los 30 s.
+      ctx.waitUntil(runCollection(env, false, { timeBudgetMs: WAIT_UNTIL_BUDGET_MS }).catch(logFail('collection_failed')));
     }
     if (url.pathname === '/api/status') return handleStatus(env);
     // Exportación para mover la base a otra cuenta (solo ADMIN_TOKEN, solo lectura).

@@ -106,7 +106,11 @@ assert.equal(t.SOURCES.length, 40, 'el catálogo del motor tiene 40 fuentes: si 
 //    2026-11-13: el plan B de FreeHire (`/jobs/__data.json`) pasa a 3 páginas por término, que es lo
 //    que de verdad trae las ofertas mientras la API esté en 429 → 109 de coste declarado (+3 de openradar).
 //    2026-12-05: openradar declara el reintento del timeout (3 términos × 2) → +3 de coste.
-assert.equal(TOTAL_COST, 129, 'coste medido del barrido completo: 129 subrequests de fetch');
+//    2026-12-06: Himalayas reintenta cada término (el 07:49Z cayeron los 4 con HTTP 429 desde la IP del
+//    Worker) → 4 términos × 2 = 8, +4 de coste declarado.
+//    2026-12-06 (misma pasada): Workable pacea el dominio y reintenta dos veces por término → 2 términos
+//    × 3 en cada una de sus dos fuentes, +4 de coste declarado.
+assert.equal(TOTAL_COST, 137, 'coste medido del barrido completo: 137 subrequests de fetch');
 for (const source of t.SOURCES) {
   // Tope 32 desde el plan B de FreeHire: sus fuentes declaran también las tres páginas de datos por
   // término (las que se piden cuando la API responde 429 por la IP compartida del Worker).
@@ -224,3 +228,52 @@ for (const source of t.SOURCES) {
 }
 
 console.log('PASS  motor: presupuesto de subrequests por plan (16 → 966) y barrido completo en una pasada');
+
+// 8) Presupuesto de TIEMPO de la pasada de fondo (2026-12-06): la que lanza una lectura con
+//    `ctx.waitUntil` muere 30 s después de responder, así que va acotada por reloj y lo que no cabe
+//    se APLAZA con su causa. Cinco runs de producción (15:20–15:43Z) murieron a los 18–22 s con las
+//    40 fuentes en `queued` y el embudo en «—»: la fila se quedaba `running` y nadie sabía dónde.
+{
+  const realFetch = globalThis.fetch;
+  const realNow = Date.now;
+  let pedidas = 0;
+  // Reloj que avanza 100 ms en cada lectura: el presupuesto de 50 ms se agota en la primera vuelta y
+  // la prueba no depende de que el bucle tarde más de un milisegundo en arrancar.
+  let reloj = realNow();
+  Date.now = () => (reloj += 100);
+  globalThis.fetch = async () => { pedidas += 1; throw new Error('ninguna fuente debe pedirse con el reloj agotado'); };
+  try {
+    const db = fakeDb();
+    const result = await t.runCollection({ DB: db, MAX_SUBREQUESTS: '1000' }, true, { timeBudgetMs: 50 });
+    const aplazadas = result.sources.filter(s => s.status === 'deferred');
+    assert.equal(aplazadas.length, t.SOURCES.length, 'lo que no se pudo empezar queda aplazado, no en queued');
+    assert.match(aplazadas[0].warning, /pasada de fondo/, 'cada aplazada dice por qué');
+    assert.equal(pedidas, 0, 'sin tiempo no se pide ni una fuente');
+    assert.equal(result.subrequests.spent, 0, 'ni una petición gastada');
+    const final = db.log.filter(e => e.kind === 'run' && /UPDATE collection_runs SET status=\?/.test(e.sql));
+    assert.equal(final.length, 1, 'el run se cierra: no deja la fila en `running` para siempre');
+    assert.equal(final[0].args[0], 'completed', 'cierra como completed, con lo aplazado declarado en el estado');
+  } finally { globalThis.fetch = realFetch; Date.now = realNow; }
+}
+
+// 9) Lo aplazado NO espera las 6 h del intervalo: la siguiente lectura lo retoma (va primero en
+//    `planRun`). Solo una pasada sin cola deja la ventana cerrada.
+{
+  const nowIso = new Date().toISOString();
+  const run = sources => ({ id: 'run-x', day: '2026-12-06', status: 'completed', created_at: nowIso, completed_at: nowIso, sources: JSON.stringify(sources) });
+  assert.equal(t.hasPendingSources(JSON.stringify([{ code: 'a', status: 'deferred' }])), true);
+  assert.equal(t.hasPendingSources(JSON.stringify([{ code: 'a', status: 'truncated' }])), true);
+  assert.equal(t.hasPendingSources(JSON.stringify([{ code: 'a', status: 'completed' }])), false);
+  assert.equal(t.hasPendingSources('no es json'), false, 'un estado ilegible no bloquea la recogida');
+
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('', { status: 200 });
+  try {
+    const limpio = await t.runCollection({ DB: fakeDb({ run: run([{ code: 'a', status: 'completed' }]) }) }, false);
+    assert.equal(limpio.skipped, true, 'sin cola, la recogida reciente manda y no se repite');
+    const conCola = await t.runCollection({ DB: fakeDb({ run: run([{ code: 'a', status: 'deferred' }]) }), MAX_SUBREQUESTS: '1000' }, false);
+    assert.notEqual(conCola.skipped, true, 'con fuentes aplazadas la pasada nueva sí corre');
+  } finally { globalThis.fetch = realFetch; }
+}
+
+console.log('PASS  presupuesto: subrequests por pasada, aplazadas declaradas, y tope de tiempo de la pasada de fondo');
