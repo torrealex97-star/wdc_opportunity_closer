@@ -10,6 +10,7 @@ import ApisTab from './ApisTab';
 import VoicePanel from './VoicePanel';
 import CatalogTab from './CatalogTab';
 import ExternalTab from './ExternalTab';
+import InboxTab from './InboxTab';
 import QuickReview from './QuickReview';
 import StudentsTab from './StudentsTab';
 import SourceScorecard from './SourceScorecard';
@@ -189,13 +190,15 @@ const MODULE_ICON: Record<Exclude<Group, 'Equipo'>, React.ReactNode> = {
   'Centro de mando': <LayoutDashboard size={18} />, 'Bandeja de revisión': <ListChecks size={18} />, 'Motor de fuentes': <Globe2 size={18} />, 'Reglas e infraestructura': <Plug size={18} />, 'Voz': <Mic size={18} />,
 };
 
-const TABS: Array<{ id: Tab; label: string; group: Group; icon: React.ReactNode; eyebrow: string; title: string; lead: string }> = [
+// `hidden`: la pantalla existe como enlace (se conservan `#quick` y `#review`, que otros sitios y pruebas ya
+// usan) pero no se anuncia como pestaña propia: es una VISTA de la Bandeja (incremento 3), no otra pantalla.
+const TABS: Array<{ id: Tab; label: string; group: Group; icon: React.ReactNode; eyebrow: string; title: string; lead: string; hidden?: boolean }> = [
   { id: 'summary', group: 'Centro de mando', label: 'Resumen', icon: <LayoutDashboard size={18} />, eyebrow: 'TU OBJETIVO', title: 'Cómo vamos.', lead: 'Cuántas ofertas de closer en España ven ya las alumnas y qué toca hacer para llegar a 20.' },
   { id: 'inbox', group: 'Bandeja de revisión', label: 'Bandeja', icon: <ListChecks size={18} />, eyebrow: 'GESTIÓN POR EXCEPCIÓN', title: 'Resuelve solo las dudas.', lead: 'Lo claro se publica solo. Aquí queda lo que una persona debe mirar, con el motivo exacto de cada duda.' },
-  { id: 'quick', group: 'Bandeja de revisión', label: 'Revisión rápida', icon: <ListChecks size={18} />, eyebrow: 'MUCHAS OFERTAS, POCOS CLICS', title: 'Revisa en bloque.', lead: 'Filtra por perfil, verifica la vigencia y aprueba varias a la vez. Todo se puede deshacer.' },
+  { id: 'quick', group: 'Bandeja de revisión', label: 'Bandeja', hidden: true, icon: <ListChecks size={18} />, eyebrow: 'GESTIÓN POR EXCEPCIÓN', title: 'Resuelve solo las dudas.', lead: 'Lo claro se publica solo. Aquí queda lo que una persona debe mirar, con el motivo exacto de cada duda.' },
   { id: 'external', group: 'Motor de fuentes', label: 'Recogida y reglas', icon: <Globe2 size={18} />, eyebrow: 'APIS OFICIALES, JOBSPY Y GOOGLE JOBS', title: 'Ofertas de España y del mercado en dólares.', lead: 'Lo que cumple las reglas (perfil, mercado, español, puntuación y enlace vivo) se aprueba solo, hasta 100 al día. Lo que no, queda aquí: esta es tu cola de excepciones.' },
   { id: 'apify', group: 'Motor de fuentes', label: 'Búsqueda automática', icon: <CloudCog size={18} />, eyebrow: 'MÁS OFERTAS SIN TRABAJO MANUAL', title: 'Buscar ofertas.', lead: 'Elige en qué portales de empleo buscar. Si un buscador falla, la app prueba otro sola; lo encontrado entra como borrador para que lo apruebes.' },
-  { id: 'review', group: 'Bandeja de revisión', label: 'Revisión una a una', icon: <FileCheck2 size={18} />, eyebrow: 'DE LA OFERTA BRUTA A LA OPORTUNIDAD', title: 'Revisar a fondo lo que lo merece.', lead: 'Las ofertas claras ya entran solas por reglas; aquí publicas o retiras las que necesitan criterio, y cada guardado crea una versión nueva e inmutable.' },
+  { id: 'review', group: 'Bandeja de revisión', label: 'Bandeja', hidden: true, icon: <FileCheck2 size={18} />, eyebrow: 'GESTIÓN POR EXCEPCIÓN', title: 'Resuelve solo las dudas.', lead: 'Lo claro se publica solo. Aquí queda lo que una persona debe mirar, con el motivo exacto de cada duda.' },
   { id: 'catalog', group: 'Bandeja de revisión', label: 'Probar ofertas', icon: <Search size={18} />, eyebrow: 'LO QUE RECOGE EL MOTOR', title: 'Prueba las ofertas.', lead: 'Mira todo el catálogo o lo que vería una alumna ahora mismo con los mismos filtros.' },
   { id: 'engine', group: 'Motor de fuentes', label: 'Panel de fuentes', icon: <Globe2 size={18} />, eyebrow: 'DE DÓNDE VIENEN LAS OFERTAS', title: 'Todas las fuentes, en una tabla.', lead: 'De pago, gratuitas y de empresas: cómo está conectada cada una, qué ha recogido y qué ha costado.' },
   { id: 'sources', group: 'Motor de fuentes', label: 'Fuentes', icon: <Activity size={18} />, eyebrow: 'TU MESA DE TRABAJO', title: 'Fuentes de datos.', lead: 'Estado real de cada fuente, sus vías por coste y la guía para conectar la que falte. Sin clave no hay conexión.' },
@@ -272,7 +275,7 @@ export default function AdminShell() {
           const inside = current.group === group;
           const target = (lastIn[group] && tabs.some(t => t.id === lastIn[group]) ? lastIn[group] : tabs[0].id) as Tab;
           return <div className="nav-group" key={group}>
-            <button className={inside ? 'nav active' : 'nav'} aria-current={inside ? 'page' : undefined} title={tabs.map(t => t.label).join(' · ')} onClick={() => go(target)}>{MODULE_ICON[group]} {group}</button>
+            <button className={inside ? 'nav active' : 'nav'} aria-current={inside ? 'page' : undefined} title={tabs.filter(t => !t.hidden).map(t => t.label).join(' · ')} onClick={() => go(target)}>{MODULE_ICON[group]} {group}</button>
           </div>;
         }
         return <div className="nav-group" key={group}>
@@ -286,22 +289,23 @@ export default function AdminShell() {
     </aside>
     <div className="main-shell">
       <header className="topbar"><div>Women Digital Closer <ChevronRight size={14} /> <strong>{current.label}</strong></div>
-        <label className="admin-jump">Sección<select value={tab} onChange={e => go(e.target.value as Tab)}>{GROUPS.map(group => <optgroup label={group} key={group}>{TABS.filter(t => t.group === group).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}</select></label>
+        <label className="admin-jump">Sección<select value={tab} onChange={e => go(e.target.value as Tab)}>{GROUPS.map(group => <optgroup label={group} key={group}>{TABS.filter(t => t.group === group && !t.hidden).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}</select></label>
         <a className="local-badge" href="/" target="_blank" rel="noopener noreferrer" aria-label="Ver la app de alumnas" title="Ver la app de alumnas"><BriefcaseBusiness size={14} /> Ver la app</a></header>
       <main>
-        {current.group !== 'Equipo' && TABS.filter(t => t.group === current.group).length > 1 && <div className="practice-rooms" role="tablist" aria-label={`Pantallas de ${current.group}`} style={{ marginBottom: 16 }}>
-          {TABS.filter(t => t.group === current.group).map(t => <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} className={`practice-room-tab ${t.id === tab ? 'is-active' : ''}`} onClick={() => go(t.id)}>{t.icon}{t.label}</button>)}
+        {current.group !== 'Equipo' && TABS.filter(t => t.group === current.group && !t.hidden).length > 1 && <div className="practice-rooms" role="tablist" aria-label={`Pantallas de ${current.group}`} style={{ marginBottom: 16 }}>
+          {TABS.filter(t => t.group === current.group && !t.hidden).map(t => <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} className={`practice-room-tab ${t.id === tab ? 'is-active' : ''}`} onClick={() => go(t.id)}>{t.icon}{t.label}</button>)}
         </div>}
         <div className="page-heading"><div><span className="eyebrow">{current.eyebrow}</span><h1>{current.title}</h1><p>{current.lead}</p></div></div>
         {/* El aviso del motor vive aquí, no dentro de una pestaña: si el motor se pausa o deja de responder,
             el operador lo ve en cualquiera de ellas sin ir a buscarlo a «Fuentes». */}
         <EngineAlertBanner go={() => go('sources')} />
         {tab === 'summary' && <SummaryTab go={go} onSessionLost={lost} />}
-        {tab === 'inbox' && <ExternalTab embedded owner={me.role === 'owner'} onSessionLost={lost} />}
-        {tab === 'quick' && <QuickReview onSessionLost={lost} />}
+        {(tab === 'inbox' || tab === 'quick' || tab === 'review') && <InboxTab
+          view={tab === 'quick' ? 'bloque' : tab === 'review' ? 'motor' : 'externas'}
+          go={view => go(view === 'bloque' ? 'quick' : view === 'motor' ? 'review' : 'inbox')}
+          owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'external' && <ExternalTab owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'apify' && <><ApifyTab owner={me.role === 'owner'} onSessionLost={lost} goApis={() => go('apis')} /><SourceTargets owner={me.role === 'owner'} onSessionLost={lost} /></>}
-        {tab === 'review' && <CloudAdminPanel onSessionLost={lost} />}
         {tab === 'catalog' && <CatalogTab onSessionLost={lost} />}
         {tab === 'engine' && <SourcesEngine onSessionLost={lost} go={go} />}
         {tab === 'sources' && <SourcesTab onSessionLost={lost} onOpenApis={() => go('apis')} owner={me.role === 'owner'} go={tab => go(tab)} />}

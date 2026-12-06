@@ -136,13 +136,13 @@ export default function QuickReview({ onSessionLost }: { onSessionLost: () => vo
       <button disabled={!chosen.length || working !== ''} onClick={() => void run('withdraw')}>Retirar</button>
     </div>
     {busy ? <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando…</p> : !rows.length ? <div className="empty"><h3>No hay ofertas con estos filtros.</h3><p className="card-meta">Cambia el estado o el perfil, o espera a la próxima recogida.</p></div> : <div className="table-wrap"><table className="data-table">
-      <thead><tr><th style={{ width: 36 }}><input type="checkbox" aria-label="Seleccionar todas las visibles" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map(r => r.id)))} /></th><th>Oferta</th><th>Perfil</th><th>Ubicación</th><th>Fuente</th><th>Resultado</th><th /></tr></thead>
+      <thead><tr><th style={{ width: 36 }}><input type="checkbox" aria-label="Seleccionar todas las visibles" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map(r => r.id)))} /></th><th>Oferta</th><th>Perfil</th><th>Ubicación</th><th>Origen</th><th>Resultado</th><th /></tr></thead>
       <tbody>{rows.map(r => { const family = roleFromTitle(r.original_title); const sp = spain(r); const res = results[r.id]; return <tr key={r.id}>
         <td><input type="checkbox" aria-label={`Seleccionar ${r.original_title}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} /></td>
         <td className="primary-cell"><strong>{r.original_title ?? 'Sin título'}</strong><span>{r.company ?? 'Empresa no indicada'}{snaps[r.id]?.salary ? ` · ${snaps[r.id].salary}` : ''}</span></td>
         <td>{family ? <span className="status ok">{ROLE_LABELS[family]}</span> : <span className="status">Sin perfil claro</span>}</td>
         <td>{snaps[r.id] ? <>{snaps[r.id].location ?? 'No indicada'}{sp !== null && <span className={sp ? 'status ok' : 'status bad'} style={{ marginLeft: 6 }}>{sp ? 'España' : 'Fuera'}</span>}</> : <span className="muted">—</span>}</td>
-        <td>{r.source}</td>
+        <td><span className="status" data-testid="origin" data-origin="motor">Motor</span> {r.source}</td>
         <td>{res ? <span className={res.ok ? 'status ok' : 'status bad'} title={res.text}>{res.text.length > 48 ? res.text.slice(0, 46) + '…' : res.text}</span> : ''}</td>
         <td style={{ textAlign: 'right' }}>{r.source_url && <a href={r.source_url} target="_blank" rel="noopener noreferrer" aria-label={`Abrir el anuncio original de ${r.original_title}`}><ExternalLink size={14} /></a>}</td></tr>; })}</tbody></table></div>}
   </section>;

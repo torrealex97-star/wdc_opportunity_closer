@@ -173,6 +173,8 @@ export default function CloudAdminPanel({ onSessionLost }: { onSessionLost: () =
           <div className="job-company">{item.company} <span>· {item.source}</span></div>
           <button className="job-title" onClick={() => open(item)}>{item.original_title} <ChevronRight size={16} /></button>
           <div className="job-signals">
+            {/* Origen: estas filas vienen del catálogo del motor, no de la cola de fuentes externas. */}
+            <span className="source-tag" data-testid="origin" data-origin="motor">Motor</span>
             <span className={tag(item.editorial_status)}>{offerStateLabel(item.editorial_status)}</span>
             <span className="source-tag">{lifecycleLabel(item.opportunity_status)}</span>
             <span className="source-tag">{date(item.created_at)}</span>

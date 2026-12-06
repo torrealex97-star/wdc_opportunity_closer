@@ -123,12 +123,13 @@ await step('Menú en cuatro módulos: un botón por módulo, sus pantallas como 
   // Un módulo abre su primera pantalla y enseña las demás como pestañas.
   await nav.getByRole('button', { name: 'Bandeja de revisión', exact: true }).click();
   const tabs = page.getByRole('tablist', { name: 'Pantallas de Bandeja de revisión' });
-  assert.deepEqual((await tabs.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['Bandeja', 'Revisión rápida', 'Revisión una a una', 'Probar ofertas']);
-  await tabs.getByRole('tab', { name: 'Revisión una a una' }).click(); await page.getByRole('heading', { name: 'Revisar a fondo lo que lo merece.' }).waitFor();
+  // Una sola Bandeja: sus tres vistas viven dentro, no como pantallas del módulo.
+  assert.deepEqual((await tabs.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['Bandeja', 'Probar ofertas']);
+  await tabs.getByRole('tab', { name: 'Bandeja' }).click(); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
   assert.equal(await nav.getByRole('button', { name: 'Bandeja de revisión', exact: true }).getAttribute('aria-current'), 'page', 'el módulo queda marcado mientras estás en una de sus pantallas');
   // Volver al módulo devuelve a la última pantalla que usaste dentro de él.
   await nav.getByRole('button', { name: 'Motor de fuentes', exact: true }).click(); await page.getByRole('tablist', { name: 'Pantallas de Motor de fuentes' }).waitFor();
-  await nav.getByRole('button', { name: 'Bandeja de revisión', exact: true }).click(); await page.getByRole('heading', { name: 'Revisar a fondo lo que lo merece.' }).waitFor();
+  await nav.getByRole('button', { name: 'Bandeja de revisión', exact: true }).click(); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   await openTab(page, 'summary');
 });
@@ -194,7 +195,8 @@ await step('Fuentes: catálogo completo (todas las del backend + las del motor) 
   await page.getByLabel('Buscar').fill('infojobs'); assert.equal(await page.getByTestId('sources-catalog').locator('tbody tr').count(), 1);
 });
 await step('Revisión rápida: filtra closers, carga ubicación, oculta no-España, verifica y aprueba en bloque', async () => {
-  await openTab(page, 'quick'); await page.getByRole('heading', { name: 'Revisa en bloque.' }).waitFor();
+  await openTab(page, 'quick'); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
+  assert.equal(await page.getByRole('tablist', { name: 'Vistas de la Bandeja' }).getByRole('tab', { name: 'En bloque' }).getAttribute('aria-selected'), 'true', 'el enlace viejo abre la vista «En bloque»');
   await page.getByText('Closer de ventas B2B (remoto)').waitFor();
   assert.equal(await page.locator('tbody tr').count(), 2); // Backend Developer queda fuera por perfil
   await page.getByRole('button', { name: 'Cargar ubicación' }).click(); await page.getByText('Austin, Texas').waitFor();
@@ -213,7 +215,8 @@ await step('Revisión rápida: filtra closers, carga ubicación, oculta no-Espa�
 });
 await step('Revisión una a una: guardar una oferta con payload raw ya no da 422', async () => {
   state.opps[2].editorial_status = 'draft';
-  await openTab(page, 'review'); await page.getByRole('heading', { name: 'Revisar a fondo lo que lo merece.' }).waitFor();
+  await openTab(page, 'review'); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
+  assert.equal(await page.getByRole('tablist', { name: 'Vistas de la Bandeja' }).getByRole('tab', { name: 'Motor' }).getAttribute('aria-selected'), 'true', 'el enlace viejo abre la vista «Motor»');
   // La cola humana abre por defecto en excepciones; este caso es un borrador que se edita a mano.
   await page.getByLabel('Filtrar por estado editorial').selectOption('draft');
   await page.getByRole('button', { name: /Desarrollador Backend/ }).click(); await page.getByLabel('Título (headline)').waitFor();
@@ -243,6 +246,37 @@ await step('Bandeja: tres estados, cada duda con su motivo exacto y lo que debe 
   assert.match(await page.locator('[data-why="score_bajo"]').first().innerText(), /Puntuación baja/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   for (const id of ['b-dudas', 'b-auto', 'b-vieja', 'b-persona', 'b-fuera']) state.external.delete(id);
+});
+await step('Bandeja: una sola pantalla con tres vistas y el origen visible en cada fila', async () => {
+  state.external.set('u-externa', { id: crypto.randomUUID(), source: 'indeed', external_id: 'u-externa', title: 'Closer con origen externo', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, role: 'closer', score: 80, spain: true, editorial_status: 'needs_review', first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString() });
+  await openTab(page, 'inbox'); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
+  // Las tres vistas de la Bandeja, en la misma pantalla.
+  const views = page.getByRole('tablist', { name: 'Vistas de la Bandeja' });
+  assert.deepEqual((await views.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['Externas', 'Motor', 'En bloque']);
+  try {
+  // Externas: se entra desde otra vista para que la cola se lea de nuevo (la pantalla es la misma y
+  // `#inbox` ya era la sección: sin cambiar de vista no habría remonte ni lectura fresca).
+  await views.getByRole('tab', { name: 'Motor' }).click();
+  await views.getByRole('tab', { name: 'Externas' }).click();
+  assert.equal(await views.getByRole('tab', { name: 'Externas' }).getAttribute('aria-selected'), 'true');
+  await page.getByText('Closer con origen externo').waitFor();
+  assert.equal(await page.locator('[data-origin="externa"]').count(), await page.locator('.data-table tbody tr').count(), 'una marca de origen por fila');
+  // Motor: el catálogo del motor, oferta a oferta, con su origen en cada fila.
+  await views.getByRole('tab', { name: 'Motor' }).click();
+  await page.getByLabel('Filtrar por estado editorial').selectOption('');
+  await page.locator('article.job-row').first().waitFor();
+  assert.equal(await page.locator('article.job-row [data-origin="motor"]').count(), await page.locator('article.job-row').count(), 'cada oferta del motor dice que es del motor');
+  assert.equal(await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).count(), 1, 'sigue siendo la misma pantalla');
+  // En bloque: las mismas ofertas del motor con acciones sobre lo seleccionado, y la vista va en el enlace.
+  await views.getByRole('tab', { name: 'En bloque' }).click();
+  await page.locator('[data-origin="motor"]').first().waitFor();
+  assert.ok(await page.getByRole('button', { name: /^Aprobar/ }).isVisible(), 'las acciones son sobre las seleccionadas');
+  assert.equal(await page.evaluate(() => location.hash), '#quick', 'la vista queda en la dirección, como antes');
+  await views.getByRole('tab', { name: 'Externas' }).click();
+  assert.equal(await page.evaluate(() => location.hash), '#inbox');
+  assert.deepEqual((await page.getByRole('tablist', { name: 'Pantallas de Bandeja de revisión' }).getByRole('tab').allInnerTexts()).map(t => t.trim()), ['Bandeja', 'Probar ofertas'], 'las vistas no se anuncian como pantallas del módulo');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
+  } finally { state.external.delete('u-externa'); }
 });
 await step('Fuentes externas: filtra closers de España, verifica y aprueba; el catálogo marca la fuente como externa', async () => {
   const mk = (id, over) => state.external.set(id, { id: crypto.randomUUID(), source: 'indeed', external_id: id, title: 'Closer de ventas', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, description: 'Buscamos closer con experiencia en ventas para el equipo comercial de la empresa', posted_at: new Date().toISOString(), editorial_status: 'draft', role: 'closer', spain: true, score: 80, also_seen: [], verified_result: null, first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString(), ...over });
