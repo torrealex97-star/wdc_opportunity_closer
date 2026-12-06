@@ -8,8 +8,9 @@ import { studentQuery, type StudentQuery } from '../lib/studentQuery';
 // cómo mucho 3 acciones. El centro de mando, la misión, el control de fuentes y el reparto del catálogo
 // viven en Fuentes: son tablas por fuente, no la decisión del día (propuesta del panel, incremento 2).
 export const TARGET_CLOSERS_ES = 20;
-type Overview = { external?: { pending: number; counts?: Record<string, number> | null; sources: Array<{ source: string; live: number; approved: number }> }; engine: { catalog_active: number; last_run: { day: string; status: string } | null } | null; engine_reason?: 'allowance' | 'timeout' | 'down' | null; engine_http_status?: number | null; sources: Array<{ code: string; name: string; run_status: string | null }> };
-type Student = { items: Array<{ id: string }>; total: number };
+// Solo lo que esta pantalla lee: la tabla por fuente y el reparto del catálogo viven en Fuentes.
+type Overview = { external?: { pending: number; counts?: Record<string, number> | null }; engine: Record<string, unknown> | null; engine_reason?: 'allowance' | 'timeout' | 'down' | null; sources: Array<{ code: string; name: string; run_status: string | null }> };
+type Student = { items: Array<{ id: string }> };
 type Go = (tab: 'inbox' | 'quick' | 'external' | 'apify' | 'review' | 'catalog' | 'sources' | 'apis' | 'engine') => void;
 
 // Por qué el motor no da datos. Una pausa de cuota de plataforma NO es una caída: se levanta sola cuando la

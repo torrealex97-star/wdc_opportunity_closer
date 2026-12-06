@@ -108,6 +108,10 @@ await step('Fuentes: control de fuentes con titular «X de N», estados medidos 
   assert.match(text, /Una fuente solo está hecha si en los últimos 7 días dio al menos una oferta cualificada/);
   const todo = page.getByTestId('source-control-todo'); await todo.waitFor(); assert.ok(await todo.locator('tbody tr').count() > 0, 'hay fuentes a trabajar');
   assert.match(await todo.innerText(), /Siguiente paso:/); assert.match(await todo.innerText(), /Lo trabajo yo|Te toca a ti/);
+  // Una cifra, un dueño: «sin clasificar» se pinta una vez, en el reparto del catálogo, no también como tarjeta.
+  await page.getByTestId('dash-states').waitFor();
+  assert.equal(await page.getByTestId('sources-drafts').count(), 0, 'la cifra de sin clasificar no se repite en la misma pantalla');
+  for (const id of ['sources-pool', 'sources-all']) assert.equal(await page.getByTestId(id).count(), 1, `${id} se pinta una vez`);
   await control.getByRole('button', { name: 'Ver todas en el panel de fuentes' }).click(); await page.getByRole('heading', { name: 'Todas las fuentes, en una tabla.' }).waitFor();
   await toSources(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');

@@ -78,7 +78,10 @@ type Overview = {
   audit: { day: string; slugs: Array<{ source: string; slug: string; status: string; http_status: number | null; canonical_url: string | null }> } | null;
   connections: Array<{ id: string; name: string; status: 'ok' | 'error' | 'not_configured'; detail: string; ms?: number }>;
   paid: Array<{ id: string; name: string; status: 'ok' | 'error' | 'not_configured'; detail: string; ms?: number }>;
-  external?: { pending: number; sources: ExtSource[]; paused?: string[] };
+  // `counts` y `pool` los publica el mismo endpoint: se leen aquí una vez y se pasan a quien los necesita,
+  // en lugar de pedir `/api/admin/overview` otra vez dentro de la misma pantalla.
+  external?: { pending: number; counts?: Record<string, number> | null; sources: ExtSource[]; paused?: string[] };
+  pool?: { eligible: number | null; by_role: Record<string, number> };
 };
 const CONN: Record<string, string> = { ok: 'Conectado', error: 'Con fallo', not_configured: 'Sin configurar' };
 // `deferred`: el motor aplazó la fuente porque se acabó el presupuesto de peticiones de esa
@@ -118,7 +121,7 @@ function SourcesTab({ onSessionLost, onOpenApis, owner, go }: { onSessionLost: (
       <MissionPanel onSessionLost={onSessionLost} go={tab => go(tab)} />
       <SourceControl onSessionLost={onSessionLost} goEngine={() => go('engine')} />
       <CommandCenter onResolve={() => go('inbox')} onSessionLost={onSessionLost} />
-      <SourcesDigest onSessionLost={onSessionLost} />
+      <SourcesDigest overview={data} onSessionLost={onSessionLost} />
       <h2 className="section-title">Auditoría de enlaces JobToday{data.audit ? ` · ${data.audit.day}` : ''}</h2>
       {!data.audit ? <p className="muted">Sin auditoría disponible hoy.</p> : <div className="table-wrap"><table className="data-table">
         <thead><tr><th>Fuente</th><th>Enlace</th><th>Estado</th><th className="num">HTTP</th></tr></thead>
