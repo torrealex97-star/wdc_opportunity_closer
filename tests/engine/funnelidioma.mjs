@@ -65,20 +65,19 @@ const byCode = new Map(body.sources.map(s => [s.code, s]));
   assert.equal(byCode.get('getonbrd').idioma, null, 'una fuente que no lo midió publica null, no 0');
 }
 
-// 2) Por RUN: la serie de las cinco últimas, de la más reciente a la más vieja; un run que no midió es null.
+// 2) Por RUN: la serie de números de las cinco últimas, de la más reciente a la más vieja; un run
+//    que no midió es null. El run sin contador sigue estando: dice que no midió, no lo borra.
 {
-  const series = byCode.get('jobtoday').idioma_runs;
-  assert.deepEqual(series.map(r => r.titulo_es_cuerpo_en), [2, 0, null], 'última, anterior y la que no midió');
-  assert.equal(series[0].id, 'run-3');
-  assert.equal(series[2].status, 'completed', 'el run sin contador sigue estando: dice que no midió');
+  assert.deepEqual(byCode.get('jobtoday').idioma_runs, [2, 0, null], 'última, anterior y la que no midió');
   // Solo las pasadas en las que la fuente participó (en run-1 no estaba), y todas sin medir.
-  assert.deepEqual(byCode.get('getonbrd').idioma_runs.map(r => r.titulo_es_cuerpo_en), [null, null]);
+  assert.deepEqual(byCode.get('getonbrd').idioma_runs, [null, null]);
 }
 
 // 3) El estado también lleva el contador por run (no solo la última pasada).
 {
   const status = await (await worker.fetch(new Request('https://engine.test/api/status'), { DB: fakeDb() }, {})).json();
   const first = status.runs[0];
+  assert.equal(first.id, 'run-3', 'la identidad de cada pasada vive aquí, no en la serie del panel');
   assert.equal(first.idioma.jobtoday, 2, 'runs[] lleva el contador de cada pasada por fuente');
   assert.equal(first.idioma.getonbrd, undefined, 'y no inventa 0 para quien no midió');
 }

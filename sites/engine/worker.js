@@ -12236,6 +12236,10 @@ function countTitleEsBodyEn(candidates = []) {
   return n;
 }
 
+// Un contador medido es un entero ≥ 0; cualquier otra cosa (ausente, null, negativo, texto) es un
+// hueco y se publica `null`. Un solo normalizador para que ninguna ruta pueda colar un 0 inventado.
+const counterOf = value => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
+
 // Anuncio en inglés (decisión del propietario, 2026-11-18: se acepta en todos los mercados y la
 // alumna lo separa con `include_bilingual`). Se exigen 5+ lexemas corrientes del inglés y nada de
 // portugués: una palabra suelta («team», «sales») también aparece en anuncios en español y no basta.
@@ -12754,18 +12758,17 @@ async function handleFunnel(env) {
     try { parsed = JSON.parse(row.sources) || []; } catch { parsed = []; }
     for (const item of parsed) {
       if (!item?.code) continue;
-      const value = item.idioma?.titulo_es_cuerpo_en;
+      // Solo el número de cada pasada, de la más reciente a la más vieja: la identidad de cada run
+      // (id, día, estado) ya la publica `/api/status`, y el panel solo dibuja la serie de conteos.
       const list = idiomaByCode.get(item.code) ?? [];
-      list.push({ id: row.id, day: row.day ?? null, status: row.status ?? null,
-        titulo_es_cuerpo_en: typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null });
+      list.push(counterOf(item.idioma?.titulo_es_cuerpo_en));
       idiomaByCode.set(item.code, list);
     }
   }
   const sources = [...bySource.values()].filter(r => r.catalogo || postFor.has(r.code)).map(r => {
     const post = postFor.get(r.code);
-    const rescate = post?.idioma?.titulo_es_cuerpo_en;
     return { ...funnelSourceRow(r, post, lease),
-      idioma: typeof rescate === 'number' && Number.isFinite(rescate) && rescate >= 0 ? rescate : null,
+      idioma: counterOf(post?.idioma?.titulo_es_cuerpo_en),
       idioma_runs: idiomaByCode.get(r.code) ?? [] };
   });
   return Response.json({
@@ -12815,8 +12818,8 @@ async function handleStatus(env) {
     // Contador del rescate de idioma de ESTA pasada, por fuente (sin 0 inventado para quien no midió).
     const idioma = {};
     for (const s of parsed) {
-      const n = s?.idioma?.titulo_es_cuerpo_en;
-      if (typeof n === 'number' && Number.isFinite(n) && n >= 0) idioma[s.code] = n;
+      const n = counterOf(s?.idioma?.titulo_es_cuerpo_en);
+      if (n !== null && s?.code) idioma[s.code] = n;
     }
     // Mismo criterio que `latest_run`: la lista tampoco repite `running` de un run que dejó de latir.
     const rowLease = runLeaseState(row, Date.now(), runLeaseMs(env));

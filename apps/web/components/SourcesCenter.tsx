@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowUpRight, ChevronDown, LoaderCircle, PlugZap, RefreshCcw, Route } from 'lucide-react';
 import sourceCatalog from '../lib/sourceCatalog.json';
 import { catalogCodeFor, groupByFamily } from '../lib/sourceFamilies';
-import { idiomaCell, type IdiomaRunRow } from '../lib/idiomaCounter';
+import { idiomaCell } from '../lib/idiomaCounter';
 import { setupFor, type Setup } from '../lib/sourceSetup';
 import {
   AGENT_GAP_FILL, COST_LABEL, EVIDENCE_LABEL, GROUP_LABEL, groupForSource, hasFreeOperationalRoute, orderRoutes, planCascade, routeReadiness,
@@ -17,7 +17,7 @@ import SourceSetupGuide from './SourceSetupGuide';
 // fuente entra o no?» sin abrir tarjeta por tarjeta. El orden de las vías se ve en cada tarjeta y la
 // cascada explica por qué se salta un paso: nada se marca «conectado» por tener una clave guardada.
 
-type CloudSource = { code: string; name: string; run_status: string | null; fetched: number | null; catalog: number; eligible: number; selected: number; warning: string | null; idioma?: number | null; idioma_runs?: IdiomaRunRow[] | null };
+type CloudSource = { code: string; name: string; run_status: string | null; fetched: number | null; catalog: number; eligible: number; selected: number; warning: string | null; idioma?: number | null; idioma_runs?: number[] | null; idioma_cause?: string | null };
 type ExtSource = { source: string; live: number; approved: number; last_seen: string | null };
 type Conn = { id: string; name: string; status: 'ok' | 'error' | 'not_configured'; detail: string; ms?: number };
 type Engine = { catalog_active: number; raw_items: number; raw_items_by_route: { collection: number | null; verification: number | null } | null; last_run: { day: string; status: string; completed_at: string | null } | null } | null;
@@ -348,7 +348,7 @@ export default function SourcesCenter({ sources, external = [], paused = [], eng
           const idioma = idiomaCell(row.cloud.idioma ?? null, row.cloud.idioma_runs ?? null);
           // Última pasada y, debajo, la serie de las últimas cinco (la más reciente primero). Un hueco
           // es «—» con su causa en el título: nunca un 0 por comodidad.
-          return <span title={idioma.cause ?? `Título ES + cuerpo EN · ${idioma.label}, de la más reciente a la más vieja.`}>
+          return <span title={idioma.cause ?? row.cloud!.idioma_cause ?? `Título ES + cuerpo EN · ${idioma.label}, de la más reciente a la más vieja.`}>
             {idioma.latest ?? '—'}{idioma.series && <span className="sub">{idioma.series}</span>}</span>;
         })() : '—'}</td></tr>)}</tbody></table></div>}
     {shown.length > limit && <p className="card-meta" style={{ marginTop: 12 }}><button onClick={() => setLimit(value => value + 25)}>Mostrar {Math.min(25, shown.length - limit)} más</button> <span aria-live="polite">Mostrando {limit} de {shown.length}</span></p>}
