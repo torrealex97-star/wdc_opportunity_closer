@@ -162,12 +162,15 @@ try {
   globalThis.fetch = realFetch;
 }
 
-// 5) Declarada en el motor con su coste HONESTO: búsqueda con un reintento + 4 detalles sin reintento.
+// 5) Declarada en el motor con su coste HONESTO: 2 términos (búsqueda con reintento) + 10 detalles sin
+//    reintento. El 2026-12-07 subió de 1 término y 4 detalles: con 4 filas por pasada y cientos de
+//    resultados («comercial» da 221) la fuente no podía entregar ni una oferta cualificada.
 const source = SOURCES.find(s => s.code === 'smartrecruiters');
 assert.ok(source, 'smartrecruiters está en SOURCES');
 assert.equal(source.kind, 'smartrecruiters');
-assert.equal(source.detailBudget, 4);
-assert.equal(fetchCost(source), 6, 'coste declarado: 2 intentos de búsqueda + 4 detalles');
+assert.equal(source.detailBudget, 10);
+assert.equal(source.termsPerRun, 2);
+assert.equal(fetchCost(source), 12, 'coste declarado: 2 términos × 2 intentos + 10 detalles');
 
 // 6) Lo declarado cubre el peor caso: un 429 repetido reintenta UNA vez y no pasa del presupuesto.
 {

@@ -21,6 +21,9 @@ const WAIT_UNTIL_MAX_SOURCES = 2;
 // sería siempre verdadero y el intervalo de 6 h no frenaría nada: cada lectura abriría una pasada y
 // pagaría sus escrituras. Con 10 minutos, una sesión de panel no dispara una pasada por clic.
 const BACKGROUND_MIN_GAP_MS = 10 * 60 * 1000;
+// Objetivo del propietario (2026-12-07): MÁS del 80 % de las fuentes gratis dando ofertas cualificadas.
+// Vive aquí arriba porque la superficie de pruebas lo exporta y un `const` posterior quedaría en TDZ.
+const FUENTES_OBJETIVO_PCT = 80;
 const MAX_ITEMS_PER_SOURCE = 300;
 // Vigencia del catálogo: ventana de 10 días; el refresco (escrita D1) solo se
 // paga cuando la ventana queda a punto de vencer (< REFRESH_AHEAD_MS de vida).
@@ -401,7 +404,11 @@ const SOURCES = [
   // mercado lo decide la ubicación de cada oferta. El listado no trae descripción: se pide el detalle
   // público de hasta 4 ofertas del perfil por pasada (coste declarado 6: búsqueda con un reintento +
   // 4 detalles sin reintento).
-  { code: 'smartrecruiters', name: 'SmartRecruiters · búsqueda global', kind: 'smartrecruiters', terms: true, termsPerRun: 1, detailBudget: 4 },
+  // 2026-12-07: 1 término y 4 detalles por pasada dejaban la fuente con 4 filas (y 0 cualificadas) entre
+  // cientos de resultados: «comercial» da 221, y las primeras de España/LATAM son «Asesor(a) Comercial» en
+  // español. Sube a 2 términos y 10 detalles (+7 subrequests declarados): el detalle es el único camino
+  // para tener cuerpo, y sin cuerpo el gate de idioma no puede aprobar nada.
+  { code: 'smartrecruiters', name: 'SmartRecruiters · búsqueda global', kind: 'smartrecruiters', terms: true, termsPerRun: 2, detailBudget: 10 },
   // ATS al final: el budget de subrequests por invocación (~20 fetches medidos
   // 2026-10-15) se agotaba antes de terminar. Recorte por ROI 2026-10-14 (sesión
   // 16): fuera greenhouse ×3 y recruitee. Hoy 2026-10-15: fuera también
@@ -576,7 +583,11 @@ async function sourceJobTodayCities(source) {
 }
 
 async function sourceGreenhouse(source) {
-  const data = JSON.parse(await fetchText(`https://boards-api.greenhouse.io/v1/boards/${source.slug}/jobs`));
+  // `content=true` (2026-12-07): sin él el listado trae el título y la ubicación, pero **no el cuerpo**,
+  // y el gate de idioma no tiene qué leer. Medido en Cabify: 43 ofertas, 36 sin rol comercial y las 7
+  // con perfil caían por `idioma` con el cuerpo vacío. Misma petición, cuerpo incluido (`j.content`, que
+  // `descriptionOf` ya lee): el coste declarado no cambia.
+  const data = JSON.parse(await fetchText(`https://boards-api.greenhouse.io/v1/boards/${source.slug}/jobs?content=true`));
   return (data.jobs || []).slice(0, MAX_ITEMS_PER_SOURCE).map(j => ({ external_id: String(j.id), payload: {
     title: j.title, company: source.name.split(' · ')[0], location: pick(j.location, 'name'),
     url: j.absolute_url, posted_at: j.updated_at ? new Date(j.updated_at).toISOString() : null, raw: j,
@@ -935,7 +946,10 @@ async function sourceFreelancer(source = {}) {
           url: p.seo_url ? `https://www.freelancer.com/projects/${p.seo_url}` : null,
           salary: null,
           posted_at: p.time_submitted ? new Date(Number(p.time_submitted) * 1000).toISOString() : null,
-          raw: { ...p, search_term: term, engagement: 'freelance' },
+          // `preview_description` es el cuerpo que devuelve la API de Freelancer y NO se estaba mapeando:
+          // todas sus ofertas llegaban con el cuerpo vacío y caían por idioma (83 de 83 el 2026-12-07),
+          // aunque el título estuviera en español («Closer Remoto para Academia de DJs»).
+          raw: { ...p, description: p.preview_description ?? null, search_term: term, engagement: 'freelance' },
         };
         if (!payload.url) { countFiltered(source.code, 'sin_url'); continue; }
         const discard = discardReason(payload);
@@ -1274,7 +1288,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, sourcesThreshold, FUENTES_OBJETIVO_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -2990,11 +3004,15 @@ async function runCollection(env, force = false, opts = {}) {
   // si un slug cambió, el operador lo ve renamed/gone antes de que el extractor falle.
   // `resumed` deja en la respuesta qué fuentes abrieron esta pasada, para que el recurso se vea sin
   // leer la tabla. `budget` es el presupuesto real de subrequests que quedó para fetch.
+  // El umbral se comprueba en CADA pasada, no en la lectura: si una regresión deja el porcentaje en el
+  // 80 % o por debajo, queda en el log con nombre de evento y viaja en la respuesta del run.
+  const fuentes = sourcesThreshold(states);
+  if (fuentes.warning) console.error(JSON.stringify({ event: 'fuentes_bajo_umbral', ...fuentes }));
   const discards = states.reduce((totals, state) => {
     for (const [reason, n] of Object.entries(state.filtered_by_reason ?? {})) totals[reason] = (totals[reason] ?? 0) + n;
     return totals;
   }, {});
-  return { run_id: runId, budget, resumed, sources: states, writes: charged, discards,
+  return { run_id: runId, budget, resumed, sources: states, writes: charged, discards, fuentes,
     // Presupuesto de subrequests con el que corrió la pasada y qué fuentes no entraron (declarado,
     // no convertido en un vacío): es lo que se compara entre plan gratuito y de pago.
     subrequests: { ...subLimits, spent, deferred: states.filter(s => s.status === 'deferred').map(s => s.code) },
@@ -12526,6 +12544,23 @@ function countRoleMatches(candidates = []) {
 // una sola oferta (2026-12-07: 15 de 40 fuentes gratis traían cientos de filas y ninguna cualificada).
 // `includeExtraRoles` va a true por defecto porque el panel cuenta AE/SDR/mando como oferta comercial
 // real; la vista de la alumna los esconde, y esa cuenta se pide con false.
+// Umbral del propietario (2026-12-07): **más** del 80 % de las fuentes gratis dando ofertas cualificadas.
+// Una sola función para que el run y el embudo no puedan discrepar, y con el borde en «80,0 % NO cumple»
+// (el requisito es superarlo, no alcanzarlo). Se mide sobre las fuentes que TERMINARON: una caída no es
+// un cero, y una fuente aplazada no debe mover el porcentaje.
+function sourcesThreshold(sources = [], objetivo = FUENTES_OBJETIVO_PCT) {
+  const medidas = sources.filter(s => (s?.status ?? s?.run_status) === 'completed');
+  const dando = medidas.filter(s => Number(s?.cualificadas) > 0);
+  const pct = medidas.length ? Math.round((1000 * dando.length) / medidas.length) / 10 : null;
+  const cumple = pct === null ? null : pct > objetivo;
+  return {
+    medidas: medidas.length, dando: dando.length, pct, objetivo, cumple,
+    warning: cumple === false
+      ? `Umbral de fuentes: ${dando.length}/${medidas.length} (${pct} %) no supera el ${objetivo} %`
+      : null,
+  };
+}
+
 function countQualified(candidates = [], { days = 10, includeExtraRoles = true } = {}) {
   let n = 0;
   const seen = new Set();
@@ -12999,9 +13034,7 @@ async function funnelPayload(env) {
   });
   // El objetivo del propietario (2026-12-07): más del 80 % de las fuentes dando ofertas, siempre.
   // Se mide sobre las fuentes que TERMINARON en la última pasada: una caída no es un cero.
-  const medidos = sources.filter(s => s.run_status === 'completed');
-  const dando = medidos.filter(s => Number(s.cualificadas) > 0);
-  const pct = medidos.length ? Math.round((1000 * dando.length) / medidos.length) / 10 : null;
+  const umbral = sourcesThreshold(sources.map(s => ({ status: s.run_status, cualificadas: s.cualificadas })));
   return {
     engine: 'closer-ia-ops-engine', org: ORG,
     generated_at: now(),
@@ -13012,11 +13045,12 @@ async function funnelPayload(env) {
       elegible: ranked.length,
       seleccionada: selectionTotal,
       // Fuentes que dan al menos una oferta cualificada, sobre las que terminaron la pasada.
-      fuentes_dando: dando.length,
-      fuentes_medidas: medidos.length,
-      fuentes_pct: pct,
-      objetivo_pct: 80,
-      cumple_80: pct === null ? null : pct >= 80,
+      fuentes_dando: umbral.dando,
+      fuentes_medidas: umbral.medidas,
+      fuentes_pct: umbral.pct,
+      objetivo_pct: umbral.objetivo,
+      cumple_80: umbral.cumple,
+      fuentes_alerta: umbral.warning,
     },
     sources,
   };
