@@ -1,3 +1,31 @@
+## Workable España buscaba en inglés: probado en español, entrega 3 (29/31 = 93,5 %) — 2026-12-07
+
+- **Lo que se probó**: buscar en Workable con términos en español (`comercial`, `ventas`, `closer`, `setter`) en vez de los del plan compartido (con 2 huecos: `sdr` y `cold caller`), y medir si las fichas pasan el gate de idioma.
+- **Medición contra la API real** (*verified*, `jobs.workable.com/api/v1/jobs` con `location=Spain`, 2026-12-07):
+
+  | Término | filas | aceptadas por rol | pasan idioma | **cualificadas** |
+  |---|---|---|---|---|
+  | `comercial` | 16 | 15 | 14 | **14** |
+  | `setter` | 20 | 4 | 2 | **2** |
+  | `closer` | 6 | 4 | 1 | **1** |
+  | `ventas` | 1 | 0 | 0 | 0 |
+
+  Con los términos del plan la misma fuente devolvía **14 filas y 0 cualificadas** (SDR de Teleperformance en francés/hebreo/inglés). **Sí cambia algo**: el problema no era el inventario de Workable, era la consulta.
+- **Arreglo**: vocabulario propio de la fuente (`WORKABLE_TERMS_ES = ['comercial','closer','setter']`, rotado por día con `fixedTerms`), un `fetch` por término como antes (**coste intacto**: 2 × 3 = 6). `ventas` queda fuera porque devuelve 1 fila y 0. Además `declaredTerms` ahora declara el vocabulario real de la fuente: antes el run escribía «bdr, cold caller» aunque pidiera otra cosa.
+- **Prueba roja→verde** (*tested*): `tests/engine/workable_terminos.mjs` (5 bloques). Contra `HEAD` falla —`__test.workableTerms` es `undefined` y `workable-es` no tiene `termsList`—; después fija el vocabulario, que la rotación no repita término, que la fuente del catálogo lo use, que el run lo declare y que una fuente sin vocabulario propio siga con el plan compartido.
+- **Pasadas reales** (*verified*, motor **`989aa2c6-b5e0-496e-84fd-d61b2eb97862`**):
+
+  | Pasada | Hora UTC | medidas | caídas | dando | `fuentes_pct` | `cumple_80` | `workable-es` |
+  |---|---|---|---|---|---|---|---|
+  | 14:58 (bundle anterior, arrancó 2 s tras el deploy) | 14:58:24 | 30 | 1 | 27 | 90,0 % | true | 0 (declaró `bdr`/`cold caller`) |
+  | 15:02 | 15:02:56 | 30 | 1 | 28 | 93,3 % | true | **failed: HTTP 429** |
+  | **15:07** | 15:07:06 | **31** | **0** | **29** | **93,5 %** | **true** | **3** (17 fichas) |
+
+  La pasada de 15:02 dice la verdad y no se maquilla: Workable devolvió **HTTP 429** (límite por IP, intermitente) y quedó **declarada como caída**, no como cero. Cinco minutos después, sin tocar código, la misma fuente completó con 17 fichas y 3 cualificadas.
+- **Cifra y margen** (*verified*): **29 de 31 = 93,5 %**, `cumple_80: true`; `/api/funnel` publica 29/31/93,5/true. Margen **+13,5 puntos**: harían falta **5 fuentes** cayéndose a la vez para bajar del 80 % (25/31 = 80,6 % aún cumple; 24/31 = 77,4 % no).
+- **Siguen en cero dos, con causa y sin retirarlas**: `freelancer-closer` (inventario en inglés; `preview_description` vacío en la mayoría y lo español es del 04-11) y `ats-teamtailor-producthackers` (tablero de 6 ofertas, la comercial es una AE del 20-11, 17 días). Dueño: el propietario del catálogo (sesión de fuentes).
+- **Suite** (*tested*): **38/38** ficheros de `tests/engine` en verde, incluido el nuevo. Catálogo intacto en **31**; sin cambios en `apps/web`, así que no se ejecutó su typecheck/build.
+
 ## SmartRecruiters entregaba en inglés: buscaba con los términos de SDR (28/31 = 90,3 %) — 2026-12-07
 
 - **El cabo que quedaba abierto** era `smartrecruiters`: 0 cualificadas en tres pasadas, con 16 filas aceptadas sin título inválido ni detalle ausente, mientras al medir las 16 más recientes del catálogo con el motor salían 6. Ya no es una discrepancia: **estaba medido el síntoma y ahora está medida la causa**.
