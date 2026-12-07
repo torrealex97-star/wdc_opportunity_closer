@@ -1,3 +1,20 @@
+## Desplegado el arreglo del reparto y la cabecera ya no se repite en producción — 2026-12-07
+
+- **Orden del propietario**: «Despliega el motor a producción con el arreglo del reparto de las pasadas de fondo y verifica que la pasada ya no repite cabecera, con la versión nueva y su id.»
+- **Versión en producción** (*verified*): `closer-engine` desplegado a las 09:45Z, **Version ID `27662578-fb75-4726-9093-cc2f44614dbb`** (commit `60631a9`). Bindings sin cambios: D1 `closer-engine`, `SUREQUEST_LIMIT`/`MAX_SUBREQUESTS` 1.000, cuota de escritura 85.000/día.
+- **La cabecera avanza, no se repite** (*verified*, dos pasadas de fondo reales disparadas por `GET /api/offers`):
+
+| run (UTC) | estado | fuentes que midió |
+| --- | --- | --- |
+| 2026-12-07T09:45:48Z | `completed` | `ats-greenhouse-cabify` (completed), `ats-teamtailor-producthackers` (completed) |
+| 2026-12-07T09:56:39Z | `completed` | `jobtoday-telemarketing` (completed), `jobtoday-remoto` (completed) |
+
+  Son las posiciones **34-35 → 36-37** del catálogo de fuentes: el cursor avanzó **exactamente 2**, el tamaño de la pasada, y ninguna de las dos se repite. Con 2 fuentes por lectura, las 40 se cubren en 20 pasadas sin volver a la cabeza.
+- **El suelo de 10 minutos también se ve** (*verified*): un tercer `GET /api/offers` a las **09:51:45Z**, dentro de los 10 min de la pasada anterior, **no abrió run nuevo** (el último seguía siendo el de 09:45:48). Sin ese suelo, cada lectura del panel habría pagado una recogida.
+- **Lo no medido se declara, no se esconde** (*verified*): en la pasada de 09:56 las **38** fuentes restantes quedaron `deferred` con su causa, y el embudo la sirve tal cual — `"run_status":"deferred"`, `"fuente":"Aplazada: esta pasada de fondo mide 2 fuente(s) por lectura (la retoma la siguiente)"`. Ninguna queda `queued` bajo una fila viva.
+- **Medición de hoy** (*verified*, `GET /api/funnel` 09:57:48Z, HTTP 200 en 5,7 s): revisadas **91**, catálogo **9.088**, elegible **241**, seleccionada **20**.
+- **Límites, sin adornos**: (1) he visto **2 pasadas** seguidas, no las 20 que cubren el catálogo entero: la cobertura completa está probada en las suites, la rotación en producción solo en dos saltos de 2; (2) `/api/funnel` devolvió **503 «D1 DB is overloaded — too many resources consumed within a 10 second window»** a las 09:45 cuando la consulta pesada coincidió con el arranque de la recogida: la superficie de alumna (`LIMIT 800`) compite con las escrituras del motor y **eso no está arreglado**; (3) siguen **2 runs `running`** huérfanos (2026-12-06T20:42Z y 2026-12-07T08:34Z) con sus 40 fuentes en `queued`, de la versión anterior: el sweep no los cerró; (4) Workable sigue en **429 por IP**, sin cambio con este despliegue.
+
 ## Revisión de los cambios del motor de hoy: fuera lo que sobraba y el reparto ya no deja fuentes sin turno — 2026-12-06
 
 - **Orden del propietario**: «Revisa con ojos frescos los cambios del motor de hoy (presupuesto de 12 s, `hasPendingSources`, puertas de Himalayas y Workable con reintentos y costes): simplifica lo que sobre, quita casos que no se usen y confirma que el reparto de tiempo y de subrequests no deja fuentes sin turno.»
