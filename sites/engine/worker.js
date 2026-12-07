@@ -55,11 +55,14 @@ const CLOSER_TERMS = [
 const SDR_TERMS = ['sdr', 'bdr', 'prospeccion'];
 const COLD_TERMS = ['teleoperador', 'cold caller', 'call center'];
 const SEARCH_BANKS = { closer: CLOSER_TERMS, sdr: SDR_TERMS, cold_caller: COLD_TERMS };
-// Vocabulario propio de Workable España (2026-12-07): el plan compartido le daba un término de `sdr` y
-// otro de `cold caller`, y en `location=Spain` eso son 14 filas de SDR en inglés y 0 cualificadas.
-// Medido con la API real: `comercial` 16 filas / 14 cualificadas, `setter` 20 / 2, `closer` 6 / 1;
-// `ventas` devuelve 1 fila y 0, así que no entra. Un `fetch` por término: el coste no cambia.
-const WORKABLE_TERMS_ES = ['comercial', 'closer', 'setter'];
+// Vocabulario propio de los DOS conectores de Workable (2026-12-07): el plan compartido les daba un
+// término de `sdr` y otro de `cold caller`, y eso devuelve SDR en inglés (Teleperformance) en cualquier
+// país. Medido con la API real el 2026-12-07: `sdr` da 20 filas en México y todas son «Sales Development
+// Representative» en inglés; con los términos españoles hay inventario de verdad —`comercial` 16 filas
+// en España (14 cualificadas), 20 en México/Colombia/Argentina; `ventas` 1 en España pero 20 en México y
+// 6 en Colombia («Ejecutivo de ventas»); `setter` 20/20/20; `closer` 6/17/11—. Los cuatro términos son
+// los que pidió el propietario; un `fetch` por término, el coste no cambia por añadir `ventas`.
+const WORKABLE_TERMS_ES = ['comercial', 'ventas', 'closer', 'setter'];
 // Freelancer: la lista devuelve `preview_description` vacío en la mayoría del inventario, pero el
 // detalle público sí trae el encargo completo. Solo se paga por las que pueden cambiar de veredicto
 // (título español): medido el 2026-12-07, los 2 títulos en español de las 85 fichas vivas devuelven
@@ -431,6 +434,12 @@ const SOURCES = [
   // uno con un reintento posible (429/503): 4 fetches declarados por conector y 8 en total. El
   // planificador aplaza lo que no cabe, declarándolo.
   { code: 'workable-es', name: 'Workable · España', kind: 'workable', locations: ['Spain'], terms: true, termsPerRun: 2, termsList: WORKABLE_TERMS_ES },
+  // Segundo conector de Workable, el de LATAM: se retiró el 2026-12-07 porque buscaba con los términos
+  // del plan (`sdr`, `cold caller`) y solo traía SDR en inglés. Con el vocabulario español la misma API
+  // devuelve castellano: México «Ejecutivo de ventas» (Life Academy), «Setter Comercial / Calificador de
+  // Leads» (Workana); Colombia `closer` 11 filas; Argentina `setter` 19. Cuatro países por nombre
+  // («Latin America» no filtra: devolvía 12 de 20 de EE. UU.). Coste declarado: 2 términos × 3 = 6.
+  { code: 'workable-latam', name: 'Workable · LATAM', kind: 'workable', locations: ['Mexico', 'Colombia', 'Argentina', 'Chile'], terms: true, termsPerRun: 2, termsList: WORKABLE_TERMS_ES },
   // SmartRecruiters (2026-11-20): búsqueda global de su bolsa pública, **sin clave** y con volumen de
   // verdad en español: «comercial» da 221 resultados y 34 de las 100 primeras son de España (METRO/MAKRO,
   // Bosch Group), más Colombia, México, Chile y Brasil. `location`/`country` no filtran, así que el
@@ -1381,7 +1390,7 @@ async function sourceJobspresso(source) {
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
 export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
-  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, sourcesThreshold, pickMeasuredRun, runCoverage, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, pickMeasuredRun, runCoverage, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -3072,6 +3081,9 @@ async function runCollection(env, force = false, opts = {}) {
       // Y cuántas de esas filas sirven de verdad para la alumna (gates de la superficie, medidos aquí
       // y no en la lectura: así el panel puede decir qué fuente DA ofertas sin escanear el catálogo).
       const cualificadas = countQualified(candidates);
+      // Cuántas fichas de la tanda pasan SOLO el gate de idioma. Sin este contador, `cualificadas`
+      // mezcla idioma, rol, mercado y frescura y no se puede responder «cuántas caen por el idioma».
+      const idioma_ok = countLanguageOk(candidates);
       let accepted = 0;
       // Desglose del paso crudo → catálogo de ESTA fuente en ESTA pasada: va en el estado del run y
       // `/api/status` lo publica por fuente. Una fuente que no corre no tiene desglose (null), no ceros.
@@ -3083,7 +3095,7 @@ async function runCollection(env, force = false, opts = {}) {
       }
       // `note` es lo que la fuente declara que NO llegó a mirar (corte por tiempo o por su propio
       // tope de peticiones): va en el estado del run para que una cifra baja no se lea como «no había».
-      setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, cualificadas, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ingest: closeIngest(ingest), idioma, rol, ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
+      setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, cualificadas, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ingest: closeIngest(ingest), idioma, idioma_ok, rol, ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
     } catch (error) {
       setState(source.code, { status: 'failed', warning: String(error.message || error).slice(0, 300) });
     }
@@ -12679,6 +12691,18 @@ function pickMeasuredRun(rows = [], coberturaMin = FUENTES_COBERTURA_MIN_PCT) {
     if (cov.total && cov.cobertura >= coberturaMin) return row;
   }
   return null;
+}
+
+// Fichas que pasan el gate de idioma: el cuerpo está en español (o el título lo está y el cuerpo no se
+// opone). Es la primera pregunta del propietario (2026-12-07): «¿cuántas fichas pasan el gate de
+// idioma?». Se cuenta sobre lo que la fuente trajo, antes de rol, mercado y frescura.
+function countLanguageOk(candidates = []) {
+  let n = 0;
+  for (const candidate of candidates) {
+    const p = candidate?.payload ?? {};
+    if (spanishBodyGate(descriptionOf(p), false, p.title).ok) n += 1;
+  }
+  return n;
 }
 
 function countQualified(candidates = [], { days = 10, includeExtraRoles = true } = {}) {

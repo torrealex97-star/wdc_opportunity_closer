@@ -1,3 +1,21 @@
+## Workable: los dos conectores buscan en español y la pasada real lo mide (93,8 %) — 2026-12-07
+
+- **Lo que se pidió**: que los dos conectores de Workable busquen `comercial`, `ventas`, `closer` y `setter` en vez de `sdr`, y medir en la pasada siguiente cuántas fichas pasan el gate de idioma y cuántas quedan cualificadas.
+- **Diagnóstico, con la API real delante** (*verified*, `jobs.workable.com/api/v1/jobs`, 2026-12-07): `sdr` devuelve **20 filas en México y todas son «Sales Development Representative» en inglés** (Broadpin, Valutico, Shadow Light Studios). Con los términos españoles hay inventario: `comercial` 16 en España / 20 México / 20 Colombia / 20 Argentina; `ventas` 1 / 20 / 6 / 1; `closer` 6 / 17 / 11 / 9; `setter` 20 / 20 / 20 / 19. Muestras en castellano: «Ejecutivo de ventas» (Life Academy, México), «Setter Comercial / Calificador de Leads» (Workana, México), «Ejecutivo(a) de Ventas B2B» (Metova).
+- **El cambio**: `WORKABLE_TERMS_ES = ['comercial','ventas','closer','setter']` y **vuelve `workable-latam`** (se retiró el mismo día por buscar con el plan inglés) con `locations: Mexico, Colombia, Argentina, Chile` —«Latin America» no filtra: devolvía 12 de 20 de EE. UU.—, 2 términos por pasada y rotación por día de país y término. Coste declarado **137 → 143** subrequests (2 términos × 3 por conector). Catálogo **31 → 32**.
+- **Contador nuevo para responder la pregunta**: `countLanguageOk(candidates)` mide cuántas fichas de la tanda **pasan el gate de idioma** (cuerpo español, o título español con cuerpo que no se opone). Va en el estado del run como `idioma_ok`; sin él, `cualificadas` mezcla idioma, rol, mercado y frescura.
+- **Prueba roja→verde** (*tested*): [`workable_terminos.mjs`](../tests/engine/workable_terminos.mjs) exige ahora los cuatro términos y **los dos conectores** con su vocabulario y sus países; contra el código anterior falla (`actual ['comercial','closer','setter']` vs `expected` los cuatro). Añadido el bloque 3-bis: en cuatro días de rotación se piden los cuatro términos. `subrequests.mjs` 137 → 143 y catálogo 31 → 32. **39/39** ficheros de `tests/engine` en verde.
+- **Pasada real posterior al despliegue** (*verified*, motor **`ac12dfae-52af-4bba-ad02-c78e776e25a9`**, `run-1a2f51fc-e94e-4cc6-8005-1d8e55f913fb`, **2026-12-07T22:50:24Z → 22:51:56Z**, 32/32 fuentes medidas):
+
+  | conector | fichas traídas | aceptadas | **pasan el gate de idioma** | **cualificadas** |
+  |---|---|---|---|---|
+  | `workable-es` | 15 | 15 | **14** | **3** |
+  | `workable-latam` | 5 | 5 | **5** | **1** |
+
+  Antes del cambio, `workable-es` traía 17 fichas con `idioma` 0 y 3 cualificadas; `workable-latam` no existía. El `idioma` (rescates título-ES/cuerpo-EN) sigue en 0 y 1: con estos términos el castellano llega en el cuerpo, no hay que rescatar nada.
+- **El 80 % sigue en pie** (*verified*): **30 de 32 = 93,8 %**, `cumple_80: true`, cobertura 100 % (32/32). Baja de 96,8 % a 93,8 % porque el denominador sube a 32 y `arbeitnow` dejó de dar (300 fichas, **1** pasa el gate de idioma: es una bolsa en inglés). Los dos ceros, con causa: `arbeitnow` (inglés) y `ats-teamtailor-producthackers` (3 fichas, las 3 pasan idioma, 0 cualificadas: la única comercial es una *Account Executive* del 2026-11-20, 17 días).
+- **Límites honestos**: (1) `workable-latam` pide **2 de sus 4 países por pasada** (rotación), así que sus 5 fichas son de dos países, no de los cuatro; (2) es **una** pasada, no una serie; (3) el conector de LATAM aporta 1 cualificada: entra con causa medida, pero no es una fuente de volumen; (4) la primera pasada lanzada tras el despliegue (22:48:13Z) corrió todavía el **bundle anterior** (31 fuentes, sin `idioma_ok`) y se descartó; la buena es la de 22:50:24Z.
+
 ## Recuento verificado del 80 %: 4 de 31 fuentes pasaron de no dar a dar, y el guardián deja de maquillarse con 2 de 31 — 2026-12-07
 
 - **El recuento, en una línea**: **4 de las 31 fuentes gratuitas pasaron de 0 ofertas cualificadas a darlas** entre dos pasadas reales del mismo día, con el mismo catálogo y la misma vara.

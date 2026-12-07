@@ -106,7 +106,7 @@ const TOTAL_COST = t.SOURCES.reduce((n, s) => n + fetchCost(s), 0);
 //    cualificadas en 7 días medidas con los gates reales): feverup, qonto, stripe, virtualvocations,
 //    jobgether, remotive-sales, workingnomads, jobspresso y workable-latam. Quedan 31, y el objetivo
 //    del propietario (≥80 % dando ofertas) se mide en `/api/funnel` con `fuentes_dando`/`cumple_80`.
-assert.equal(t.SOURCES.length, 31, 'el catálogo del motor tiene 31 fuentes: si cambia, actualizar la medida');
+assert.equal(t.SOURCES.length, 32, 'el catálogo del motor tiene 32 fuentes: si cambia, actualizar la medida');
 //    2026-11-13: el plan B de FreeHire (`/jobs/__data.json`) pasa a 3 páginas por término, que es lo
 //    que de verdad trae las ofertas mientras la API esté en 429 → 109 de coste declarado (+3 de openradar).
 //    2026-12-05: openradar declara el reintento del timeout (3 términos × 2) → +3 de coste.
@@ -116,7 +116,8 @@ assert.equal(t.SOURCES.length, 31, 'el catálogo del motor tiene 31 fuentes: si 
 //    × 3 en cada una de sus dos fuentes, +4 de coste declarado.
 //    2026-12-07 (misma sesión): smartrecruiters sube a 2 términos y 10 detalles para tener cuerpo con el
 //    que el gate de idioma pueda aprobar → 129 de coste declarado.
-assert.equal(TOTAL_COST, 137, 'coste medido del barrido completo: 137 subrequests de fetch');
+// 2026-12-07: vuelve `workable-latam` con el vocabulario español (2 términos × 3 = 6) → 137 + 6 = 143.
+assert.equal(TOTAL_COST, 143, 'coste medido del barrido completo: 143 subrequests de fetch');
 for (const source of t.SOURCES) {
   // Tope 32 desde el plan B de FreeHire: sus fuentes declaran también las tres páginas de datos por
   // término (las que se piden cuando la API responde 429 por la IP compartida del Worker).
@@ -224,7 +225,7 @@ for (const source of t.SOURCES) {
   assert.equal(free.status, 200);
   assert.equal(free.body.subrequests.ceiling, 50);
   assert.equal(free.body.subrequests.budget, FREE_BUDGET);
-  assert.equal(free.body.subrequests.sources, 31, 'las 31 fuentes del catálogo, tras retirar 9 el 2026-12-07');
+  assert.equal(free.body.subrequests.sources, 32, 'las 32 fuentes del catálogo, con workable-latam de vuelta el 2026-12-07');
   assert.equal(free.body.subrequests.fetch_cost, TOTAL_COST);
   assert.deepEqual(free.body.subrequests.deferred, ['himalayas-closer']);
   const paid = await status({ SUBREQUEST_LIMIT: '1000' });
