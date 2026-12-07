@@ -162,6 +162,33 @@ try {
   globalThis.fetch = realFetch;
 }
 
+// 3c-bis) La consulta es en ESPAÑOL y propia de la fuente (2026-12-07). Con el plan compartido, 2
+//     huecos reservan 1 término de SDR y 1 de cold caller (`sdr`, `cold caller`): el endpoint global
+//     devolvía BDR/setters en inglés de Boston, Dubai o Estocolmo. Medido con el conector real: 16
+//     candidatos y 0 cualificadas. Aquí se fija que ninguna búsqueda sale en inglés.
+{
+  const fijos = worker.__test.srTerms({ termsPerRun: 2 }, new Date('2026-12-07T00:00:00Z'));
+  assert.equal(fijos.length, 2, 'dos términos por pasada');
+  for (const term of fijos) assert.ok(/comercial|closer|ventas/i.test(term), `término en español: ${term}`);
+  for (const prohibido of ['sdr', 'bdr', 'cold caller', 'call center', 'teleoperador']) {
+    assert.ok(!fijos.map(x => x.toLowerCase()).includes(prohibido), `no se pide «${prohibido}»`);
+  }
+  const urls = [];
+  globalThis.fetch = async url => {
+    const u = String(url);
+    if (u.includes('/sr-jobs/search')) { urls.push(u); return new Response(JSON.stringify(SEARCH), { status: 200 }); }
+    return new Response(JSON.stringify(DETAIL()), { status: 200 });
+  };
+  resetExtractFiltered();
+  await sourceSmartRecruiters({ code: 'smartrecruiters', terms: true, termsPerRun: 2, detailBudget: 2 });
+  assert.ok(urls.length >= 1);
+  for (const u of urls) {
+    const q = decodeURIComponent((u.match(/keyword=([^&]+)/) || [])[1] || '');
+    assert.ok(/comercial|closer|ventas/i.test(q), `la búsqueda real pide español: ${q}`);
+  }
+  globalThis.fetch = realFetch;
+}
+
 // 3d) Dentro del mercado, el detalle va primero a lo MÁS RECIENTE (2026-12-07): antes se gastaba en
 //     filas arbitrarias y el run acababa con ofertas caducadas aunque el listado tuviera otras de 2 días.
 {
