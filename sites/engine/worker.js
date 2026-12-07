@@ -384,8 +384,6 @@ const SOURCES = [
   // Añadidas 2026-11-08 tras sondear los 108 portales del operador (triage completo en STATUS 133).
   // Todas: 1 fetch, JSON/RSS legible y filtro de rol delante. Jobicy va por `marketing` porque
   // `sales` no es un slug válido de su API, y con `count=20` para no tragarse 400 KB por pasada.
-  { code: 'jobgether', name: 'Jobgether', kind: 'jobgether' },
-  { code: 'remotive-sales', name: 'Remotive · ventas', kind: 'remotive', category: 'sales' },
   { code: 'jobicy-marketing', name: 'Jobicy · marketing', kind: 'jobicy', industry: 'marketing' },
   // openradar.fun (2026-11-18): sin clave, OpenAPI 3.1, vacantes y encargos de boards/RSS/Telegram con
   // el texto completo. 3 términos por pasada (rotan por día): es búsqueda por texto, 1 petición por término.
@@ -397,7 +395,6 @@ const SOURCES = [
   // uno con un reintento posible (429/503): 4 fetches declarados por conector y 8 en total. El
   // planificador aplaza lo que no cabe, declarándolo.
   { code: 'workable-es', name: 'Workable · España', kind: 'workable', locations: ['Spain'], terms: true, termsPerRun: 2 },
-  { code: 'workable-latam', name: 'Workable · LATAM', kind: 'workable', locations: ['Mexico', 'Colombia', 'Argentina'], terms: true, termsPerRun: 2 },
   // SmartRecruiters (2026-11-20): búsqueda global de su bolsa pública, **sin clave** y con volumen de
   // verdad en español: «comercial» da 221 resultados y 34 de las 100 primeras son de España (METRO/MAKRO,
   // Bosch Group), más Colombia, México, Chile y Brasil. `location`/`country` no filtran, así que el
@@ -405,8 +402,6 @@ const SOURCES = [
   // público de hasta 4 ofertas del perfil por pasada (coste declarado 6: búsqueda con un reintento +
   // 4 detalles sin reintento).
   { code: 'smartrecruiters', name: 'SmartRecruiters · búsqueda global', kind: 'smartrecruiters', terms: true, termsPerRun: 1, detailBudget: 4 },
-  { code: 'workingnomads', name: 'Working Nomads', kind: 'workingnomads' },
-  { code: 'jobspresso', name: 'Jobspresso', kind: 'jobspresso', slug: 'https://jobspresso.co/feed/?post_type=job_listing' },
   // ATS al final: el budget de subrequests por invocación (~20 fetches medidos
   // 2026-10-15) se agotaba antes de terminar. Recorte por ROI 2026-10-14 (sesión
   // 16): fuera greenhouse ×3 y recruitee. Hoy 2026-10-15: fuera también
@@ -420,8 +415,16 @@ const SOURCES = [
   //     Development en Madrid, varias «Spanish Speaker».
   //   · Qonto (Ashby): 61 ofertas, 10 en Barcelona/Madrid (ventas y crecimiento).
   //   · RemotoJOB: único board español con RSS abierto (200, 36 KB); los demás lo cierran.
-  { code: 'ats-greenhouse-feverup', name: 'Fever · Greenhouse', kind: 'greenhouse', slug: 'feverup' },
-  { code: 'ats-ashby-qonto', name: 'Qonto · Ashby', kind: 'ashby', slug: 'qonto' },
+  // Retiradas el 2026-12-07 tras medir el objetivo del propietario (≥80 % de las gratis dando
+  // ofertas cualificadas). Las nueve de abajo traían cientos de filas cada pasada y **cero** ofertas
+  // que pasaran los gates de la vista, sin una sola señal del producto: en las 200 ofertas más
+  // recientes de cada una, **0 títulos en español** y 0-3 cuerpos en español, y 0 cualificadas en
+  // los 7 días de `collection_runs` (medido con los gates reales del motor, no a ojo). Son bolsas en
+  // inglés (o de ingeniería) que este producto no puede servir: gastan subrequests y escrituras de
+  // cuota y solo inflan el denominador. Mismo criterio que el retiro del 2026-10-22 y el 2026-11-13
+  // (cero elegibles en dos mediciones). No se vuelven a encender sin una medición que enseñe fichas:
+  // `ats-greenhouse-feverup`, `ats-ashby-qonto`, `ats-greenhouse-stripe`, `virtualvocations`,
+  // `jobgether`, `remotive-sales`, `workingnomads`, `jobspresso`, `workable-latam`.
   { code: 'remotojob', name: 'RemotoJOB', kind: 'rss', slug: 'https://remotojob.com/feed/' },
   // Tres gratuitas del catálogo que el panel daba por «fuera del cloud» y sí responden (2026-11-12):
   // We Work Remotely (RSS de ventas, 200), RemoteOK (API por tags, 200) y Arbeitnow (JSON, 200).
@@ -429,14 +432,9 @@ const SOURCES = [
   { code: 'weworkremotely', name: 'We Work Remotely · ventas', kind: 'rss', slug: 'https://weworkremotely.com/categories/remote-sales-and-marketing-jobs.rss' },
   { code: 'remoteok', name: 'RemoteOK · ventas', kind: 'remoteok' },
   { code: 'arbeitnow', name: 'Arbeitnow', kind: 'arbeitnow' },
-  // VirtualVocations: RSS público que responde 200, pero solo 10 ofertas por pasada y de perfiles
-  // variados (seguridad, legal, cuentas). Se conecta porque es gratis; su rendimiento se mide igual
-  // que el de las demás, sin prometer cobertura.
-  { code: 'virtualvocations', name: 'Virtual Vocations', kind: 'rss', slug: 'https://www.virtualvocations.com/jobs/rss' },
   // El catálogo de la app ya listaba estas tres y el panel las enseñaba «fuera del cloud» porque el
   // motor no las tenía. Verificadas el 2026-11-12: Stripe 784 ofertas, Pennylane 201 (su board volvió:
   // daba 401 hasta hoy) — ambas 1 fetch.
-  { code: 'ats-greenhouse-stripe', name: 'Stripe · Greenhouse', kind: 'greenhouse', slug: 'stripe' },
   { code: 'ats-ashby-pennylane', name: 'Pennylane · Ashby', kind: 'ashby', slug: 'pennylane' },
   // Dos tableros gratuitos del catálogo que respondían y seguían fuera (2026-11-13: 50 y 4 ofertas).
   // Retirados por cero elegibles en dos mediciones: Holded, Monest Capital, Typeform, Wallapop y

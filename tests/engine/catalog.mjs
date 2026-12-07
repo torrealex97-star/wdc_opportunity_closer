@@ -34,9 +34,10 @@ assert.deepEqual(stale.map(c => c.code), [], 'entradas recogidas que aún dicen 
 
 // 4) El recuento que ve el operador: entradas del catálogo que el panel marca como recogidas.
 //    Medido el 2026-11-20 tras añadir Workable y SmartRecruiters (búsqueda global, sin clave):
-//    69 entradas, 28 conectadas.
+//    69 entradas, 28 conectadas. 2026-12-07: −9 fuentes retiradas del motor por cero señal del
+//    producto y 3 fichas ATS marcadas como retiradas con su causa → 20 conectadas.
 const connected = catalog.filter(c => cloud.has(c.code));
-assert.equal(connected.length, 28, `entradas conectadas esperadas 28, hay ${connected.length}: ${connected.map(c => c.code).join(', ')}`);
+assert.equal(connected.length, 20, `entradas conectadas esperadas 20, hay ${connected.length}: ${connected.map(c => c.code).join(', ')}`);
 assert.equal(catalog.length, 69, `el catálogo tiene 69 entradas, hay ${catalog.length}`);
 
 // 5) Un tablero ATS es UNA entrada: conector en el motor y ficha en el catálogo, con el mismo código y
@@ -45,7 +46,11 @@ assert.equal(catalog.length, 69, `el catálogo tiene 69 entradas, hay ${catalog.
 const engineAts = __test.SOURCES.filter(s => s.code.startsWith('ats-'));
 const catalogAts = new Map(catalog.filter(c => c.code.startsWith('ats-')).map(c => [c.code, c]));
 assert.deepEqual(engineAts.filter(s => !catalogAts.has(s.code)).map(s => s.code), [], 'conectores ATS sin ficha en el catálogo: el panel no los enseña');
-assert.deepEqual([...catalogAts.keys()].filter(code => !engineAts.some(s => s.code === code)), [], 'fichas ATS sin conector en el motor: anuncian una recogida que no existe');
+// Una ficha ATS sin conector solo se admite si declara que está RETIRADA y por qué (2026-12-07).
+const retirada = code => /Retirada del motor/i.test(String(catalogAts.get(code)?.validation_status ?? ''));
+const sinConector = [...catalogAts.keys()].filter(code => !engineAts.some(s => s.code === code));
+assert.deepEqual(sinConector.filter(code => !retirada(code)), [], 'fichas ATS sin conector en el motor: anuncian una recogida que no existe');
+assert.deepEqual(sinConector.filter(retirada).sort(), ['ats-ashby-qonto', 'ats-greenhouse-feverup', 'ats-greenhouse-stripe'], 'las retiradas llevan su causa escrita, y solo ellas');
 assert.deepEqual(
   engineAts.filter(s => catalogAts.has(s.code) && catalogAts.get(s.code).name !== s.name).map(s => `${s.code}: motor «${s.name}» ≠ catálogo «${catalogAts.get(s.code).name}»`),
   [], 'el mismo tablero con dos nombres distintos',

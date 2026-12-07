@@ -117,14 +117,13 @@ try {
 
 // 5) Declarada en el motor con su coste HONESTO: dos términos y un reintento posible por término.
 const es = SOURCES.find(s => s.code === 'workable-es');
-const latam = SOURCES.find(s => s.code === 'workable-latam');
-assert.ok(es && latam, 'workable-es y workable-latam están en SOURCES');
+assert.ok(es, 'workable-es está en SOURCES');
 assert.equal(es.kind, 'workable');
 assert.deepEqual(es.locations, ['Spain']);
-assert.deepEqual(latam.locations, ['Mexico', 'Colombia', 'Argentina'], 'LATAM se pide país por país');
+// `workable-latam` se retiró el 2026-12-07: 55 de 57 ofertas en inglés y 0 cualificadas en 7 días,
+// medido con los gates reales. El conector sigue aceptando países; simplemente no hay fuente LATAM.
 // 2026-12-06: el dominio pacea (1,5 s) y reintenta dos veces por término → 2 términos × 3 intentos.
 assert.equal(fetchCost(es), 6, '2 términos × 3 intentos posibles');
-assert.equal(fetchCost(latam), 6);
 
 // 6) Lo declarado cubre el peor caso: si todo responde 429, no se gasta más de lo presupuestado.
 {
