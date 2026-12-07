@@ -23,19 +23,82 @@ const worker = (await import(pathToFileURL(stage).href)).default;
 const OVERLOAD = 'D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.';
 const get = (path, DB) => worker.fetch(new Request(`https://engine.test${path}`), { DB }, {});
 
-// D1 que falla como falló el de verdad: cualquier consulta lanza.
+// D1 que falla como falló el de verdad: cualquier consulta lanza. `calls` cuenta sentencias para
+// poder distinguir «se reintentó» de «se rindió a la primera».
 function brokenDb(error = new Error(OVERLOAD)) {
+  const db = { calls: 0 };
+  db.prepare = sql => {
+    const stmt = {
+      sql, args: [],
+      bind(...args) { stmt.args = args; return stmt; },
+      async all() { db.calls += 1; throw error; },
+      async first() { db.calls += 1; throw error; },
+      async run() { db.calls += 1; throw error; },
+    };
+    return stmt;
+  };
+  db.batch = async () => { db.calls += 1; throw error; };
+  return db;
+}
+
+// D1 sana que falla las primeras N sentencias con la firma de sobrecarga: es lo que pasa cuando la
+// consulta cae en el pico de escrituras de una recogida.
+function flakyDb(failures = 1) {
+  const db = { calls: 0, failures };
+  const attempt = () => {
+    db.calls += 1;
+    if (db.failures > 0) { db.failures -= 1; throw new Error(OVERLOAD); }
+  };
+  db.prepare = sql => {
+    const stmt = {
+      sql, args: [],
+      bind(...args) { stmt.args = args; return stmt; },
+      async all() { attempt(); return { results: [] }; },
+      async first() { attempt(); return null; },
+      async run() { attempt(); return { meta: { changes: 0 } }; },
+    };
+    return stmt;
+  };
+  db.batch = async stmts => { attempt(); return stmts.map(() => ({ results: [] })); };
+  return db;
+}
+
+// D1 sano que falla SOLO la consulta de la vista de alumna: la ruta que la sirve también dispara la
+// recogida en segundo plano, y el fallo tiene que ser el de la lectura, no el de esa escritura.
+function flakySurfaceDb(failures = 1) {
+  const db = { calls: 0, failures };
   const statement = sql => {
     const stmt = {
       sql, args: [],
       bind(...args) { stmt.args = args; return stmt; },
-      async all() { throw error; },
-      async first() { throw error; },
-      async run() { throw error; },
+      async all() {
+        db.calls += 1;
+        if (db.failures > 0 && /FROM opportunities o/.test(sql)) { db.failures -= 1; throw new Error(OVERLOAD); }
+        return { results: [] };
+      },
+      async first() { db.calls += 1; return null; },
+      async run() { db.calls += 1; return { meta: { changes: 0 } }; },
     };
     return stmt;
   };
-  return { prepare: statement, async batch() { throw error; } };
+  return { ...db, prepare: statement, async batch(stmts) { db.calls += 1; return stmts.map(() => ({ results: [] })); }, get failures() { return db.failures; } };
+}
+
+// D1 sano y vacío que cuenta sentencias (para medir cuántas consultas hace una medición).
+function meteredDb() {
+  const db = { calls: 0 };
+  db.prepare = sql => {
+    const stmt = {
+      sql, args: [],
+      bind(...args) { stmt.args = args; return stmt; },
+      async all() { db.calls += 1; return { results: [] }; },
+      async first() { db.calls += 1; return null; },
+      async run() { db.calls += 1; return { meta: { changes: 0 } }; },
+    };
+    return stmt;
+  };
+  db.batch = async stmts => { db.calls += 1; return stmts.map(() => ({ results: [] })); };
+  return db;
 }
 
 // D1 sano y vacío: basta para que el embudo mida cero fuentes.
@@ -140,4 +203,62 @@ function fakeCache() {
   assert.match((await response.json()).detail, /motor sin medir: Cannot read properties/);
 }
 
-console.log('PASS  fallos: el embudo y cualquier ruta responden con su causa (503 transitorio, 500 del código), y la medición buena se cachea 60 s');
+// 7) La causa del 2026-12-07 era el pico: una consulta que cae en él se reintenta y mide.
+{
+  const db = flakyDb(1);
+  const response = await get('/api/funnel', db);
+  assert.equal(response.status, 200, 'el pico de D1 se reintenta y la medición sale');
+  assert.equal(db.failures, 0, 'se consumió el fallo y el segundo intento midió');
+  assert.ok(db.calls >= 2, 'se volvió a intentar la misma lectura');
+}
+
+// 8) La lectura de la alumna, en el mismo pico, tampoco se cae.
+{
+  const db = flakySurfaceDb(1);
+  const response = await worker.fetch(new Request('https://engine.test/v1/opportunities/search', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ market: 'any', days: 10 }),
+  }), { DB: db }, { waitUntil() {} });
+  assert.equal(response.status, 200, 'la vista de la alumna sobrevive al arranque de una recogida');
+  assert.equal(db.failures, 0, 'su consulta cayó una vez y se reintentó');
+  assert.equal((await response.json()).total, 0);
+}
+
+// 9) Un error que NO es sobrecarga no se reintenta: esperar no lo arregla y hay que verlo al momento.
+{
+  const db = brokenDb(new TypeError("Cannot read properties of undefined (reading 'n')"));
+  const response = await get('/api/funnel', db);
+  assert.equal(response.status, 500);
+  assert.equal(db.calls, 1, 'un error de código se devuelve a la primera');
+}
+
+// 10) Si D1 sigue sin dejar medir y hay una medición anterior, se sirve ETIQUETADA en vez de un 503.
+{
+  const cache = fakeCache();
+  try {
+    const fresh = await (await get('/api/funnel', emptyDb())).json();
+    // El borde caduca la copia de 60 s: la última buena (6 h) tiene que seguir ahí.
+    for (const key of [...cache.store.keys()]) if (!key.endsWith('/last-good')) cache.store.delete(key);
+    const response = await get('/api/funnel', brokenDb());
+    assert.equal(response.status, 200, 'sin medición nueva se sirve la última buena, no un 503');
+    assert.equal(response.headers.get('Cache-Control'), 'no-store', 'lo viejo no se cachea como si fuera de ahora');
+    const body = await response.json();
+    assert.equal(body.stale, true, 'la respuesta dice que es una medición anterior');
+    assert.equal(body.generated_at, fresh.generated_at, 'con la cifra y la hora de la última medición buena');
+    assert.equal(typeof body.stale_age_seconds, 'number', 'y su edad, no un hueco');
+    assert.match(body.stale_cause, /D1 DB is overloaded/, 'con la causa de por qué no se midió ahora');
+    assert.equal(cache.store.size, 1, 'la copia de 60 s no se rellena con una medición vieja');
+  } finally { cache.restore(); }
+}
+
+// 11) Un pico de peticiones simultáneas mide UNA vez: era lo que agotaba la ventana de D1.
+{
+  const alone = meteredDb();
+  await get('/api/funnel', alone);
+  const shared = meteredDb();
+  const burst = await Promise.all(Array.from({ length: 6 }, () => get('/api/funnel', shared)));
+  assert.deepEqual(burst.map(r => r.status), [200, 200, 200, 200, 200, 200]);
+  assert.equal(shared.calls, alone.calls, 'seis peticiones simultáneas comparten una sola medición');
+}
+
+console.log('PASS  fallos: el embudo y cualquier ruta responden con su causa (503 transitorio, 500 del código), la medición buena se cachea 60 s, el pico de D1 se reintenta y, si no hay medición nueva, se sirve la última buena etiquetada');

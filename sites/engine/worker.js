@@ -12057,7 +12057,8 @@ async function handleOffers(request, env, url) {
     market: url.searchParams.get('market') || 'any',
     days: [1, 3, 7, 10].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : null,
   };
-  const rows = await env.DB.prepare(`
+  // 500 `payload` completos: la misma lectura cara que el embudo, con la recogida escribiendo al lado.
+  const rows = await d1BusyRetry(() => env.DB.prepare(`
     SELECT j.id AS job_id, p.payload AS payload, c.first_seen_at
     FROM catalog_entries c
     JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
@@ -12065,7 +12066,7 @@ async function handleOffers(request, env, url) {
     JOIN opportunities o ON o.org_id=c.org_id AND o.job_id=c.job_id
       AND o.editorial_status IN ('approved','published')
     WHERE c.org_id=? AND c.expires_at > ?
-    ORDER BY c.first_seen_at DESC LIMIT 500`).bind(ORG, now()).all();
+    ORDER BY c.first_seen_at DESC LIMIT 500`).bind(ORG, now()).all());
   const offers = rows.results
     .map(r => { const p = JSON.parse(r.payload); return {
       job_id: r.job_id, title: p.title, company: p.company, location: p.location, url: p.url,
@@ -12751,7 +12752,6 @@ async function studentSurface(env, { role, market, days, includeBilingual, starr
 }
 
 async function handleStudentSearch(request, env) {
-  await ensureSchema(env.DB);
   let body;
   try { body = await request.json(); } catch { return Response.json({ detail: 'Cuerpo no válido' }, { status: 422 }); }
   const role = body?.role ?? null;
@@ -12767,7 +12767,12 @@ async function handleStudentSearch(request, env) {
   // en «sin resultados» ni en un filtro inventado.
   const modalityFilter = ['remote', 'hybrid', 'onsite'].includes(body?.modality) ? body.modality : 'any';
   const motionFilter = ['outbound', 'inbound'].includes(body?.sales_motion) ? body.sales_motion : 'any';
-  const { ranked, total, selectionTotal } = await studentSurface(env, { role, market, days, includeBilingual, starredOnly, includeExtraRoles, modalityFilter, motionFilter });
+  // La lectura de la alumna comparte la ventana de recursos de D1 con la recogida que ella misma
+  // dispara: si su consulta llega en el pico de escrituras, se reintenta antes de rendirse.
+  const { ranked, total, selectionTotal } = await d1BusyRetry(async () => {
+    await ensureSchema(env.DB);
+    return studentSurface(env, { role, market, days, includeBilingual, starredOnly, includeExtraRoles, modalityFilter, motionFilter });
+  }, { attempts: 4, waitMs: 200 });
   // Se sirve el mejor tramo con tope por fuente; `total` declara cuántas pasaron las puertas
   // (no cuántas se devuelven) y `truncated` que la lista va recortada.
   const { items, truncated } = serveSurfaceRanked(ranked, surfaceLimits(env));
@@ -12801,24 +12806,78 @@ async function handleStar(request, env, jobId) {
 // Con dos peticiones seguidas D1 contestaba `D1_ERROR: D1 DB is overloaded` y esa excepción salía
 // sin capturar: el Worker devolvía **1101** (error 1101 en producción, 2026-12-06) en vez de una
 // respuesta. Un diagnóstico de una ventana de 10 días no cambia de un segundo a otro, así que la
-// respuesta se guarda 60 s en el borde, y si aun así D1 se queja se dice la causa con un 503: el
-// panel pinta «—» con su motivo, que es la regla de la casa, en lugar de romperse.
+// respuesta se guarda 60 s en el borde.
+// POR QUÉ VUELVE A APARECER (medido 2026-12-07 sobre la base real): `D1 DB is overloaded. Too many
+// resources consumed within a 10 second window` no es «la recogida rompe el embudo», es la ventana
+// de recursos de D1 (su doc: CPU y memoria excesivas en 10 s, con «table scans» y «respuestas muy
+// grandes» como causas) agotada entre los dos: el pool devuelve 800 `payload` completos y eso cuesta
+// **2.949 ms de SQL y 61.109 filas leídas** por medición (los mismos 61.109 sin `payload`, solo 204 ms:
+// el coste es la serialización de los 800 cuerpos), y el `GROUP BY` por fuente otros **35.367 filas /
+// 1.333 ms**. La recogida que arranca al leer solo aporta la escritura que remata una ventana que la
+// consulta ya casi llenaba. Por eso el arreglo es de la LECTURA: reintento acotado de esa firma, una
+// sola medición por pico de peticiones y la última medición buena cuando D1 sigue sin dejar medir.
 const FUNNEL_CACHE_SECONDS = 60;
+// Última medición BUENA, para servirla cuando D1 no deja ni empezar: es lo que impide que un pico de
+// la recogida deje el panel sin cifra. Se etiqueta (`stale`) y se sirve sin caché: nunca se disfraza
+// de medición de ahora.
+const FUNNEL_LAST_GOOD_SECONDS = 6 * 60 * 60;
+const FUNNEL_KEY_URL = 'https://closer-engine.internal/api/funnel';
+const FUNNEL_LAST_GOOD_KEY_URL = 'https://closer-engine.internal/api/funnel/last-good';
+
+// D1 ejecuta todos los caminos del motor sobre UNA ventana de recursos de 10 s: la recogida escribe
+// mientras la lectura mide, y la consulta que llega en el pico recibe `overloaded` aunque no sea la
+// que la llenó. Reintentar SOLO esa firma, con una espera corta y creciente, separa «la base está
+// ocupada un instante» de «la lectura se cayó». Un error de SQL no se reintenta: no mejora esperando
+// y tiene que llegar con su causa a la primera.
+const D1_BUSY = /overloaded|too many resources consumed|too many requests queued|requests queued for too long|database is locked|SQLITE_BUSY/i;
+async function d1BusyRetry(read, { attempts = 3, waitMs = 200 } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await read();
+    } catch (error) {
+      if (attempt >= attempts || !D1_BUSY.test(String(error?.message ?? error))) throw error;
+      await new Promise(resolve => setTimeout(resolve, waitMs * attempt));
+    }
+  }
+}
+
+// Una medición en vuelo por aislado: seis peticiones simultáneas comparten la misma consulta en vez
+// de multiplicarla (medido el 2026-12-06: una ráfaga de 6 dio 1 x 200 y 5 x `overloaded`).
+let funnelInFlight = null;
 
 async function handleFunnel(env) {
   // Caché de borde de 60 s: sin ella, tres peticiones seguidas agotaban el presupuesto de D1 de la
   // ventana de 10 s (medido el 2026-12-06: 3 x 200 y 5 x `D1 DB is overloaded`). Se guarda la
-  // medición y **no** el fallo: un error no se cachea, para que el reintento pueda medir.
+  // medición y **no** el fallo, para que el reintento pueda medir.
   const cache = typeof caches !== 'undefined' ? (caches.default ?? null) : null;
-  const key = cache ? new Request('https://closer-engine.internal/api/funnel') : null;
-  const hit = cache ? await cache.match(key) : null;
+  const hit = cache ? await cache.match(new Request(FUNNEL_KEY_URL)) : null;
   if (hit) return hit;
+  if (!funnelInFlight) funnelInFlight = measureFunnel(env, cache).finally(() => { funnelInFlight = null; });
+  return (await funnelInFlight).clone();
+}
+
+async function measureFunnel(env, cache) {
   try {
-    const response = Response.json(await funnelPayload(env), { headers: { 'Cache-Control': `public, max-age=${FUNNEL_CACHE_SECONDS}` } });
-    if (cache) await cache.put(key, response.clone());
+    const body = await d1BusyRetry(() => funnelPayload(env), { attempts: 2, waitMs: 400 });
+    const response = Response.json(body, { headers: { 'Cache-Control': `public, max-age=${FUNNEL_CACHE_SECONDS}` } });
+    if (cache) {
+      await cache.put(new Request(FUNNEL_KEY_URL), response.clone());
+      // La última buena vive aparte y 6 h, para poder servirla cuando D1 no deje medir.
+      await cache.put(new Request(FUNNEL_LAST_GOOD_KEY_URL), new Response(JSON.stringify(body), {
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${FUNNEL_LAST_GOOD_SECONDS}` },
+      }));
+    }
     return response;
   } catch (err) {
-    return failureResponse(err);
+    const cause = `motor sin medir ahora: ${String(err?.message ?? err).slice(0, 200)}`;
+    const last = cache ? await cache.match(new Request(FUNNEL_LAST_GOOD_KEY_URL)).catch(() => null) : null;
+    const body = last ? await last.json().catch(() => null) : null;
+    // Sin una medición anterior no hay nada que servir: la causa viaja en el 503 (regla de la casa).
+    if (!body) return failureResponse(err);
+    const measuredAt = Date.parse(body.generated_at);
+    const age = Number.isFinite(measuredAt) ? Math.max(0, Math.round((Date.now() - measuredAt) / 1000)) : null;
+    return Response.json({ ...body, stale: true, stale_age_seconds: age, stale_cause: cause },
+      { headers: { 'Cache-Control': 'no-store' } });
   }
 }
 
