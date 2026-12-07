@@ -2704,6 +2704,11 @@ const logFail = event => error => console.error(JSON.stringify({ event, error: S
 // creerlo; la fase, dónde se quedó. El caso real: `run-011af7c4-…`, 40 min en `running` con las 40
 // fuentes a cero (2026-12-05).
 const RUN_LEASE_MS = 10 * 60 * 1000;
+// Cuántos runs colgados cierra una pasada. El sweep es el ÚNICO que los cierra y corre al empezar
+// cada recogida: con 5 por pasada, la cola histórica no se drena nunca (el 2026-12-07 había **231**
+// filas esperando). 25 por pasada son 25 escrituras acotadas —nada frente al techo diario— y la cola
+// de un día normal son 0-2 filas, así que el coste real es el de la primera limpieza.
+const RUN_SWEEP_LIMIT = 25;
 // Ajustable por entorno sin tocar la regla: una fuente lenta puede pedir más margen que 10 minutos.
 function runLeaseMs(env = {}) {
   const n = Number(env.RUN_LEASE_MINUTES);
@@ -2744,7 +2749,7 @@ function hasPendingSources(sourcesJson) {
 
 // Cierra los runs colgados. El UPDATE lleva `AND status='running'` para no pisar una pasada que se
 // reanudó entre la lectura y la escritura: si ya no está en `running`, no se toca nada.
-async function sweepStaleRuns(db, { nowMs = Date.now(), leaseMs = RUN_LEASE_MS, limit = 5 } = {}) {
+async function sweepStaleRuns(db, { nowMs = Date.now(), leaseMs = RUN_LEASE_MS, limit = RUN_SWEEP_LIMIT } = {}) {
   const stale = await db.prepare(
     `SELECT id,day,status,created_at,heartbeat_at,phase,sources FROM collection_runs
       WHERE org_id=? AND status='running' AND coalesce(heartbeat_at, created_at) < ?
@@ -2757,9 +2762,14 @@ async function sweepStaleRuns(db, { nowMs = Date.now(), leaseMs = RUN_LEASE_MS, 
     let parsed = [];
     try { parsed = JSON.parse(row.sources) || []; } catch { parsed = []; }
     const sources = markStaleSources(parsed, lease.phase);
+    // CUATRO huecos y CUATRO valores: el `AND status='running'` es literal en el SQL, no un quinto
+    // parámetro. Atar un quinto (`'running'`) hacía que D1 rechazara el statement por aridad —«Wrong
+    // number of parameter bindings»— y el sweep NO cerraba ninguna fila: se descubrió el 2026-12-07
+    // con **0 filas `truncated` en 383 runs** y 233 colgadas. El fallo se lo tragaba el `catch` de
+    // `runCollection` como un `run_lease_sweep_failed`; ahora la prueba comprueba la aridad.
     const written = await db.prepare(
       "UPDATE collection_runs SET status=?, sources=?, completed_at=? WHERE id=? AND status='running'")
-      .bind('truncated', JSON.stringify(sources), new Date(nowMs).toISOString(), row.id, 'running').run();
+      .bind('truncated', JSON.stringify(sources), new Date(nowMs).toISOString(), row.id).run();
     recovered.push({ id: row.id, day: row.day ?? null, phase: lease.phase, sources, changed: written?.meta?.changes ?? null });
   }
   return recovered;

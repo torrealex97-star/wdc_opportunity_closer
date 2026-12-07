@@ -121,11 +121,52 @@ const states = [
   assert.equal(update.args[0], 'truncated');
   assert.match(update.args[1], /"truncated"/, 'las fuentes sin terminar quedan declaradas');
   assert.equal(update.args[3], 'run-viejo');
-  assert.equal(update.args[4], 'running', 'solo se recupera si la fila sigue en running');
+  // El estado vivo va en el WHERE, no como QUINTO valor: D1 rechaza el statement si los parámetros no
+  // cuadran, y durante semanas ese rechazo dejó el sweep sin cerrar ni una fila (0 `truncated` en 383
+  // runs, medido el 2026-12-07). El stub comprueba la aridad como D1; la prueba, también.
+  assert.equal(update.args.length, 4, 'cuatro huecos, cuatro valores');
+  assert.match(update.sql, /AND status='running'/);
   // Sin runs colgados no se escribe nada.
   const clean = fakeDb({ run: null });
   assert.deepEqual(await t.sweepStaleRuns(clean, { nowMs: NOW }), []);
   assert.equal(clean.log.filter(entry => /UPDATE collection_runs SET status=/.test(entry.sql)).length, 0);
+}
+
+// 8) El sweep drena la cola en una sola pasada: 12 colgados entran y los 12 se cierran.
+{
+  const many = Array.from({ length: 12 }, (_, i) => ({
+    id: `run-cola-${i}`, day: '2026-12-05', status: 'running',
+    created_at: iso(NOW - (60 + i) * MIN), heartbeat_at: iso(NOW - (60 + i) * MIN),
+    phase: 'fuente:openradar', sources: JSON.stringify(states),
+  }));
+  const db = fakeDb({ runs: many, stale: true });
+  const recovered = await t.sweepStaleRuns(db, { nowMs: NOW });
+  assert.equal(recovered.length, 12, 'una pasada cierra toda la cola que cabe en su tope');
+  const updates = db.log.filter(entry => entry.kind === 'run' && /UPDATE collection_runs SET status=/.test(entry.sql));
+  assert.equal(updates.length, 12);
+  assert.ok(updates.every(entry => entry.args.length === 4), 'cada cierre con sus cuatro valores');
+}
+
+// 9) El tope por pasada es explícito y acotado: lo que no cabe se queda para la siguiente, no se pierde.
+{
+  const many = Array.from({ length: 30 }, (_, i) => ({
+    id: `run-tope-${i}`, day: '2026-12-05', status: 'running',
+    created_at: iso(NOW - (60 + i) * MIN), heartbeat_at: iso(NOW - (60 + i) * MIN),
+    phase: 'plan', sources: JSON.stringify(states),
+  }));
+  const db = fakeDb({ runs: many, stale: true });
+  const recovered = await t.sweepStaleRuns(db, { nowMs: NOW });
+  assert.equal(recovered.length, 25, '25 por pasada por defecto');
+  assert.equal(await t.sweepStaleRuns(db, { nowMs: NOW, limit: 10 }).then(r => r.length), 10, 'el tope se puede acotar');
+}
+
+// D1 real exige que el número de valores atados cuadre con los `?` del SQL; el stub lo imita para
+// que un desajuste no pase inadvertido (fue justo lo que dejó el sweep sin cerrar ni una fila).
+function assertArity(sql, args) {
+  const holes = (sql.match(/\?/g) || []).length;
+  if (holes !== args.length) {
+    throw new Error(`D1_ERROR: Wrong number of parameter bindings for SQL query given. Expected ${holes} but received ${args.length}`);
+  }
 }
 
 // D1 mínimo del estado (mismas consultas que tests/engine/status.mjs), más la fila de run sembrada.
@@ -136,15 +177,26 @@ function fakeDb({ total = 0, catalog = 0, routes = [], run = null, runs = [], st
       sql, args: [],
       bind(...args) { stmt.args = args; return stmt; },
       async all() {
+        assertArity(sql, stmt.args);
         log.push({ kind: 'all', sql, args: stmt.args, stmt });
-        if (/FROM collection_runs/.test(sql)) return { results: stale && run ? [run] : runs };
+        if (/FROM collection_runs/.test(sql)) {
+          const rows = stale && run ? [run] : runs;
+          // El stub respeta el LIMIT del SQL: si no, no se puede probar el tope por pasada.
+          const limit = Number((sql.match(/LIMIT (\d+)/) ?? [])[1]);
+          return { results: Number.isFinite(limit) ? rows.slice(0, limit) : rows };
+        }
         return { results: [] };
       },
       async first() {
+        assertArity(sql, stmt.args);
         log.push({ kind: 'first', sql, args: stmt.args, stmt });
         return /FROM collection_runs/.test(sql) ? run : null;
       },
-      async run() { log.push({ kind: 'run', sql, args: stmt.args }); return { meta: { changes: 1 } }; },
+      async run() {
+        assertArity(sql, stmt.args);
+        log.push({ kind: 'run', sql, args: stmt.args });
+        return { meta: { changes: 1 } };
+      },
     };
     return stmt;
   };
