@@ -1,3 +1,22 @@
+## SmartRecruiters entregaba en inglés: buscaba con los términos de SDR (28/31 = 90,3 %) — 2026-12-07
+
+- **El cabo que quedaba abierto** era `smartrecruiters`: 0 cualificadas en tres pasadas, con 16 filas aceptadas sin título inválido ni detalle ausente, mientras al medir las 16 más recientes del catálogo con el motor salían 6. Ya no es una discrepancia: **estaba medido el síntoma y ahora está medida la causa**.
+- **Causa raíz (*verified*, reproducida con el conector real contra la API)**: `termPlan` con **2 huecos reserva 1 término de `sdr` y 1 de `cold_caller`**. El plan de hoy pedía **«sdr»** y **«cold caller»**, y SmartRecruiters busca por palabra en **todo el mundo**: devolvía «Sales Development Representative» (Barcelona), «BDR Intern» (Buenos Aires), «Cold Caller – Remote» (Dubai/Beirut), «BDR-inside sales» (Boston). 16 candidatos, **los 16 con cuerpo en inglés y con edades de 11 a 3.400 días**, 0 cualificadas. No era dedupe, ni paginación, ni ventana, ni recorte de presupuesto: era **la consulta**, y se ve en la lista de títulos.
+- **Arreglo en el conector, no en el síntoma**: `smartrecruiters` tiene **vocabulario propio en español** (`SR_TERMS`: «comercial», «closer de ventas», «asesor comercial», «agente comercial», «ventas») rotado por día en `srTerms`; el presupuesto de detalles (2 × 10) y el orden por fecha se mantienen. Coste de red idéntico.
+- **Antes / después con la API real** (*verified*): mismos 2 huecos y mismo presupuesto → **16 candidatos / 0 cualificadas** antes, **20 candidatos / 8 cualificadas** después (Bogotá, Tunja, Belo Horizonte, San Pedro Garza García, São Paulo, Campinas…).
+- **Prueba roja→verde**: nuevo bloque 3c-bis en `tests/engine/smartrecruiters.mjs`. Contra `HEAD`, `__test.srTerms` es `undefined` y la prueba revienta; después fija que los dos términos son españoles, que **no** se pide «sdr», «bdr», «cold caller», «call center» ni «teleoperador», y que la `keyword` real de la petición HTTP es española.
+- **Pasadas reales nuevas** (*verified*, motor **`56379374-cacb-4974-86aa-df180c0f6056`**):
+
+  | Pasada | Run | Hora UTC | medidas | caídas | dando | `fuentes_pct` | `cumple_80` | `smartrecruiters` |
+  |---|---|---|---|---|---|---|---|---|
+  | A | `run-c04a072f…` | 14:15:00 | 23 | 8 | 21 | **91,3 %** | **true** | **8** |
+  | B | `run-5f2b0b9a…` | 14:19:22 | **31** | **0** | **28** | **90,3 %** | **true** | **8** |
+
+  En la pasada A ocho fuentes cayeron por un pico de **D1 overloaded** (`freehire` ×4, `himalayas-closer`, `freelancer-closer`, `jobicy-marketing`) y `openradar` por timeout; quedaron **declaradas con su motivo**, no convertidas en cero, y el porcentaje se midió solo sobre las 23 terminadas. La pasada B, dos minutos después y sin cambios de código, midió **31 de 31 con 0 caídas**: era el pico, no el conector. **Queda abierto** que la ingesta no reintenta un lote rechazado por `D1 DB is overloaded` (la lectura sí, vía `d1BusyRetry`); cuando ocurre, la fuente se pierde hasta la pasada siguiente.
+- **Estado final de las cinco que estaban en cero**: `smartrecruiters` **entrega 8** (causa raíz arreglada); `ats-greenhouse-cabify` **entrega** desde el arreglo del cuerpo (`content=true`); `freelancer-closer`, `workable-es` y `ats-teamtailor-producthackers` **no pueden con el inventario actual** (inglés / tablero de 6 ofertas con la comercial a 17 días), con la medición que lo demuestra y sin retirarlas.
+- **Cifra y margen** (*verified*): **28 de 31 = 90,3 %**, `cumple_80: true`, `/api/funnel` con 28/31/90,3/true. Margen **+10,3 puntos**: harían falta **4 fuentes** cayéndose a la vez para bajar del 80 % (25/31 = 80,6 % sigue cumpliendo; 24/31 = 77,4 % no).
+- **Suite y despliegue** (*verified*): **37/37** ficheros de `tests/engine` en verde (incluye `catalog.mjs` con 31 fuentes y `subrequests.mjs` con coste 129). Sin cambios en `apps/web`: no se ejecutó su typecheck/build. Catálogo intacto en **31**.
+
 ## El 80 % sostenido: tres pasadas seguidas por encima, guardián propio y Cabify de cero a entregar — 2026-12-07
 
 - **Orden del propietario**: cerrar el objetivo «más de un 80 % de las fuentes gratis dando ofertas» de forma que se sostenga, sin retirar más fuentes y arreglando la causa de las cinco que siguen en cero.
