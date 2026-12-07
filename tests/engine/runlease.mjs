@@ -116,7 +116,7 @@ const states = [
   const recovered = await t.sweepStaleRuns(db, { nowMs: NOW });
   assert.equal(recovered.length, 1);
   assert.equal(recovered[0].phase, 'fuente:getonbrd');
-  const update = db.log.find(entry => entry.kind === 'run' && /UPDATE collection_runs SET status=/.test(entry.sql));
+  const update = db.log.find(entry => entry.kind === 'batch' && /UPDATE collection_runs SET status=/.test(entry.sql));
   assert.ok(update, 'se escribe la recuperación');
   assert.equal(update.args[0], 'truncated');
   assert.match(update.args[1], /"truncated"/, 'las fuentes sin terminar quedan declaradas');
@@ -142,22 +142,32 @@ const states = [
   const db = fakeDb({ runs: many, stale: true });
   const recovered = await t.sweepStaleRuns(db, { nowMs: NOW });
   assert.equal(recovered.length, 12, 'una pasada cierra toda la cola que cabe en su tope');
-  const updates = db.log.filter(entry => entry.kind === 'run' && /UPDATE collection_runs SET status=/.test(entry.sql));
+  assert.equal(db.stats.batches, 1, 'doce cierres caben en un solo lote');
+  const updates = db.log.filter(entry => entry.kind === 'batch' && /UPDATE collection_runs SET status=/.test(entry.sql));
   assert.equal(updates.length, 12);
   assert.ok(updates.every(entry => entry.args.length === 4), 'cada cierre con sus cuatro valores');
 }
 
-// 9) El tope por pasada es explícito y acotado: lo que no cabe se queda para la siguiente, no se pierde.
+// 9) LA COLA REAL: 231 colgados se vacían en UNA pasada y en 5 lotes, no en 231 viajes ni en 47
+//    pasadas como con el defecto de 5. Es lo que el 2026-12-07 dejó 231 filas en `running`: el sweep
+//    cerraba cero (aridad) y, arreglado eso, a 5 por pasada la cola tardaba días.
 {
-  const many = Array.from({ length: 30 }, (_, i) => ({
-    id: `run-tope-${i}`, day: '2026-12-05', status: 'running',
+  const many = Array.from({ length: 231 }, (_, i) => ({
+    id: `run-cola-${i}`, day: '2026-12-05', status: 'running',
     created_at: iso(NOW - (60 + i) * MIN), heartbeat_at: iso(NOW - (60 + i) * MIN),
-    phase: 'plan', sources: JSON.stringify(states),
+    phase: 'fuente:virtualvocations', sources: JSON.stringify(states),
   }));
   const db = fakeDb({ runs: many, stale: true });
   const recovered = await t.sweepStaleRuns(db, { nowMs: NOW });
-  assert.equal(recovered.length, 25, '25 por pasada por defecto');
-  assert.equal(await t.sweepStaleRuns(db, { nowMs: NOW, limit: 10 }).then(r => r.length), 10, 'el tope se puede acotar');
+  assert.equal(recovered.length, 231, 'una pasada cierra TODA la cola, no un goteo');
+  assert.equal(db.stats.batches, 5, 'en 5 lotes de 50: 231 viajes no caben en el presupuesto de la pasada');
+  const updates = db.log.filter(entry => entry.kind === 'batch' && /^UPDATE collection_runs SET status=/.test(entry.sql.trim()));
+  assert.equal(updates.length, 231, 'una escritura por run');
+  assert.equal(new Set(updates.map(entry => entry.args[3])).size, 231, 'cada fila con su id, ninguna repetida');
+  assert.ok(updates.every(entry => entry.args.length === 4));
+  assert.ok(updates.every(entry => /virtualvocations/.test(entry.args[1])), 'la causa lleva la fase real');
+  // El tope sigue disponible para acotar a mano (una reparación que no debe barrer todo).
+  assert.equal(await t.sweepStaleRuns(fakeDb({ runs: many, stale: true }), { nowMs: NOW, limit: 10 }).then(r => r.length), 10, 'el tope se puede acotar');
 }
 
 // D1 real exige que el número de valores atados cuadre con los `?` del SQL; el stub lo imita para
@@ -172,6 +182,7 @@ function assertArity(sql, args) {
 // D1 mínimo del estado (mismas consultas que tests/engine/status.mjs), más la fila de run sembrada.
 function fakeDb({ total = 0, catalog = 0, routes = [], run = null, runs = [], stale = false } = {}) {
   const log = [];
+  const stats = { batches: 0, updates: 0 };
   const statement = sql => {
     const stmt = {
       sql, args: [],
@@ -202,10 +213,14 @@ function fakeDb({ total = 0, catalog = 0, routes = [], run = null, runs = [], st
   };
   return {
     log,
+    stats,
     prepare: statement,
     async batch(stmts) {
+      stats.batches += 1;
       return stmts.map(stmt => {
+        assertArity(stmt.sql, stmt.args ?? []);
         log.push({ kind: 'batch', sql: stmt.sql, args: stmt.args });
+        if (/^UPDATE collection_runs SET status=/.test(stmt.sql.trim())) { stats.updates += 1; return { meta: { changes: 1 } }; }
         if (/count\(\*\) AS n FROM raw_items WHERE org_id=\?$/.test(stmt.sql.trim())) return { results: [{ n: total }] };
         if (/count\(\*\) AS n FROM catalog_entries/.test(stmt.sql)) return { results: [{ n: catalog }] };
         if (/GROUP BY route/.test(stmt.sql)) return { results: routes };
