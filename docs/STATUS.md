@@ -1,3 +1,31 @@
+## Recuento verificado del 80 %: 4 de 31 fuentes pasaron de no dar a dar, y el guardián deja de maquillarse con 2 de 31 — 2026-12-07
+
+- **El recuento, en una línea**: **4 de las 31 fuentes gratuitas pasaron de 0 ofertas cualificadas a darlas** entre dos pasadas reales del mismo día, con el mismo catálogo y la misma vara.
+- **Método y fechas, explícitos**: «antes» = `run-bc698d4c-7a90-4d9a-b54a-672e832856ed`, **2026-12-07T13:35:39.704Z**; «ahora» = `run-615969ad-12ae-4949-8bfd-05c4e9e210b5`, **2026-12-07T15:23:45.388Z** (cerrado 15:27:02Z). Las dos con **31/31** fuentes `completed` y `cualificadas` numéricas: no hay fuentes aplazadas que muevan el denominador.
+
+  | fuente | cualificadas antes | cualificadas ahora | aceptadas antes | aceptadas ahora |
+  |---|---|---|---|---|
+  | `ats-greenhouse-cabify` | 0 | **2** | 28 | 28 |
+  | `freelancer-closer` | 0 | **1** | 38 | 38 |
+  | `smartrecruiters` | 0 | **8** | 4 | 20 |
+  | `workable-es` | 0 | **3** | 14 | 17 |
+
+  Otras **26** ya daban antes. **1** sigue en cero (abajo, con causa). Suma del reparto en «ahora»: **30 de 31 = 96,8 %**, `cumple_80: true`.
+- **El histórico no permite ir más atrás con esta vara, y se dice**: el contador `cualificadas` existe desde el **2026-12-07T13:35Z**; antes, el JSON de cada fuente solo guardaba `fetched`, `accepted` y `filtered_by_reason`. Con la única métrica antigua (`accepted`), **las 31 ya traían filas desde el 2026-11-20** (primera pasada guardada): el «no daban» era de **calidad**, no de recogida, y eso es justo lo que el contador nuevo permite separar. Dos fuentes entraron el **2026-12-06** (`jobtoday-comercial-telefonico`, `jobtoday-inmediato-ventas`) al sustituir dos slugs muertos: su «antes» es «no existían», no un cero, y por eso no cuentan como transición.
+- **La única que sigue en cero, con la causa medida**: `ats-teamtailor-producthackers`. Ficha de la pasada: `fetched 3 / filtered 0 / accepted 3 / cualificadas 0`, `filtered_by_reason: {}` — no falla la recogida ni el parser. Su catálogo vivo tiene **6 ofertas** y la única comercial es una *Account Executive* del **2026-11-20** (17 días, fuera de la ventana de 10); el resto son Growth Analytics, AI & Growth y Growth Experimentation. No es un conector roto: es un tablero pequeño y parado.
+- **El guardián sí era decorativo, y está arreglado**. Medido en producción: la pasada de fondo de **22:37:15Z** (`run-30497015-8517-403a-9b36-15dd768c5936`) mide **2 fuentes** y aplaza **29** (`WAIT_UNTIL_MAX_SOURCES = 2`, por diseño, para no morir a los 30 s); el embudo publicaba **2/2 = 100 %**, `cumple_80: true` y 29 fuentes sin medir. Arreglo en el motor: `FUENTES_COBERTURA_MIN_PCT = 80` —por debajo de esa cobertura el umbral queda **sin veredicto** (`cumple: null`) con el motivo y los números— y `pickMeasuredRun` elige la **última pasada que cubrió el mínimo**, no la última a secas; el embudo publica `totales.medicion` con `run_id`, `created_at`, `medidas`, `total` y `cobertura_pct`.
+- **Prueba roja→verde** (*tested*): `tests/engine/umbral.mjs` pasa de 6 a **10 bloques**; el bloque 7 (2 medidas de 31 → `cumple` debe ser `null`) **fallaba contra el `HEAD` anterior** con `actual: true, expected: null`, que es exactamente el fallo de producción. Añadidos además: borde de cobertura 25/31 = 80,6 % sí da veredicto, 24/31 = 77,4 % no, y `pickMeasuredRun` descartando el recorte. **39/39** ficheros de `tests/engine` en verde y `node --check` del worker OK.
+- **El guardián, visto fallar y pasar en la misma sesión** (*verified*, ejecutado contra el worker desplegado y el embudo real):
+
+  ```
+  VERDE (datos reales) {"dando":30,"medidas":31,"total":31,"pct":96.8,"cobertura":100,"cumple":true}
+  ROJO  (10 de 20)     {"dando":10,"medidas":30,"pct":33.3,"cumple":false,"warning":"Umbral de fuentes: 10/30 (33.3 %) no supera el 80 %"}
+  RECORTE (2 de 31)    {"medidas":2,"total":31,"pct":100,"cobertura":6.5,"cumple":null,"warning":"Cobertura insuficiente: 2 de 31 fuentes medidas (6.5 %); sin veredicto del 80 %"}
+  ```
+- **Funnel en vivo después del despliegue** (*verified*, `generated_at 2026-12-07T22:41:26Z`): `medicion {run-615969ad…, 2026-12-07T15:23:45Z, medidas 31, total 31, cobertura 100}`; `fuentes_dando 30`, `fuentes_medidas 31`, `fuentes_pct 96.8`, `objetivo_pct 80`, **`cumple_80: true`**, `fuentes_alerta: null`. Las pasadas de fondo de 22:37 ya no sustituyen a esa medición.
+- **Despliegue** (*verified*): motor **`362be41a-7da5-4b21-a1a2-c426dba4467f`**.
+- **Límites honestos**: (1) las 4 transiciones son de **un solo día** y con dos pasadas separadas por 108 minutos; no son una serie histórica; (2) con la vara cualificada no se puede reconstruir el «antes» previo al 13:35Z porque el contador no existía —se dice en vez de inventarlo—; (3) el 96,8 % mide la pasada de 15:23Z, no «cada minuto»: si una fuente cae, la siguiente pasada con cobertura suficiente lo dirá con nombre y números; (4) `ats-teamtailor-producthackers` sigue en cero por inventario (tablero de 6 ofertas, la comercial a 17 días) y no se retira: tiene causa escrita.
+
 ## El cierre de una práctica, definido y medido: motor determinista de pruebas y umbral (100 % / 0 %) — 2026-12-07
 
 - **Lo que se pidió y cómo se decidió**: para medir la sala sin clave se preguntó qué cuenta como «oferta» en un caso de práctica —**el cierre del rol: el interlocutor cede y ofrece siguiente paso/contratación**— y cómo debía comportarse el test sin `GROQ_API_KEY` —**motor de respaldo determinista, y medir con él**—. Las dos respuestas del propietario quedan así fijadas en código.

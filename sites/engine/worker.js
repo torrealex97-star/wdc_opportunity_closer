@@ -24,6 +24,11 @@ const BACKGROUND_MIN_GAP_MS = 10 * 60 * 1000;
 // Objetivo del propietario (2026-12-07): MÁS del 80 % de las fuentes gratis dando ofertas cualificadas.
 // Vive aquí arriba porque la superficie de pruebas lo exporta y un `const` posterior quedaría en TDZ.
 const FUENTES_OBJETIVO_PCT = 80;
+// Cobertura mínima para que el porcentaje tenga veredicto. Las pasadas de fondo miden 2 fuentes y
+// aplazan el resto a propósito (`WAIT_UNTIL_MAX_SOURCES`), así que con 2 de 31 el «100 %» no dice
+// nada: medido en producción el 2026-12-07T22:37Z, el embudo publicó 2/2 = 100 % y ocultó que 29
+// fuentes no se habían medido. Por debajo de esta cobertura el umbral queda sin veredicto (`null`).
+const FUENTES_COBERTURA_MIN_PCT = 80;
 const MAX_ITEMS_PER_SOURCE = 300;
 // Vigencia del catálogo: ventana de 10 días; el refresco (escrita D1) solo se
 // paga cuando la ventana queda a punto de vencer (< REFRESH_AHEAD_MS de vida).
@@ -1376,7 +1381,7 @@ async function sourceJobspresso(source) {
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
 export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
-  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, sourcesThreshold, FUENTES_OBJETIVO_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, sourcesThreshold, pickMeasuredRun, runCoverage, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -12636,17 +12641,44 @@ function countRoleMatches(candidates = []) {
 // Una sola función para que el run y el embudo no puedan discrepar, y con el borde en «80,0 % NO cumple»
 // (el requisito es superarlo, no alcanzarlo). Se mide sobre las fuentes que TERMINARON: una caída no es
 // un cero, y una fuente aplazada no debe mover el porcentaje.
-function sourcesThreshold(sources = [], objetivo = FUENTES_OBJETIVO_PCT) {
+function sourcesThreshold(sources = [], objetivo = FUENTES_OBJETIVO_PCT, coberturaMin = FUENTES_COBERTURA_MIN_PCT) {
+  const total = sources.length;
   const medidas = sources.filter(s => (s?.status ?? s?.run_status) === 'completed');
   const dando = medidas.filter(s => Number(s?.cualificadas) > 0);
   const pct = medidas.length ? Math.round((1000 * dando.length) / medidas.length) / 10 : null;
-  const cumple = pct === null ? null : pct > objetivo;
-  return {
-    medidas: medidas.length, dando: dando.length, pct, objetivo, cumple,
-    warning: cumple === false
+  const cobertura = total ? Math.round((1000 * medidas.length) / total) / 10 : null;
+  // Con pocas fuentes medidas el porcentaje se puede maquillar solo (2 de 31 = 100 %): sin cobertura
+  // suficiente no se declara cumplimiento, igual que sin medición no se declara incumplimiento.
+  const corto = cobertura !== null && cobertura < coberturaMin;
+  const cumple = pct === null || corto ? null : pct > objetivo;
+  const warning = corto
+    ? `Cobertura insuficiente: ${medidas.length} de ${total} fuentes medidas (${cobertura} %); sin veredicto del ${objetivo} %`
+    : cumple === false
       ? `Umbral de fuentes: ${dando.length}/${medidas.length} (${pct} %) no supera el ${objetivo} %`
-      : null,
+      : null;
+  return {
+    medidas: medidas.length, dando: dando.length, pct, objetivo, cumple, total, cobertura, cobertura_min: coberturaMin, warning,
   };
+}
+
+// Cobertura de una pasada guardada: cuántas de sus fuentes terminaron. `total` es el de la pasada
+// (31), no el de las que se midieron: si el resto se aplazó, la pasada no vale como medición.
+function runCoverage(sources = []) {
+  const total = sources.length;
+  const medidas = sources.filter(s => s?.status === 'completed').length;
+  return { total, medidas, cobertura: total ? Math.round((1000 * medidas) / total) / 10 : null };
+}
+
+// La última pasada que midió de verdad (no un recorte de 2 fuentes). Devuelve `null` si ninguna
+// de las disponibles llega a la cobertura mínima: entonces el embudo dice «sin medición vigente».
+function pickMeasuredRun(rows = [], coberturaMin = FUENTES_COBERTURA_MIN_PCT) {
+  for (const row of rows) {
+    let parsed = [];
+    try { parsed = JSON.parse(row?.sources) || []; } catch { parsed = []; }
+    const cov = runCoverage(parsed);
+    if (cov.total && cov.cobertura >= coberturaMin) return row;
+  }
+  return null;
 }
 
 function countQualified(candidates = [], { days = 10, includeExtraRoles = true } = {}) {
@@ -13092,7 +13124,12 @@ async function funnelPayload(env) {
   const run = await db.prepare('SELECT id,day,status,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first();
   // El run se presenta según su lease: uno colgado es `truncated` aunque la fila diga `running`.
   const lease = runLeaseState(run, Date.now(), runLeaseMs(env));
-  const postFor = new Map(((run && JSON.parse(run.sources)) || []).map(s => [s.code, s]));
+  // La medición vigente no es siempre la última pasada: las de fondo miden 2 fuentes y aplazan el
+  // resto. Se toma la última que cubrió el mínimo y se publica cuál es en `medicion`.
+  const measureRows = await db.prepare('SELECT id,day,created_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all();
+  const measuredRun = pickMeasuredRun(measureRows?.results ?? []);
+  const postRun = measuredRun ?? run;
+  const postFor = new Map(((postRun && JSON.parse(postRun.sources)) || []).map(s => [s.code, s]));
   // Ninguna fuente de un run en curso pinta su 0 inicial como `revisadas`: va «—» con la causa.
   // El contador del rescate de idioma (`idioma.titulo_es_cuerpo_en`), por fuente y por RUN: la última
   // pasada y la serie de las cinco últimas, para ver si la regla rescata algo en cuanto se despliegue.
@@ -13139,6 +13176,8 @@ async function funnelPayload(env) {
       objetivo_pct: umbral.objetivo,
       cumple_80: umbral.cumple,
       fuentes_alerta: umbral.warning,
+      // Qué pasada sostiene la cifra: sin esto, «96,8 %» no dice de cuándo es ni sobre cuántas.
+      medicion: postRun ? { run_id: postRun.id, created_at: postRun.created_at ?? null, medidas: umbral.medidas, total: umbral.total, cobertura_pct: umbral.cobertura } : null,
     },
     sources,
   };

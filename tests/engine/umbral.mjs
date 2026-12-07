@@ -80,7 +80,56 @@ const muchas = (n, cual = 1) => Array.from({ length: n }, () => fila(cual));
   assert.equal(v.medidas, 11);
   assert.equal(v.dando, 10, 'cualificadas null no cuenta como entrega');
   assert.equal(v.pct, 90.9);
+  assert.equal(v.cumple, null, '11 de 16 medidas (68,8 %) no llega a la cobertura mínima: sin veredicto');
+}
+
+// 6-bis) Con cobertura suficiente, una fuente sin cifra sigue sin contar como entrega y el borde se respeta.
+{
+  const v = t.sourcesThreshold([...muchas(25), ...muchas(4, 0), { code: 'n', status: 'completed', cualificadas: null }]);
+  assert.equal(v.medidas, 30);
+  assert.equal(v.dando, 25);
+  assert.equal(v.pct, 83.3);
+  assert.equal(v.cobertura, 100);
   assert.equal(v.cumple, true);
 }
 
-console.log('umbral: 6 bloques OK');
+// 7) COBERTURA: una pasada de fondo mide 2 fuentes y aplaza 29. Antes esto publicaba «100 %» y
+// convertía el guardián en decoración (visto en producción el 2026-12-07 a las 22:37Z).
+{
+  const v = t.sourcesThreshold([...muchas(2), ...Array.from({ length: 29 }, () => fila(0, 'deferred'))]);
+  assert.equal(v.medidas, 2);
+  assert.equal(v.pct, 100);
+  assert.equal(v.cumple, null, 'con 2 de 31 no se declara cumplimiento');
+  assert.equal(v.total, 31, 'el total es el de la pasada, no el de las medidas');
+  assert.ok(v.cobertura < 80, `cobertura ${v.cobertura}`);
+  assert.match(v.warning, /2 de 31/);
+  assert.match(v.warning, /cobertura/i);
+}
+
+// 8) La cobertura mínima es declarada y su borde también cuenta: 25/31 = 80,6 % sí da veredicto.
+{
+  const v = t.sourcesThreshold([...muchas(24), ...muchas(1, 0), ...Array.from({ length: 6 }, () => fila(0, 'failed'))]);
+  assert.equal(v.medidas, 25);
+  assert.equal(v.cobertura, 80.6);
+  assert.equal(v.pct, 96);
+  assert.equal(v.cumple, true);
+}
+
+// 9) Por debajo de la cobertura mínima no hay veredicto aunque todas las medidas den.
+{
+  const v = t.sourcesThreshold([...muchas(24), ...Array.from({ length: 7 }, () => fila(0, 'deferred'))]);
+  assert.equal(v.pct, 100);
+  assert.equal(v.cumple, null, '24 de 31 = 77,4 % de cobertura no basta');
+  assert.match(v.warning, /cobertura/i);
+}
+
+// 10) El embudo no se queda con la última pasada si es un recorte: elige la última que midió de verdad.
+{
+  const slice = { sources: JSON.stringify([...muchas(2), ...Array.from({ length: 29 }, () => fila(0, 'deferred'))]) };
+  const full = { sources: JSON.stringify([...muchas(26), ...muchas(5, 0)]) };
+  const elegido = t.pickMeasuredRun([slice, full]);
+  assert.equal(elegido, full, 'una pasada de 2 fuentes no puede ser la medición vigente');
+  assert.equal(t.pickMeasuredRun([slice]), null, 'sin ninguna pasada completa no hay medición vigente');
+}
+
+console.log('umbral: 10 bloques OK');
