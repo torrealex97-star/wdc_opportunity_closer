@@ -1276,7 +1276,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -2879,7 +2879,9 @@ async function runCollection(env, force = false, opts = {}) {
   // Vive en /api/audit (invocación propia, budget entero; ?force=1 rerun) y, cuando
   // se deploye el cron, tendrá su propio trigger; ensureDaySlugAudit queda para ese uso.
   const slugAudit = null;
-  const states = SOURCES.map(s => ({ code: s.code, name: s.name, status: 'queued', fetched: 0, accepted: 0 }));
+  // `cualificadas: null` y no 0: una fuente que no llega a correr no ha medido «ninguna oferta buena»,
+  // simplemente no lo sabemos. La pasada la rellena al terminar la fuente.
+  const states = SOURCES.map(s => ({ code: s.code, name: s.name, status: 'queued', fetched: 0, accepted: 0, cualificadas: null }));
   resetExtractFiltered();
   resetSourceNotes();
   await db.prepare('INSERT INTO collection_runs (id,org_id,day,status,sources,created_at,heartbeat_at,phase) VALUES (?,?,?,?,?,?,?,?)')
@@ -2962,6 +2964,9 @@ async function runCollection(env, force = false, opts = {}) {
       const idioma = { titulo_es_cuerpo_en: countTitleEsBodyEn(candidates) };
       // Y dónde se reconoció el perfil en cada fila: título, cuerpo o ninguno.
       const rol = countRoleMatches(candidates);
+      // Y cuántas de esas filas sirven de verdad para la alumna (gates de la superficie, medidos aquí
+      // y no en la lectura: así el panel puede decir qué fuente DA ofertas sin escanear el catálogo).
+      const cualificadas = countQualified(candidates);
       let accepted = 0;
       // Desglose del paso crudo → catálogo de ESTA fuente en ESTA pasada: va en el estado del run y
       // `/api/status` lo publica por fuente. Una fuente que no corre no tiene desglose (null), no ceros.
@@ -2973,7 +2978,7 @@ async function runCollection(env, force = false, opts = {}) {
       }
       // `note` es lo que la fuente declara que NO llegó a mirar (corte por tiempo o por su propio
       // tope de peticiones): va en el estado del run para que una cifra baja no se lea como «no había».
-      setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ingest: closeIngest(ingest), idioma, rol, ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
+      setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, cualificadas, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ingest: closeIngest(ingest), idioma, rol, ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
     } catch (error) {
       setState(source.code, { status: 'failed', warning: String(error.message || error).slice(0, 300) });
     }
@@ -12517,6 +12522,33 @@ function countRoleMatches(candidates = []) {
   return out;
 }
 
+// Cuántas ofertas de la tanda pasan los gates de la vista de alumna: rol clasificable, perfil que la
+// lista general admite, mercado, idioma del anuncio y frescura. `accepted` dice cuántas filas llegaron;
+// esto dice cuántas SIRVEN — la diferencia es la que deja una fuente «conectada y recogiendo» sin dar
+// una sola oferta (2026-12-07: 15 de 40 fuentes gratis traían cientos de filas y ninguna cualificada).
+// `includeExtraRoles` va a true por defecto porque el panel cuenta AE/SDR/mando como oferta comercial
+// real; la vista de la alumna los esconde, y esa cuenta se pide con false.
+function countQualified(candidates = [], { days = 10, includeExtraRoles = true } = {}) {
+  let n = 0;
+  const seen = new Set();
+  for (const candidate of candidates) {
+    const p = candidate?.payload ?? {};
+    const description = descriptionOf(p);
+    const role = classifyRole(p, fold(`${p.title ?? ''} ${p.location ?? ''} ${description}`));
+    if (!role) continue;
+    if (!includeExtraRoles && EXTRA_ROLES.has(role)) continue;
+    if (marketRejects(p, 'any')) continue;
+    if (!spanishBodyGate(description, false, p.title).ok) continue;
+    const key = p.url;
+    if (key) { if (seen.has(key)) continue; seen.add(key); }
+    const postedTs = p.posted_at ? Date.parse(p.posted_at) : NaN;
+    const ages = Number.isFinite(postedTs) ? (Date.now() - postedTs) / 86400000 : null;
+    if (ages !== null && Number.isFinite(ages) && ages > days) continue;
+    n += 1;
+  }
+  return n;
+}
+
 // Límites de la superficie de alumna, ajustables por entorno (sin variables, estos valores).
 // `scan` es cuántas filas publicadas vigentes se recorren para puntuar y filtrar; `perSource`
 // y `serve` recortan lo que se DEVUELVE, no lo que se puede encontrar: el tope por fuente evita
@@ -12961,9 +12993,17 @@ async function funnelPayload(env) {
   const sources = [...bySource.values()].filter(r => r.catalogo || postFor.has(r.code)).map(r => {
     const post = postFor.get(r.code);
     return { ...funnelSourceRow(r, post, lease),
+      // Cuántas de las filas de esta fuente en la pasada pasan los gates: `null` si el run no lo midió
+      // (build anterior) o si la fuente no terminó — «—», nunca 0.
+      cualificadas: counterOf(post?.cualificadas),
       idioma: counterOf(post?.idioma?.titulo_es_cuerpo_en),
       idioma_runs: idiomaByCode.get(r.code) ?? [] };
   });
+  // El objetivo del propietario (2026-12-07): más del 80 % de las fuentes dando ofertas, siempre.
+  // Se mide sobre las fuentes que TERMINARON en la última pasada: una caída no es un cero.
+  const medidos = sources.filter(s => s.run_status === 'completed');
+  const dando = medidos.filter(s => Number(s.cualificadas) > 0);
+  const pct = medidos.length ? Math.round((1000 * dando.length) / medidos.length) / 10 : null;
   return {
     engine: 'closer-ia-ops-engine', org: ORG,
     generated_at: now(),
@@ -12973,6 +13013,12 @@ async function funnelPayload(env) {
       catalogo: sources.reduce((n, s) => n + (s.catalogo ?? 0), 0),
       elegible: ranked.length,
       seleccionada: selectionTotal,
+      // Fuentes que dan al menos una oferta cualificada, sobre las que terminaron la pasada.
+      fuentes_dando: dando.length,
+      fuentes_medidas: medidos.length,
+      fuentes_pct: pct,
+      objetivo_pct: 80,
+      cumple_80: pct === null ? null : pct >= 80,
     },
     sources,
   };
