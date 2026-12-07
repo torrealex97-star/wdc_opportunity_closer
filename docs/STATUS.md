@@ -1,3 +1,26 @@
+## El 80 % sostenido: tres pasadas seguidas por encima, guardián propio y Cabify de cero a entregar — 2026-12-07
+
+- **Orden del propietario**: cerrar el objetivo «más de un 80 % de las fuentes gratis dando ofertas» de forma que se sostenga, sin retirar más fuentes y arreglando la causa de las cinco que siguen en cero.
+- **Tres pasadas reales y consecutivas** (*verified*, workflow `engine-collect.yml` en verde, motor desplegado **`c6520197-2468-4b18-a3b6-8e99242ff27a`**):
+
+  | Pasada | Run | Hora (UTC) | medidas | dando | `fuentes_pct` | `cumple_80` |
+  |---|---|---|---|---|---|---|
+  | 1 | `run-6611eb97-d492-420c-a96b-9fad1b88d3fc` | 13:57:20 | 31 | 27 | **87,1 %** | **true** |
+  | 2 | `run-5ee25953-5557-4466-b771-14cf6b9b44ea` | 14:01:24 | 31 | 27 | **87,1 %** | **true** |
+  | 3 | `run-b98f4cc6-e6dc-4779-b62f-f4305b202337` | 14:04:57 | 30 | 27 | **90,0 %** | **true** |
+
+  La tercera mide 30 y no 31 porque una fuente quedó **deferred** por presupuesto (declarada, no convertida en cero); el porcentaje se calcula solo sobre las que terminaron, como fija la prueba.
+- **Qué fuente pasó de cero a entregar y por qué**: **`ats-greenhouse-cabify`**. Su conector pedía el listado `/jobs` sin `content=true`, así que el payload llegaba **sin cuerpo** y el gate de idioma no tenía qué leer: 43 ofertas, 36 sin rol comercial y **las 7 con perfil caían por `idioma` con el cuerpo vacío**. Ahora pide el cuerpo en la misma petición (`j.content`, que `descriptionOf` ya leía) y Cabify entra con ofertas cualificadas en la pasada 1. Coste de red: **el mismo**. Cubierto por `tests/engine/cuerpos.mjs` (rojo sin `content=true`).
+- **Las otras causas, con el arreglo aplicado y probado** (ninguna retirada: el catálogo sigue en **31**):
+  - **`freelancer-closer`**: la API devuelve el cuerpo en `preview_description` y **no se mapeaba** → todas sus ofertas caían por idioma con el cuerpo vacío, aunque el título fuese español («Closer Remoto para Academia de DJs»). Mapeado y probado (`cuerpos.mjs` bloque 3: con cuerpo español, `countQualified` da 1). Sigue en cero porque su inventario **es en inglés**: de las 40 más recientes, los títulos son «Cold Calling for Michigan Cleaning Leads» y similares, y `preview_description` viene vacío en la mayoría; los encargos en español que sí existen son del 2026-11-04 (>10 días).
+  - **`smartrecruiters`**: compraba **4 detalles por pasada** y los gastaba en filas arbitrarias; subido a **2 términos × 10 detalles** y los detalles van **a lo más reciente del mercado** (pruebas `smartrecruiters.mjs` 3d y 5, coste 12 declarado). **Sigue en cero en las tres pasadas** y esto queda **abierto**: en cada pasada acepta 16 filas, todas con `match_titulo` y **ninguna** `sin_detalle` (o sea, con cuerpo); sin embargo las 16 más recientes del catálogo (p. ej. «Asesor(a) Comercial Técnico» de Bogotá, 2 días, cuerpo español de 7.422 caracteres) **sí pasan los gates** al medirlas con el motor (6 de 16). Hay una diferencia entre el conjunto que enriquece la pasada y el más reciente del catálogo que **no he cerrado**.
+  - **`workable-es`**: 14 filas por pasada y **32 de 35 con cuerpo en inglés** (SDR de Teleperformance con francés/hebreo). Es inventario, no código: no hay cuerpo español que aprobar.
+  - **`ats-teamtailor-producthackers`**: el tablero tiene **6 ofertas**; las comerciales son de una `Account Executive` del 2026-11-20 (**17 días**, fuera de la ventana de 10) y el resto son marketing. Tablero pequeño y viejo.
+- **Guardián del umbral** (*verified*): `sourcesThreshold` es la única fuente del veredicto y se evalúa **en cada pasada**; si queda en el 80,0 % o por debajo, el run escribe `fuentes_bajo_umbral` en el log y `/api/funnel` publica `fuentes_dando`, `fuentes_medidas`, `fuentes_pct`, `objetivo_pct`, `cumple_80` y `fuentes_alerta`. El borde es **estricto**: 80,0 % **no** cumple. Prueba `tests/engine/umbral.mjs` (6 bloques; **rojo** contra `HEAD`, donde `sourcesThreshold` es `undefined`) cubre 26/31, el borde 24/30 = 80 %, 20/30, que solo cuenten las terminadas y que `null` no se lea como cero.
+- **Margen sobre el 80 %** (*verified*): **+7,1 puntos** en las pasadas 1 y 2 (87,1 %) y **+10,0** en la 3 (90,0 %); se necesitan **2 fuentes** de las 31 cayéndose para bajar del 80 %.
+- **Suite y despliegue** (*verified*): **37/37** ficheros de `tests/engine` en verde, incluidos `catalog.mjs` (31 fuentes, 20 entradas conectadas) y `subrequests.mjs` (coste declarado 129). Sin cambios en `apps/web` en este turno (solo el motor y pruebas), así que no se ejecutó su typecheck/build.
+- **Abierto, sin adornos**: (1) `smartrecruiters` sigue en cero con la discrepancia descrita; (2) `freelancer-closer`, `workable-es` y `ats-teamtailor-producthackers` no entregan por inventario, no por código — sus arreglos están aplicados donde había algo que arreglar y su causa está medida; (3) el margen se sostiene con 27 de 31: si dos fuentes dejan de entregar en una pasada, el guardián lo dirá con nombre y números.
+
 ## Fuentes gratis: 2 pasaron de no dar a dar, y el 80 % se cumple retirando las 9 sin señal (83,9 %) — 2026-12-07
 
 - **Orden del propietario**: «Cuántas de las gratis antes no daban y ahora sí; asegúrate que siempre más de un 80 % estén dando ofertas mínimo; si no, haz lo que tengas que hacer para que así sea.»
