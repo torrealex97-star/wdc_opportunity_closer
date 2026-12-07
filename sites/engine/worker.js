@@ -50,6 +50,11 @@ const CLOSER_TERMS = [
 const SDR_TERMS = ['sdr', 'bdr', 'prospeccion'];
 const COLD_TERMS = ['teleoperador', 'cold caller', 'call center'];
 const SEARCH_BANKS = { closer: CLOSER_TERMS, sdr: SDR_TERMS, cold_caller: COLD_TERMS };
+// Vocabulario propio de Workable España (2026-12-07): el plan compartido le daba un término de `sdr` y
+// otro de `cold caller`, y en `location=Spain` eso son 14 filas de SDR en inglés y 0 cualificadas.
+// Medido con la API real: `comercial` 16 filas / 14 cualificadas, `setter` 20 / 2, `closer` 6 / 1;
+// `ventas` devuelve 1 fila y 0, así que no entra. Un `fetch` por término: el coste no cambia.
+const WORKABLE_TERMS_ES = ['comercial', 'closer', 'setter'];
 // Cupo por familia: cada pasada con 2+ huecos reserva uno de sdr y uno de cold caller; el resto, cierre.
 // Con un solo hueco la familia rota por día, para que ninguna se quede sin turno.
 const TERM_QUOTA = { closer: 2, sdr: 1, cold_caller: 1 };
@@ -94,6 +99,16 @@ function pickTerms(perRun, when = new Date()) {
 // rendimiento en la pasada siguiente sin adivinar. `null` para fuentes que no buscan por término.
 function declaredTerms(source, when = new Date()) {
   if (!source?.terms) return null;
+  // Una fuente con vocabulario propio declara ESE vocabulario: si el plan compartido dijera «sdr» y la
+  // petición fuera «comercial», el run mentiría sobre lo que pidió.
+  if (Array.isArray(source.termsList) && source.termsList.length) {
+    const terms = fixedTerms(source.termsList, source.termsPerRun || 3, when);
+    const by_family = terms.reduce((acc, term) => {
+      const family = Object.keys(SEARCH_BANKS).find(f => SEARCH_BANKS[f].includes(term)) ?? 'propio';
+      acc[family] = (acc[family] ?? 0) + 1; return acc;
+    }, {});
+    return { terms, by_family };
+  }
   const slots = termPlan(source.termsPerRun || 3, when);
   return {
     terms: slots.map(slot => slot.term),
@@ -397,7 +412,7 @@ const SOURCES = [
   // México 16, Colombia 11, Argentina 11, Chile 1 y Portugal 4. Dos términos por pasada y conector, cada
   // uno con un reintento posible (429/503): 4 fetches declarados por conector y 8 en total. El
   // planificador aplaza lo que no cabe, declarándolo.
-  { code: 'workable-es', name: 'Workable · España', kind: 'workable', locations: ['Spain'], terms: true, termsPerRun: 2 },
+  { code: 'workable-es', name: 'Workable · España', kind: 'workable', locations: ['Spain'], terms: true, termsPerRun: 2, termsList: WORKABLE_TERMS_ES },
   // SmartRecruiters (2026-11-20): búsqueda global de su bolsa pública, **sin clave** y con volumen de
   // verdad en español: «comercial» da 221 resultados y 34 de las 100 primeras son de España (METRO/MAKRO,
   // Bosch Group), más Colombia, México, Chile y Brasil. `location`/`country` no filtran, así que el
@@ -1153,7 +1168,7 @@ async function sourceWorkable(source = {}) {
   // por su nombre. El desfase por día evita que, con 2 términos y 3 países, uno no se pida nunca.
   const locations = source.locations ?? [];
   if (!locations.length) throw new Error('workable sin países configurados');
-  const terms = pickTerms(source.termsPerRun || 2);
+  const terms = workableTerms(source);
   const shift = Math.floor(Date.now() / 86400000) % locations.length;
   const seen = new Set(); const all = []; const errors = [];
   for (let i = 0; i < terms.length; i++) {
@@ -1210,10 +1225,25 @@ async function sourceWorkable(source = {}) {
 // mayoría de hace años. Medido con el conector real: 16 candidatos, 0 cualificadas. Con términos en
 // español el mismo endpoint devuelve «Asesor(a) Comercial Técnico» (Bogotá, 2 días, cuerpo en español).
 const SR_TERMS = ['comercial', 'closer de ventas', 'asesor comercial', 'agente comercial', 'ventas'];
-function srTerms(source = {}, when = new Date()) {
-  const size = Math.max(1, Math.min(source.termsPerRun || 2, SR_TERMS.length));
+// Rotación determinista sobre un vocabulario FIJO de la fuente (misma idea que termPlan, sin familias):
+// `cupo` posiciones avanzan al día para que ningún término se quede sin turno.
+function fixedTerms(list, size = 2, when = new Date()) {
   const day = Math.floor(Date.parse(`${when.toISOString().slice(0, 10)}T00:00:00Z`) / 86400000);
-  return Array.from({ length: size }, (_, i) => SR_TERMS[(day * size + i) % SR_TERMS.length]);
+  const n = Math.max(1, Math.min(size || 2, list.length));
+  return Array.from({ length: n }, (_, i) => list[(day * n + i) % list.length]);
+}
+function srTerms(source = {}, when = new Date()) {
+  return fixedTerms(SR_TERMS, source.termsPerRun || 2, when);
+}
+// Workable España tenía el mismo defecto que SmartRecruiters: con 2 huecos el plan comparte un término
+// de `sdr` y uno de `cold caller`, y en España eso trae 14 filas de SDR en inglés y 0 cualificadas.
+// Medido contra la API real el 2026-12-07 con `location=Spain`: `comercial` 16 filas / 14 cualificadas,
+// `setter` 20 / 2, `closer` 6 / 1, `ventas` 1 / 0. Los tres primeros entran en su vocabulario; `ventas`
+// no (no devuelve nada). El coste no cambia: sigue siendo un `fetch` por término.
+// (`WORKABLE_TERMS_ES` se declara arriba, junto al vocabulario: `SOURCES` lo usa y corre antes.)
+function workableTerms(source = {}, when = new Date()) {
+  const list = Array.isArray(source.termsList) && source.termsList.length ? source.termsList : null;
+  return list ? fixedTerms(list, source.termsPerRun || 2, when) : pickTerms(source.termsPerRun || 2, when);
 }
 
 async function sourceSmartRecruiters(source = {}) {
@@ -1305,7 +1335,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, sourceSmartRecruiters, srTerms, SR_TERMS, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, sourcesThreshold, FUENTES_OBJETIVO_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, sourcesThreshold, FUENTES_OBJETIVO_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
