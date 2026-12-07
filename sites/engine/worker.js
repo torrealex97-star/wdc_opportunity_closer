@@ -1220,7 +1220,12 @@ async function sourceSmartRecruiters(source = {}) {
         const name = ISO_COUNTRIES[String(row?.location?.country ?? '').toUpperCase()];
         return name === 'España' || LATAM_COUNTRIES.has(name);
       };
-      const ordered = [...rows.filter(inMarket), ...rows.filter(r => !inMarket(r))];
+      // 2026-12-07: los detalles se gastaban en filas arbitrarias del mercado y el run se quedaba con 16
+      // ofertas viejas (0 cualificadas) mientras el listado tenía «Asesor(a) Comercial» de hace 2 días.
+      // Dentro de cada grupo se ordena por fecha descendente: el detalle (que es lo que da cuerpo y por
+      // tanto lo que permite aprobar el gate de idioma) va primero a lo más reciente.
+      const byDate = (a, b) => (Date.parse(b?.releasedDate ?? 0) || 0) - (Date.parse(a?.releasedDate ?? 0) || 0);
+      const ordered = [...rows.filter(inMarket).sort(byDate), ...rows.filter(r => !inMarket(r)).sort(byDate)];
       let spent = 0;
       for (const row of ordered) {
         const external = String(row?.id ?? '');

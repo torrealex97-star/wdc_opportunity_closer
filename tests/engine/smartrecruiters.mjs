@@ -162,6 +162,36 @@ try {
   globalThis.fetch = realFetch;
 }
 
+// 3d) Dentro del mercado, el detalle va primero a lo MÁS RECIENTE (2026-12-07): antes se gastaba en
+//     filas arbitrarias y el run acababa con ofertas caducadas aunque el listado tuviera otras de 2 días.
+{
+  const FRESH_LAST = { ...SEARCH, content: [
+    { id: 'viejo-1', name: 'Comercial de ventas', company: { identifier: 'OLD', name: 'Old Co' },
+      location: { city: 'Madrid', country: 'es', remote: false, hybrid: false },
+      releasedDate: '2026-01-05T10:00:00.000Z',
+      actions: { details: 'https://api.smartrecruiters.com/v1/companies/OLD/postings/viejo-1' },
+      applyUrl: 'https://jobs.smartrecruiters.com/OLD/viejo-1' },
+    { id: 'nuevo-1', name: 'Asesor comercial', company: { identifier: 'NEW', name: 'New Co' },
+      location: { city: 'Barcelona', country: 'es', remote: false, hybrid: false },
+      releasedDate: '2026-12-05T10:00:00.000Z',
+      actions: { details: 'https://api.smartrecruiters.com/v1/companies/NEW/postings/nuevo-1' },
+      applyUrl: 'https://jobs.smartrecruiters.com/NEW/nuevo-1' },
+  ] };
+  const detailCalls = [];
+  globalThis.fetch = async url => {
+    const u = String(url);
+    if (u.includes('/sr-jobs/search')) return new Response(JSON.stringify(FRESH_LAST), { status: 200 });
+    detailCalls.push(u);
+    return new Response(JSON.stringify(DETAIL()), { status: 200 });
+  };
+  resetExtractFiltered();
+  const rows = await sourceSmartRecruiters({ code: 'smartrecruiters', terms: true, termsPerRun: 1, detailBudget: 1 });
+  assert.equal(detailCalls.length, 1);
+  assert.match(detailCalls[0], /nuevo-1/, 'con presupuesto 1, el detalle va a la oferta más reciente');
+  assert.equal(rows.length, 1);
+  globalThis.fetch = realFetch;
+}
+
 // 5) Declarada en el motor con su coste HONESTO: 2 términos (búsqueda con reintento) + 10 detalles sin
 //    reintento. El 2026-12-07 subió de 1 término y 4 detalles: con 4 filas por pasada y cientos de
 //    resultados («comercial» da 221) la fuente no podía entregar ni una oferta cualificada.
