@@ -60,8 +60,11 @@ try {
   // 2) Un 429 no es una fuente caída: se reintenta UNA vez y lo que venga después se ingiere.
   {
     resetExtractFiltered();
+    // Se cuentan solo las BÚSQUEDAS: desde 2026-12-07 el conector paga además un detalle por las
+    // candidatas con título español y cuerpo corto, y eso no es un reintento del 429.
     let calls = 0;
-    globalThis.fetch = async () => {
+    globalThis.fetch = async url => {
+      if (!String(url).includes('/projects/active/')) return respond(200, FREELANCER_OK);
       calls++;
       if (calls === 1) return respond(429, { detail: 'slow down' });
       return respond(200, FREELANCER_OK);

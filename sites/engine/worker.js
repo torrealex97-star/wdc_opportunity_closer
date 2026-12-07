@@ -55,6 +55,18 @@ const SEARCH_BANKS = { closer: CLOSER_TERMS, sdr: SDR_TERMS, cold_caller: COLD_T
 // Medido con la API real: `comercial` 16 filas / 14 cualificadas, `setter` 20 / 2, `closer` 6 / 1;
 // `ventas` devuelve 1 fila y 0, así que no entra. Un `fetch` por término: el coste no cambia.
 const WORKABLE_TERMS_ES = ['comercial', 'closer', 'setter'];
+// Freelancer: la lista devuelve `preview_description` vacío en la mayoría del inventario, pero el
+// detalle público sí trae el encargo completo. Solo se paga por las que pueden cambiar de veredicto
+// (título español): medido el 2026-12-07, los 2 títulos en español de las 85 fichas vivas devuelven
+// 1.876 y 1.365 caracteres y **aprueban** el gate de idioma, mientras los 83 títulos ingleses no.
+const FREELANCER_DETAIL_BUDGET = 8;
+// Stem sin cierre de palabra a propósito: «prospecc» tiene que casar con «prospección» y «telef» con
+// «telefónica»; con `\b` final no casaban y el detalle no se pedía nunca (medido en la prueba).
+const SPANISH_TITLE = /\b(comercial|ventas|closer|cierre|prospecc|telef|telemark|asesor|agente|ejecutiv|vendedor|setter|remot|espan|espana|latam)/;
+function freelancerDetailBudget(source = {}) {
+  const n = Number(source.detailBudget);
+  return Number.isFinite(n) && n >= 0 ? Math.min(n, 10) : FREELANCER_DETAIL_BUDGET;
+}
 // Cupo por familia: cada pasada con 2+ huecos reserva uno de sdr y uno de cold caller; el resto, cierre.
 // Con un solo hueco la familia rota por día, para que ninguna se quede sin turno.
 const TERM_QUOTA = { closer: 2, sdr: 1, cold_caller: 1 };
@@ -170,6 +182,7 @@ function fetchCost(source) {
   // Workable pacea el dominio y reintenta dos veces por término: tres peticiones por término.
   if (source.kind === 'workable') return (source.termsPerRun || 2) * 3;
   if (source.kind === 'smartrecruiters') return 2 + srDetailBudget(source);
+  if (source.kind === 'freelancer') return (source.termsPerRun || 2) + freelancerDetailBudget(source);
   // openradar reintenta UNA vez un timeout transitorio (medido 2026-12-05: los tres términos del día
   // murieron con «The operation was aborted due to timeout»): dos peticiones por término.
   if (source.kind === 'openradar') return (source.termsPerRun || 3) * 2;
@@ -974,7 +987,34 @@ async function sourceFreelancer(source = {}) {
     } catch (error) { errors.push(`${term}: ${String(error.message || error).slice(0, 80)}`); }
   }
   if (errors.length && !all.length) throw new Error(`ningún término respondió (${errors[0]})`);
-  return all.slice(0, MAX_ITEMS_PER_SOURCE);
+  // El encargo completo, solo donde puede cambiar el veredicto: cuerpo vacío y título español. El
+  // presupuesto es por pasada y cada intento cuenta (un detalle caído no se reintenta: la oferta
+  // entra sin cuerpo, se declara y se recupera en la pasada siguiente).
+  const budget = freelancerDetailBudget(source);
+  let spent = 0;
+  for (const candidate of all) {
+    const p = candidate.payload;
+    if ((descriptionOf(p) || '').trim().length > 200) continue;
+    if (!SPANISH_TITLE.test(fold(p.title ?? ''))) continue;
+    if (spent >= budget) { countFiltered(source.code, 'detalle_fuera_de_presupuesto'); continue; }
+    spent += 1;
+    try {
+      const d = JSON.parse(await fetchText(
+        `https://www.freelancer.com/api/projects/0.1/projects/${candidate.external_id}/?full_description=true`,
+        12000, { retry: 1 }));
+      const full = d?.result?.projects?.[0] ?? d?.result ?? null;
+      const body = full?.description ?? null;
+      if (body && String(body).trim()) p.raw = { ...p.raw, description: body };
+      else countFiltered(source.code, 'detalle_sin_cuerpo');
+    } catch { countFiltered(source.code, 'detalle_caido'); }
+  }
+  // Con cuerpo nuevo cambia la clasificación posible: se vuelve a pasar el filtro de descarte.
+  const kept = all.filter(candidate => {
+    const discard = discardReason(candidate.payload);
+    if (discard) { countFiltered(source.code, discard); return false; }
+    return true;
+  });
+  return kept.slice(0, MAX_ITEMS_PER_SOURCE);
 }
 
 // Etiquetas que usa cualquier feed RSS 2.0 del motor. Regex literales a propósito (ver
@@ -1335,7 +1375,8 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, sourcesThreshold, FUENTES_OBJETIVO_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
+  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, sourcesThreshold, FUENTES_OBJETIVO_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,

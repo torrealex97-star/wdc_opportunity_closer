@@ -116,7 +116,7 @@ assert.equal(t.SOURCES.length, 31, 'el catálogo del motor tiene 31 fuentes: si 
 //    × 3 en cada una de sus dos fuentes, +4 de coste declarado.
 //    2026-12-07 (misma sesión): smartrecruiters sube a 2 términos y 10 detalles para tener cuerpo con el
 //    que el gate de idioma pueda aprobar → 129 de coste declarado.
-assert.equal(TOTAL_COST, 129, 'coste medido del barrido completo: 129 subrequests de fetch');
+assert.equal(TOTAL_COST, 137, 'coste medido del barrido completo: 137 subrequests de fetch');
 for (const source of t.SOURCES) {
   // Tope 32 desde el plan B de FreeHire: sus fuentes declaran también las tres páginas de datos por
   // término (las que se piden cuando la API responde 429 por la IP compartida del Worker).
