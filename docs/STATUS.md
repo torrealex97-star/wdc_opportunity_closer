@@ -1,3 +1,44 @@
+## Reparto medido de las 31 fuentes gratis: 30 dan (96,8 %) y la última no tiene ofertas nuevas — 2026-12-07
+
+- **Lo que se pidió**: probar con números de la D1 real que al menos el 80 % de las fuentes gratis devuelven ofertas, con el reparto por fuente y la causa de cada cero.
+- **Método (reproducible, dos lecturas independientes)**:
+
+  ```bash
+  # 1) lo que publica el embudo (misma vara que la guardia)
+  curl -sS https://closer-engine.women-digital-closers.workers.dev/api/funnel \
+    | python3 -c 'import json,sys; d=json.load(sys.stdin); t=d["totales"]; r=d["sources"]; print(len(r), sum(1 for s in r if (s.get("cualificadas") or 0)>0), t["fuentes_pct"], [s["code"] for s in r if not (s.get("cualificadas") or 0)])'
+  # 2) reparto en D1: ofertas vivas por fuente + lo que aceptó y cualificó la última pasada
+  cd sites/engine && npx wrangler d1 execute closer-engine --remote --json --command "WITH cat AS (SELECT p.source AS code, count(*) n FROM catalog_entries c JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id WHERE c.org_id='cloud-wdc' AND c.expires_at > strftime('%Y-%m-%dT%H:%M:%S.000Z','now') GROUP BY p.source), run AS (SELECT sources FROM collection_runs WHERE org_id='cloud-wdc' ORDER BY created_at DESC LIMIT 1) SELECT cat.code, cat.n vivas, json_extract(j.value,'\$.accepted') acc, json_extract(j.value,'\$.cualificadas') cual, json_extract(j.value,'\$.status') st FROM cat JOIN run, json_each(run.sources) j ON json_extract(j.value,'\$.code')=cat.code ORDER BY cat.n DESC"
+  ```
+
+- **Reparto medido (misma pasada, run `run-615969ad-12ae-4949-8bfd-05c4e9e210b5` de 15:23:45Z)**:
+
+  | fuente | vivas | acept | cual | | fuente | vivas | acept | cual |
+  |---|---|---|---|---|---|---|---|---|
+  | arbeitnow | 4.042 | 300 | 1 | | jobtoday-agente-comercial | 91 | 48 | 32 |
+  | freehire-latam-closer | 599 | 266 | 158 | | freelancer-closer | 85 | 38 | **1** |
+  | freehire-closer | 482 | 228 | 60 | | jobtoday-ventas-presencial | 83 | 48 | 18 |
+  | freehire-latam | 468 | 97 | 37 | | jobtoday-ventas | 79 | 48 | 43 |
+  | openradar | 464 | 31 | 1 | | jobtoday-inmediato-ventas | 64 | 48 | 27 |
+  | weworkremotely | 396 | 100 | 2 | | jobtoday-vendedor | 56 | 91 | 45 |
+  | freehire | 366 | 262 | 133 | | smartrecruiters | 51 | 20 | 8 |
+  | remotojob | 225 | 20 | 5 | | workable-es | 49 | 17 | 3 |
+  | ats-ashby-pennylane | 219 | 200 | 2 | | jobtoday-comercial-telefonico | 48 | 48 | 23 |
+  | himalayas-closer | 172 | 37 | 2 | | ats-greenhouse-cabify | 43 | 28 | 2 |
+  | remoteok | 158 | 100 | 1 | | jobtoday-telemarketing | 24 | 39 | 18 |
+  | jobicy-marketing | 147 | 13 | 2 | | jobtoday-remoto | 23 | 66 | 20 |
+  | jobtoday-asesor-de-ventas | 115 | 48 | 43 | | jobtoday-closer-ciudades | 8 | 17 | 8 |
+  | jobtoday-presencial-ciudades | 109 | 85 | 22 | | **ats-teamtailor-producthackers** | **6** | 3 | **0** |
+  | jobtoday-comercial | 101 | 48 | 44 | | jobtoday | 2 | 6 | 2 |
+  | getonbrd | 100 | 89 | 20 | | | | | |
+
+- **Antes y después del arreglo de este turno**: **29/31 = 93,5 %** (15:07, ceros `freelancer-closer` y `ats-teamtailor-producthackers`) → **30/31 = 96,8 %** (15:23, único cero `ats-teamtailor-producthackers`), con **31 de 31** fuentes con ofertas vivas en la ventana del embudo. `fuentes_medidas` 31, `fuentes_dando` 30, `cumple_80: true`.
+- **El arreglo, con la causa medida**: `freelancer-closer` aceptaba 38-39 fichas por pasada y **0 pasaban el gate de idioma** porque la lista trae `preview_description` vacío (**83 de 85** fichas vivas sin cuerpo) y el título de 83 de ellas es inglés. Comprobado en vivo: los **2 títulos en español** de esas 85 devuelven del detalle público (`?full_description=true`) **1.876 y 1.365 caracteres** y **aprueban** el gate. El conector pide ahora el detalle **solo** a candidatas con cuerpo corto y título español, con presupuesto 8 por pasada (`FREELANCER_DETAIL_BUDGET`), y vuelve a pasar el filtro de descarte con el cuerpo nuevo. Coste declarado: 2 búsquedas + 8 detalles = **10** (barrido completo 129 → **137**). Resultado medido con el conector real: 39 → 38 aceptadas y **1 cualificada** («Cold Caller B2B para Cierre de Ventas», 1.264 caracteres de cuerpo).
+- **La que sigue en cero, con su causa concreta**: **`ats-teamtailor-producthackers`** — 6 ofertas vivas, la más nueva del **2026-11-20** (17 días, fuera de la ventana de 10 del embudo) y el resto son marketing; de 3 aceptadas, 0 con rol comercial y dentro de fecha. No es fetch, ni parser, ni vigencia del catálogo: el tablero no publica ofertas nuevas.
+- **Prueba roja→verde** (*tested*): `tests/engine/freelancer_detalle.mjs` (4 bloques). Contra `HEAD` falla («un solo detalle pagado, no 0»); después fija que el detalle se pide solo a la española sin cuerpo (ni a la inglesa ni a la que ya trae cuerpo), que con ese cuerpo la oferta **cualifica**, el presupuesto declarado y acotado, y que un detalle caído no rompe la pasada. Suites: **39/39** ficheros verdes (incluye `sources.mjs` con el 429 y `subrequests.mjs` con 137).
+- **Sin DDL ni índices** (*verified*): no se creó ningún índice ni tabla; el índice de caducidad sigue descartado por coste (ver la medición del turno anterior). Catálogo intacto en **31** fuentes. Motor desplegado: **`dbf42b81-fff5-4fad-a24b-1cd3d37cb6c4`**.
+- **Lo que es modelo, no medición**: no hay serie histórica de cuántas fichas entran por día con cuerpo vacío en Freelancer; el 83/85 es una foto de hoy. Y el reparto de «vivas» depende del reloj: se midió con `strftime('now')` en el mismo minuto que la pasada.
+
 ## Workable España buscaba en inglés: probado en español, entrega 3 (29/31 = 93,5 %) — 2026-12-07
 
 - **Lo que se probó**: buscar en Workable con términos en español (`comercial`, `ventas`, `closer`, `setter`) en vez de los del plan compartido (con 2 huecos: `sdr` y `cold caller`), y medir si las fichas pasan el gate de idioma.
