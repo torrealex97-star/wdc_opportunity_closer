@@ -193,6 +193,8 @@ node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/voicecascade.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/voiceworker.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/practice.mjs
+# Umbral de cierre de la sala: el guion con cierre cierra en todas las situaciones y el que no cierra, en ninguna.
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/practice-umbral.mjs
 # Criterios de las skills: pesos por fase, BANT con evidencia y una sola corrección prioritaria.
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/practice-rubrics.mjs
 # Salón del éxito: las trece alumnas, cada vídeo con su id y ninguna tarjeta sin aprendizaje ni mensaje.
