@@ -282,6 +282,57 @@ async function testRapidApiConnection(secret: string): Promise<{ ok: boolean; de
     : { ok: false, detail: `La clave no tiene ninguna API de empleo suscrita que responda: ${lines.join(' · ')}` };
 }
 
+// ElevenLabs: una clave RESTRINGIDA (solo voz) responde 401 `missing_permissions` en /v1/user/subscription y el
+// panel la anunciaba como «Clave rechazada», aunque sirviera perfectamente para TTS. Medido el 2026-12-07 contra
+// la API: todo 401 trae `detail.status` y `detail.message` (p. ej. `invalid_api_key`), y /v1/models responde 200
+// con una clave que NO puede leer la cuenta. Se prueban los dos y el mensaje lleva el código REAL del proveedor.
+const voiceReason = async (response: Response): Promise<string> => {
+  const text = await response.text().catch(() => '');
+  try {
+    const body = JSON.parse(text) as { detail?: unknown; err_msg?: string; message?: string };
+    const detail = body?.detail;
+    if (detail && typeof detail === 'object') {
+      const d = detail as { status?: unknown; message?: unknown; code?: unknown };
+      const code = [d.status, d.code].find(v => typeof v === 'string' && v) as string | undefined;
+      const message = typeof d.message === 'string' ? d.message : '';
+      if (code || message) return [code, message].filter(Boolean).join(': ').slice(0, 120);
+    }
+    if (typeof body?.err_msg === 'string') return body.err_msg.slice(0, 120);
+    if (typeof body?.message === 'string') return body.message.slice(0, 120);
+  } catch { /* respuesta sin JSON: se usa el texto */ }
+  return text.replace(/\s+/g, ' ').trim().slice(0, 120) || `HTTP ${response.status}`;
+};
+
+/** Prueba de Deepgram sin gastar: token temporal y, si la clave no tiene ese permiso, la lista de proyectos. */
+export async function deepgramProbe(rawKey: string): Promise<{ ok: boolean; detail: string }> {
+  const key = rawKey.trim();
+  const base = process.env.DEEPGRAM_API_BASE ?? 'https://api.deepgram.com';
+  const headers = { Authorization: `Token ${key}` };
+  const token = await get(`${base}/v1/auth/token`, headers);
+  if (token.ok) return { ok: true, detail: 'Clave válida' };
+  const tokenReason = await voiceReason(token);
+  const projects = await get(`${base}/v1/projects`, headers);
+  if (projects.ok) return { ok: true, detail: `Clave válida (sin permiso para emitir token: ${tokenReason})` };
+  return { ok: false, detail: `Deepgram rechaza la clave (${await voiceReason(projects)})` };
+}
+
+/** Prueba de ElevenLabs sin gastar: lectura de cuenta y, si la clave está restringida, de los modelos. */
+export async function elevenlabsProbe(rawKey: string): Promise<{ ok: boolean; detail: string }> {
+  const key = rawKey.trim().replace(/^["']+|["']+$/g, '');
+  const base = process.env.ELEVENLABS_API_BASE ?? 'https://api.elevenlabs.io';
+  const headers = { 'xi-api-key': key };
+  const sub = await get(`${base}/v1/user/subscription`, headers);
+  if (sub.ok) return { ok: true, detail: 'Clave válida' };
+  const subReason = await voiceReason(sub);
+  const models = await get(`${base}/v1/models`, headers);
+  if (models.ok) return { ok: true, detail: `Clave válida para voz (la cuenta no deja leer el plan: ${subReason})` };
+  const reason = await voiceReason(models);
+  const hint = /invalid_api_key/i.test(reason)
+    ? ' · cópiala otra vez desde ElevenLabs (sin comillas ni espacios) y comprueba que no esté revocada'
+    : /missing_permissions/i.test(reason) ? ' · dale el permiso de texto a voz a la clave en ElevenLabs' : '';
+  return { ok: false, detail: `ElevenLabs rechaza la clave (${reason})${hint}` };
+}
+
 export async function testConnection(provider: Provider): Promise<{ ok: boolean; detail: string } | null> {
   const row = await serviceRest(`integration_connections?provider=eq.${provider}&select=secret_ciphertext&limit=1`);
   const rows = row.ok ? await row.json().catch(() => []) : [];
@@ -291,6 +342,10 @@ export async function testConnection(provider: Provider): Promise<{ ok: boolean;
     const secret = decryptSecret(rows[0].secret_ciphertext);
     if (provider === 'brightdata') {
       outcome = await testBrightDataConnection(secret);
+    } else if (provider === 'elevenlabs') {
+      outcome = await elevenlabsProbe(secret);
+    } else if (provider === 'deepgram') {
+      outcome = await deepgramProbe(secret);
     } else if (provider === 'rapidapi') {
       outcome = await testRapidApiConnection(secret);
     } else if (SPEND_PROBES.has(provider)) {
