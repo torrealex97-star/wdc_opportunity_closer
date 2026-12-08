@@ -2,16 +2,16 @@
 // las 30** gratuitas declaradas —`himalayas-closer` y las dos de Workable cayeron con **HTTP 429** en
 // su primer término— y el embudo publicó el porcentaje sobre 27. Lo que fija esta prueba:
 //   · una fuente que cae por un fallo TRANSITORIO (429/503/timeout) se vuelve a medir en la MISMA
-//     pasada, al final, y queda `completed`: una pasada completa mide las 30;
+//     pasada, al final, y queda `completed`: una pasada completa mide su catálogo entero;
+//   · el reintento pide UN término (no los 2–6 del plan) para que la segunda vuelta quepa en su reloj;
 //   · lo reintentado y lo recuperado se declara en la respuesta (`segunda_vuelta`), no se esconde;
-//   · un fallo que NO cambia solo (404/410/JSON roto) no se reintenta: gastar presupuesto ahí no
-//     mide nada nuevo;
+//   · un fallo que NO cambia solo (404, formato cambiado) no se reintenta: no mide nada nuevo;
 //   · una pasada de fondo (con reloj) no reintenta: mide 2 fuentes a propósito y aplaza el resto.
 //
 // Uso: node --experimental-strip-types tests/engine/segunda_vuelta.mjs
 // No necesita red ni Cloudflare: `fetch` se simula y D1 es un stub. Los `sleep` del motor (los 30 s de
-// la segunda vuelta y los huecos de cada portal) se resuelven al instante: lo que se mide es la
-// COBERTURA, no cuánto tarda.
+// la segunda vuelta y los huecos de cada portal) se resuelven al instante y la pausa de la segunda
+// vuelta sirve de señal: antes de ella el portal limitado responde 429, después responde 200.
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,7 +24,7 @@ copyFileSync(workerPath, stage);
 const t = (await import(pathToFileURL(stage).href)).__test;
 
 // D1 mínimo, el mismo del resto de pruebas del motor: el esquema no escribe filas, el registro de
-// cuota lee ceros y `collection_runs` se devuelve sembrado (aquí no hace falta: la pasada es forzada).
+// cuota lee ceros y las lecturas devuelven vacío.
 function fakeDb() {
   const DDL = /^(CREATE|ALTER|INSERT OR IGNORE INTO schema_version)/i;
   const statement = sql => {
@@ -53,47 +53,55 @@ function fakeDb() {
   };
 }
 
+// Cuerpo genérico: los conectores que solo leen listas (JSON/XML) lo aceptan y terminan con 0 filas.
+// Los que esperan el listado embebido de su portal (JobToday, FreeHire) fallan con «formato cambiado»,
+// que NO es transitorio: eso es justo lo que comprueba el punto de «no se reintenta».
+const CUERPO = JSON.stringify({ data: [], jobs: [], meta: { total_pages: 1 }, results: [], offers: [], items: [], hits: [], total: 0 });
+const LIMITADOS = ['himalayas.app', 'jobs.workable.com'];
+
 const realFetch = globalThis.fetch;
 const realSetTimeout = globalThis.setTimeout;
-// El `sleep` del motor es un `setTimeout`: aquí se resuelve al instante.
-globalThis.setTimeout = fn => { fn(); return 0; };
 
 try {
-  // 1) Cada URL responde 429 sus TRES primeros intentos (1 + los 2 reintentos que declaran himalayas y
-  //    Workable) y 200 después. La primera vuelta no puede medirlas; la segunda, sí.
+  // 1) Los dos portales que limitan por IP responden 429 hasta la pausa de la segunda vuelta.
   {
-    const hits = new Map();
-    const RATE_LIMITED = 3;
+    let segundaVuelta = false;
+    // El `sleep` del motor es un `setTimeout`: se resuelve al instante, y la pausa de 30 s marca el
+    // cambio de vuelta (es la única espera de ese tamaño en la pasada).
+    globalThis.setTimeout = (fn, ms) => { if (ms >= 30000) segundaVuelta = true; fn(); return 0; };
     globalThis.fetch = async url => {
-      const key = String(url);
-      const n = (hits.get(key) ?? 0) + 1;
-      hits.set(key, n);
-      if (n <= RATE_LIMITED) return new Response('rate limited', { status: 429, headers: { 'retry-after': '0' } });
-      return new Response('{"data":[],"jobs":[],"meta":{}}', { status: 200 });
+      const host = (() => { try { return new URL(String(url)).host; } catch { return ''; } })();
+      if (!segundaVuelta && LIMITADOS.some(h => host.endsWith(h))) {
+        return new Response('rate limited', { status: 429, headers: { 'retry-after': '0' } });
+      }
+      return new Response(CUERPO, { status: 200 });
     };
 
     const result = await t.runCollection({ DB: fakeDb(), SUBREQUEST_LIMIT: '1000', MAX_SUBREQUESTS: '1000' }, true);
     const state = code => result.sources.find(s => s.code === code);
     const CAIDAS = ['himalayas-closer', 'workable-es', 'workable-latam'];
 
-    // Fueron TRES las que cayeron con 429 en la pasada real y son las tres que se reintentan.
+    assert.deepEqual([...result.segunda_vuelta.intentadas].sort(), [...CAIDAS].sort(),
+      'solo se reintenta lo que cayó por un 429, no lo que falló por formato');
     for (const code of CAIDAS) {
-      assert.ok(result.segunda_vuelta.intentadas.includes(code), `${code}: se reintenta en la misma pasada`);
       assert.equal(state(code).status, 'completed', `${code}: la segunda vuelta la mide (no se queda en failed)`);
       assert.equal(state(code).cualificadas, 0, `${code}: medida de verdad, aunque no dé ofertas cualificadas`);
+      assert.equal(state(code).terms?.terms?.length, 1, `${code}: el reintento pide un término`);
+      assert.match(String(state(code).note), /Segunda vuelta: 1 término/, `${code}: el estado dice que fue la segunda vuelta`);
       assert.ok(result.segunda_vuelta.recuperadas.includes(code), `${code}: cuenta como recuperada`);
     }
     assert.equal(result.segunda_vuelta.pausa_ms, 30000, 'la segunda vuelta espera a que el límite por IP abra');
-    // Y lo que no se mide queda declarado: la fuente no se convierte en un cero silencioso.
-    for (const s of result.sources) {
-      if (s.status === 'failed') assert.ok(s.warning, `${s.code}: una caída publica su causa`);
-    }
+    assert.deepEqual(result.segunda_vuelta.sin_tiempo, [], 'caben todas: el reloj del reintento no se agota');
+    // El umbral de la pasada cuenta exactamente las que terminaron y ninguna más.
     assert.equal(result.fuentes.medidas, result.sources.filter(s => s.status === 'completed').length,
       'el umbral de la pasada cuenta exactamente las que terminaron');
+    // Y lo que no se mide queda declarado con su causa, nunca como un cero.
+    for (const s of result.sources) if (s.status === 'failed') assert.ok(s.warning, `${s.code}: una caída publica su causa`);
   }
 
   // 2) Un fallo que no cambia solo (404) NO se reintenta: no gasta presupuesto en balde.
   {
+    globalThis.setTimeout = fn => { fn(); return 0; };
     globalThis.fetch = async () => new Response('no está', { status: 404 });
     const result = await t.runCollection({ DB: fakeDb(), SUBREQUEST_LIMIT: '1000', MAX_SUBREQUESTS: '1000' }, true);
     assert.deepEqual(result.segunda_vuelta.intentadas, [], 'un 404 no se reintenta');
@@ -101,8 +109,7 @@ try {
     const declarado = t.SOURCES.reduce((n, s) => n + t.fetchCost(s), 0);
     assert.equal(result.subrequests.spent, declarado, 'sin reintentos se gasta lo declarado, ni una petición más');
     // Lo que termina con el cuerpo vacío de un 404 son los conectores que degradan a lista vacía; el
-    // resto publica su 404. Lo que se afirma aquí es que NINGUNA se reintenta y que el veredicto se
-    // calcula sobre lo que de verdad terminó, no sobre el catálogo entero.
+    // resto publica su 404. El veredicto se calcula sobre lo que de verdad terminó, no sobre el catálogo.
     assert.equal(result.fuentes.medidas, result.sources.filter(s => s.status === 'completed').length,
       'el veredicto cuenta solo las que terminaron');
     assert.ok(result.sources.every(s => s.status === 'completed' || /HTTP 404/.test(s.warning)), 'cada caída dice el 404');
@@ -114,6 +121,7 @@ try {
     const realNow = Date.now;
     let tic = 0;
     Date.now = () => reloj + (tic += 100);
+    globalThis.setTimeout = fn => { fn(); return 0; };
     globalThis.fetch = async () => new Response('', { status: 429 });
     try {
       const result = await t.runCollection({ DB: fakeDb(), SUBREQUEST_LIMIT: '1000', MAX_SUBREQUESTS: '1000' }, true, { timeBudgetMs: 50 });
@@ -126,4 +134,4 @@ try {
   globalThis.setTimeout = realSetTimeout;
 }
 
-console.log('PASS  segunda vuelta: una pasada completa mide también lo que cayó con 429 (y no reintenta un 404 ni una pasada de fondo)');
+console.log('PASS  segunda vuelta: lo que cayó con 429 se mide en la misma pasada con un término (y no se reintenta un 404 ni una pasada de fondo)');

@@ -200,14 +200,13 @@ const WORKABLE_GLOBAL_SPACING_MS = 4000;
 // que pase el enfriamiento. Con el hueco por dominio solamente, la segunda fuente empezaba a pedir en
 // cuanto tocaba su turno aunque el límite por IP siguiera abierto (medido el 2026-12-08, 12:33Z: las dos
 // cayeron en su primer término con «HTTP 429»).
-const WORKABLE_COOLDOWN_MS = 30000;
+const WORKABLE_COOLDOWN_MS = 15000;
 let workableCooldownUntil = 0;
 // `Retry-After` de Workable llega a pedir más de lo que duró la ráfaga entera; con 6 s de tope se
-// reintentaba antes de que abriera. 15 s cubre la ventana observada sin comerse la pasada —salvo que no:
-// medido el 2026-12-08 en las 12:33Z y las 13:57Z, las dos fuentes de Workable agotaron sus reintentos
-// con HTTP 429 y la pasada de las 13:57Z terminó midiendo 27 de 30. Con 30 s se respeta lo que la fuente
-// pide (y si no lo manda, el enfriamiento espera lo mismo).
-const WORKABLE_RETRY_AFTER_MAX_MS = 30000;
+// reintentaba antes de que abriera. 15 s cubre la ventana observada sin comerse la pasada. Subirlo a
+// 30 s se probó el 2026-12-08 y la pasada del cron se fue a **+13 min** (ack: el límite por IP no abre
+// en 30 s, solo se espera dos veces por término): la espera larga vive en la segunda vuelta, no aquí.
+const WORKABLE_RETRY_AFTER_MAX_MS = 15000;
 
 // Puerta de ritmo por DOMINIO. Las fuentes de un mismo proveedor van seguidas en la misma pasada y una
 // ráfaga se come su límite por IP (FreeHire y Workable, las dos con 429 medidos); el reloj vive en el
@@ -340,7 +339,14 @@ function subrequestLimits(env = {}) {
 //     solo gasta presupuesto—;
 //   · solo si la fuente no escribió nada en el primer intento (reintentar lo ya ingerido contaría dos
 //     veces las mismas filas en el desglose de la pasada).
+// El reintento va con **un término** (no los 2–6 del plan): lo que se mide es que la fuente responde y
+// qué da, y un solo término cuesta ~60 s en el peor caso (3 intentos × 20 s) frente a 240 s de
+// Himalayas con cuatro. Así las tres caídas caben en el presupuesto de la segunda vuelta, que es lo
+// que impide que el reintento alargue la pasada más de lo que el cliente espera (780 s). El término
+// pedido se declara en el estado de la fuente, como el de la primera vuelta.
 const RETRY_PASS_PAUSE_MS = 30000;
+// Reloj de la segunda vuelta (después de la pausa): lo que no quepa se queda declarado, no se alarga.
+const RETRY_PASS_BUDGET_MS = 180000;
 const TRANSIENT_FAILURE = /\b(?:429|5\d\d)\b|rate.?limit|timeout|timed out|abort|network|fetch failed|ECONN|EAI_AGAIN|presupuesto de peticiones/i;
 const isTransientFailure = warning => TRANSIENT_FAILURE.test(String(warning ?? ''));
 
@@ -826,7 +832,7 @@ async function sourceHimalayas(source = {}) {
     // términos responden 200 (verificado a mano contra el endpoint antes de subir el cambio).
     if (index > 0) await sleep(2500);
     try {
-      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, 15000, { retry: 2, backoffMs: 4000, retryAfterMaxMs: 30000 }));
+      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, 15000, { retry: 2, backoffMs: 4000, retryAfterMaxMs: 20000 }));
       for (const j of (data.jobs || data || []).slice(0, 100)) {
         const external = String(pick(j, 'id', 'jobId', 'slug') || j.title || '');
         if (!external || seen.has(external)) continue;
@@ -3330,16 +3336,26 @@ async function runCollection(env, force = false, opts = {}) {
   // ya avanzada. Solo en las pasadas completas: la de fondo (`timeBudgetMs`) mide 2 fuentes a propósito
   // y aplaza el resto, así que no tiene margen para reintentos.
   const retried = [];
+  const sinTiempo = [];
   const failedTransient = ordered.filter(source => {
     const state = states.find(x => x.code === source.code);
     return state?.status === 'failed' && !Number(state.accepted) && isTransientFailure(state.warning);
   });
   if (failedTransient.length && !timeBudgetMs) {
     await sleep(RETRY_PASS_PAUSE_MS);
+    const retryStart = Date.now();
     for (const source of failedTransient) {
       const state = states.find(x => x.code === source.code);
       const cost = fetchCost(source);
+      // Presupuesto de la segunda vuelta: ni se pasa del reloj ni del de peticiones. Lo que no entra se
+      // queda `failed` con su causa, que es el estado honesto (no se convierte en cero ni en medido).
+      if (Date.now() - retryStart >= RETRY_PASS_BUDGET_MS) {
+        sinTiempo.push(source.code);
+        setState(source.code, { warning: `${state.warning} · sin segunda vuelta: no cabe en los ${Math.round(RETRY_PASS_BUDGET_MS / 1000)} s del reintento` });
+        continue;
+      }
       if (spent + cost > budget) {
+        sinTiempo.push(source.code);
         setState(source.code, { warning: `${state.warning} · sin segunda vuelta: no cabe en el presupuesto de ${budget} peticiones` });
         continue;
       }
@@ -3348,9 +3364,10 @@ async function runCollection(env, force = false, opts = {}) {
       // sumar dos veces la misma tanda. Lo escrito no se toca: por eso solo se reintenta `accepted = 0`.
       resetExtractFilteredFor(source.code);
       sourceNotes.delete(source.code);
+      setNote(source.code, `Segunda vuelta: 1 término (la primera cayó con: ${String(state.warning ?? '').slice(0, 120)})`);
       setState(source.code, { status: 'queued', warning: undefined, fetched: 0, accepted: 0, cualificadas: null,
         filtered: undefined, filtered_by_reason: undefined, ingest: undefined, idioma: undefined, idioma_ok: undefined, rol: undefined, note: undefined });
-      retried.push({ code: source.code, ok: await measureSource(source) });
+      retried.push({ code: source.code, ok: await measureSource({ ...source, termsPerRun: 1 }) });
     }
   }
   await db.prepare('UPDATE collection_runs SET status=?, sources=?, completed_at=?, phase=? WHERE id=?')
@@ -3380,8 +3397,10 @@ async function runCollection(env, force = false, opts = {}) {
     // si fue a la primera o a la segunda, que es lo que mide si un portal está limitando por IP.
     segunda_vuelta: {
       pausa_ms: failedTransient.length && !timeBudgetMs ? RETRY_PASS_PAUSE_MS : 0,
+      presupuesto_ms: RETRY_PASS_BUDGET_MS,
       intentadas: retried.map(r => r.code),
       recuperadas: retried.filter(r => r.ok).map(r => r.code),
+      sin_tiempo: sinTiempo,
     },
     // Presupuesto de subrequests con el que corrió la pasada y qué fuentes no entraron (declarado,
     // no convertido en un vacío): es lo que se compara entre plan gratuito y de pago.
