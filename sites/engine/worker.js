@@ -28,11 +28,16 @@ const FUENTES_OBJETIVO_PCT = 80;
 // umbral del propietario se mide sobre ESA ventana, no sobre la última pasada (que puede ser de hace una
 // hora o de ayer y no dice nada del «siempre»).
 const FREE_WINDOW_DAYS = 7;
-// Cobertura mínima para que el porcentaje tenga veredicto. Las pasadas de fondo miden 2 fuentes y
+// Cobertura mínima para que una pasada publique TASA de ofertas. Las pasadas de fondo miden 2 fuentes y
 // aplazan el resto a propósito (`WAIT_UNTIL_MAX_SOURCES`), así que con 2 de 31 el «100 %» no dice
 // nada: medido en producción el 2026-12-07T22:37Z, el embudo publicó 2/2 = 100 % y ocultó que 29
-// fuentes no se habían medido. Por debajo de esta cobertura el umbral queda sin veredicto (`null`).
-const FUENTES_COBERTURA_MIN_PCT = 80;
+// fuentes no se habían medido.
+//
+// **100 % desde el 2026-12-08** (decisión del propietario): la tasa de ofertas solo se publica si se
+// midió el catálogo ENTERO. Con 27 de 30 medidas, el 96,3 % se calculaba sobre 27 y se publicaba como
+// si fuera el del catálogo; ahora la pasada queda declarada incompleta (`pct: null`, `cumple: null`) con
+// las fuentes que faltaron y su causa. El 80 % sigue siendo el OBJETIVO de la cifra, no la cobertura.
+const FUENTES_COBERTURA_MIN_PCT = 100;
 const MAX_ITEMS_PER_SOURCE = 300;
 // Vigencia del catálogo: ventana de 10 días; el refresco (escrita D1) solo se
 // paga cuando la ventana queda a punto de vencer (< REFRESH_AHEAD_MS de vida).
@@ -1610,8 +1615,8 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
-  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, pickMeasuredRun, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
+  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -3208,6 +3213,15 @@ async function runCollection(env, force = false, opts = {}) {
   }
   const runId = 'run-' + crypto.randomUUID();
   const day = dayKey();
+  // INYECCIÓN DE FALLOS, SOLO PARA PRUEBAS (`INJECT_429_SOURCES`, `INJECT_429_ATTEMPTS`,
+  // `INJECT_FAIL_SOURCES`). No existe en producción: sin esas variables el motor se comporta igual que
+  // siempre. Vive AQUÍ, dentro del camino real, para que la prueba de extremo a extremo contra el motor
+  // despachado ejercite el mismo código que el cron: las fuentes inyectadas caen como un portal que
+  // responde 429 y el resto del run (segunda vuelta, cobertura, estado) no sabe que es una prueba.
+  const injectList = value => String(value ?? '').split(',').map(s => s.trim()).filter(Boolean);
+  const injectFail = new Set(injectList(env.INJECT_FAIL_SOURCES));
+  const inject429 = new Map(injectList(env.INJECT_429_SOURCES).map(code => [code, Math.max(1, Number(env.INJECT_429_ATTEMPTS) || 1)]));
+  const injectedTries = new Map();
   // El audit de slugs NO corre dentro de la recogida: con 17 fuentes, audit (10 fetches)
   // + ingest supera el presupuesto de subrequests por invocación y las fuentes de la
   // cola quedan cortadas (2026-10-15: 9/17 completadas y 8 con 'Too many subrequests').
@@ -3267,6 +3281,12 @@ async function runCollection(env, force = false, opts = {}) {
       setState(source.code, { status: 'running' });
       // La fase es lo que permite decir «se quedó en esta fuente» si la invocación muere aquí.
       await beat(`fuente:${source.code}`);
+      // Fallo inyectado (solo pruebas): mismo mensaje que un 429 de verdad, así que `isTransientFailure`
+      // lo trata igual y la segunda vuelta lo recoge como recogería al portal real.
+      const tries = (injectedTries.get(source.code) ?? 0) + 1;
+      injectedTries.set(source.code, tries);
+      if (injectFail.has(source.code)) throw new Error(`HTTP 429 (inyectado: fallo persistente en ${source.code})`);
+      if (inject429.has(source.code) && tries <= inject429.get(source.code)) throw new Error(`HTTP 429 (inyectado: intento ${tries} de ${inject429.get(source.code)} en ${source.code})`);
       // Ingest diferenciada (optimización D1 2026-10-14 + refresco condicional):
       // los external_ids con el mismo content_hash del run anterior no reescriben
       // evidencia ni duplicados; y de cada uno traemos la vigencia vigente del
@@ -3367,11 +3387,21 @@ async function runCollection(env, force = false, opts = {}) {
       setNote(source.code, `Segunda vuelta: 1 término (la primera cayó con: ${String(state.warning ?? '').slice(0, 120)})`);
       setState(source.code, { status: 'queued', warning: undefined, fetched: 0, accepted: 0, cualificadas: null,
         filtered: undefined, filtered_by_reason: undefined, ingest: undefined, idioma: undefined, idioma_ok: undefined, rol: undefined, note: undefined });
-      retried.push({ code: source.code, ok: await measureSource({ ...source, termsPerRun: 1 }) });
+      const recuperada = await measureSource({ ...source, termsPerRun: 1 });
+      // La fila del run tiene que poder contar que el reintento se hizo y no bastó: sin esta marca, un
+      // 429 de las dos vueltas se lee igual que un fallo que nunca se reintentó.
+      if (!recuperada) {
+        const caida = states.find(x => x.code === source.code);
+        if (caida?.warning) setState(source.code, { warning: `${caida.warning} · segunda vuelta intentada` });
+      }
+      retried.push({ code: source.code, ok: recuperada });
     }
   }
+  // La fase final dice QUÉ clase de pasada fue: una de fondo mide 2 fuentes a propósito y no puede
+  // sostener la tasa del catálogo (ver `isBackgroundRun`). Antes las dos cerraban en `done` y el embudo
+  // no podía distinguirlas sin adivinar por los aplazamientos.
   await db.prepare('UPDATE collection_runs SET status=?, sources=?, completed_at=?, phase=? WHERE id=?')
-    .bind('completed', JSON.stringify(states), now(), 'done', runId).run();
+    .bind('completed', JSON.stringify(states), now(), timeBudgetMs ? 'done:background' : 'done', runId).run();
   // Se anota la cuota del mes con lo que escribió esta pasada: los lotes de ingesta, su fila de run
   // y la fila final, más la propia fila del registro (que también es una fila escrita).
   const charged = await chargeWrites(env.DB, wrote + 3 + beats);
@@ -12947,19 +12977,29 @@ function sourcesThreshold(sources = [], objetivo = FUENTES_OBJETIVO_PCT, cobertu
   const total = sources.length;
   const medidas = sources.filter(s => (s?.status ?? s?.run_status) === 'completed');
   const dando = medidas.filter(s => Number(s?.cualificadas) > 0);
-  const pct = medidas.length ? Math.round((1000 * dando.length) / medidas.length) / 10 : null;
   const cobertura = total ? Math.round((1000 * medidas.length) / total) / 10 : null;
-  // Con pocas fuentes medidas el porcentaje se puede maquillar solo (2 de 31 = 100 %): sin cobertura
-  // suficiente no se declara cumplimiento, igual que sin medición no se declara incumplimiento.
-  const corto = cobertura !== null && cobertura < coberturaMin;
+  // Lo que no se midió, CON SU CAUSA: es lo que la pasada tiene que declarar cuando la cobertura no
+  // llega al 100 % (`warning` en el estado, `medicion.sin_medir` en el embudo, `failed` en el guardián).
+  const sinMedir = sources
+    .filter(s => (s?.status ?? s?.run_status) !== 'completed')
+    .map(s => ({ code: s?.code ?? null, causa: s?.causa ?? s?.warning ?? s?.fuente ?? null }));
+  // Con cobertura corta NO hay tasa: ni `pct` ni veredicto. Publicar 96,3 % sobre 27 de 30 es lo que el
+  // propietario prohibió (2026-12-08), porque se lee como si fuera la tasa del catálogo.
+  const corto = total > 0 && medidas.length < total;
+  const pct = corto || !medidas.length ? null : Math.round((1000 * dando.length) / medidas.length) / 10;
   const cumple = pct === null || corto ? null : pct > objetivo;
+  // El aviso lleva las seis primeras con su causa y el resto contado: el array `sin_medir` va completo,
+  // pero un texto con 28 fuentes y sus causas no se lee (y así lo publica `/api/status` y el log).
+  const listado = sinMedir.slice(0, 6).map(e => `${e.code ?? '—'}${e.causa ? ` (${String(e.causa).slice(0, 120)})` : ''}`).join('; ')
+    + (sinMedir.length > 6 ? `; y ${sinMedir.length - 6} más` : '');
   const warning = corto
-    ? `Cobertura insuficiente: ${medidas.length} de ${total} fuentes medidas (${cobertura} %); sin veredicto del ${objetivo} %`
+    ? `Cobertura insuficiente: ${medidas.length} de ${total} fuentes medidas (${cobertura} %); sin tasa de ofertas ni veredicto del ${objetivo} % hasta medirlas todas${sinMedir.length ? ` — sin medir: ${listado}` : ''}`
     : cumple === false
       ? `Umbral de fuentes: ${dando.length}/${medidas.length} (${pct} %) no supera el ${objetivo} %`
       : null;
   return {
-    medidas: medidas.length, dando: dando.length, pct, objetivo, cumple, total, cobertura, cobertura_min: coberturaMin, warning,
+    medidas: medidas.length, dando: dando.length, pct, objetivo, cumple, total, cobertura,
+    completa: total > 0 && medidas.length === total, sin_medir: sinMedir, cobertura_min: coberturaMin, warning,
   };
 }
 
@@ -13005,7 +13045,9 @@ function freeWindowTally(rows = [], { days = FREE_WINDOW_DAYS, objetivo = FUENTE
 }
 function freeSourcesTally(rows = [], objetivo = FUENTES_OBJETIVO_PCT, coberturaMin = FUENTES_COBERTURA_MIN_PCT) {
   const byCode = new Map((rows || []).filter(r => r?.code).map(r => [r.code, r]));
-  const declared = FREE_SOURCES.map(s => byCode.get(s.code) ?? { code: s.code, status: 'missing', cualificadas: null });
+  const declared = FREE_SOURCES.map(s => byCode.get(s.code)
+    // Una gratuita declarada que ni siquiera aparece en la pasada también es «sin medir», con su causa.
+    ?? { code: s.code, status: 'missing', cualificadas: null, causa: 'sin dato en esta pasada' });
   const base = sourcesThreshold(declared, objetivo, coberturaMin);
   const ceros = declared.filter(r => r.status === 'completed' && !(Number(r.cualificadas) > 0)).map(r => r.code);
   return { ...base, ceros };
@@ -13019,14 +13061,21 @@ function runCoverage(sources = []) {
   return { total, medidas, cobertura: total ? Math.round((1000 * medidas) / total) / 10 : null };
 }
 
-// La última pasada que midió de verdad (no un recorte de 2 fuentes). Devuelve `null` si ninguna
-// de las disponibles llega a la cobertura mínima: entonces el embudo dice «sin medición vigente».
-function pickMeasuredRun(rows = [], coberturaMin = FUENTES_COBERTURA_MIN_PCT) {
+// ¿La fila es una pasada de fondo? Se marca al cerrarla (`phase = 'done:background'`) porque su forma
+// es la misma que la de una pasada completa —30 estados sembrados— y sin la marca no se podrían
+// distinguir: la de fondo aplaza 28 a propósito y no puede sostener la tasa del catálogo.
+function isBackgroundRun(row) {
+  return /background/i.test(String(row?.phase ?? ''));
+}
+// La última pasada COMPLETA (la que intentó el catálogo entero), termine como termine. Es la que el
+// embudo declara cuando no hay ninguna con cobertura del 100 %: si la última completa midió 27 de 30,
+// lo que se publica es esa pasada con sus fuentes sin medir y su causa — nunca un porcentaje sobre 27.
+function pickFullPass(rows = []) {
   for (const row of rows) {
+    if (isBackgroundRun(row)) continue;
     let parsed = [];
     try { parsed = JSON.parse(row?.sources) || []; } catch { parsed = []; }
-    const cov = runCoverage(parsed);
-    if (cov.total && cov.cobertura >= coberturaMin) return row;
+    if (parsed.length) return row;
   }
   return null;
 }
@@ -13508,10 +13557,20 @@ async function funnelPayload(env) {
   const lease = runLeaseState(run, Date.now(), runLeaseMs(env));
   // La medición vigente no es siempre la última pasada: las de fondo miden 2 fuentes y aplazan el
   // resto. Se toma la última que cubrió el mínimo y se publica cuál es en `medicion`.
-  const measureRows = await db.prepare('SELECT id,day,created_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all();
-  const measuredRun = pickMeasuredRun(measureRows?.results ?? []);
-  const postRun = measuredRun ?? run;
+  // `phase` viaja en la consulta porque es lo que distingue una pasada completa de una de fondo.
+  const measureRows = await db.prepare('SELECT id,day,created_at,phase,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all();
+  // Se publica la ÚLTIMA pasada completa, termine como termine. Antes se elegía la última que hubiera
+  // cubierto el mínimo y el 2026-12-08 eso escondió una pasada real de 27/30 detrás de una de 30/30 de
+  // 20 minutos antes: el embudo daba verde y el guardián también. Una pasada corta no puede quedar
+  // tapada por la anterior; lo que no hay es TASA hasta que vuelva a medirse el catálogo entero.
+  const postRun = pickFullPass(measureRows?.results ?? []) ?? run;
   const postFor = new Map(((postRun && JSON.parse(postRun.sources)) || []).map(s => [s.code, s]));
+  // Cobertura de la pasada que se publica, contada en sus PROPIOS estados (no en las filas que el panel
+  // filtra): es la cifra que decide si hay tasa o declaración de incompleta.
+  const postStates = [...postFor.values()];
+  const postCov = runCoverage(postStates);
+  const sinMedirPost = postStates.filter(s => s?.code && s.status !== 'completed')
+    .map(s => ({ code: s.code, causa: s.warning ?? s.status }));
   // Ninguna fuente de un run en curso pinta su 0 inicial como `revisadas`: va «—» con la causa.
   // El contador del rescate de idioma (`idioma.titulo_es_cuerpo_en`), por fuente y por RUN: la última
   // pasada y la serie de las cinco últimas, para ver si la regla rescata algo en cuanto se despliegue.
@@ -13541,11 +13600,11 @@ async function funnelPayload(env) {
   });
   // El objetivo del propietario (2026-12-07): más del 80 % de las fuentes dando ofertas, siempre.
   // Se mide sobre las fuentes que TERMINARON en la última pasada: una caída no es un cero.
-  const umbral = sourcesThreshold(sources.map(s => ({ status: s.run_status, cualificadas: s.cualificadas })));
+  const umbral = sourcesThreshold(sources.map(s => ({ code: s.code, status: s.run_status, cualificadas: s.cualificadas, causa: s.fuente ?? null })));
   // Y el mismo cálculo sobre las GRATUITAS, con el catálogo declarado como denominador: es la cifra del
   // objetivo («más de un 80 % de las gratuitas dando»). `ceros` son las que terminaron sin una sola ficha
   // cualificada: esas se diagnostican una a una, y una caída no aparece aquí.
-  const gratis = freeSourcesTally(sources.map(s => ({ code: s.code, status: s.run_status, cualificadas: s.cualificadas })));
+  const gratis = freeSourcesTally(sources.map(s => ({ code: s.code, status: s.run_status, cualificadas: s.cualificadas, causa: s.fuente ?? null })));
   // La cifra del «siempre»: ventana de 7 días sobre el catálogo declarado. Se lee de `collection_runs`
   // (una consulta barata, con el corte por fecha en SQL) y se calcula con la misma regla que el test.
   const windowRows = await db.prepare('SELECT id, created_at, sources FROM collection_runs WHERE org_id=? AND created_at >= ? ORDER BY created_at DESC LIMIT 150')
@@ -13572,11 +13631,21 @@ async function funnelPayload(env) {
       fuentes_gratis: {
         total: gratis.total, medidas: gratis.medidas, dando: gratis.dando, ceros: gratis.ceros,
         pct: gratis.pct, cumple_80: gratis.cumple, cobertura_pct: gratis.cobertura, alerta: gratis.warning,
+        // Con cobertura corta, `pct` y `cumple_80` van en `null` y esto dice QUÉ faltó y POR QUÉ: la
+        // pasada no puede publicar una tasa sobre menos del catálogo entero.
+        completa: gratis.completa, sin_medir: gratis.sin_medir,
         // El «siempre» del propietario: mismas declaradas como denominador, pero sobre 7 días.
         ventana_7d: ventana,
       },
-      // Qué pasada sostiene la cifra: sin esto, «96,8 %» no dice de cuándo es ni sobre cuántas.
-      medicion: postRun ? { run_id: postRun.id, created_at: postRun.created_at ?? null, medidas: umbral.medidas, total: umbral.total, cobertura_pct: umbral.cobertura } : null,
+      // Qué pasada sostiene la cifra: sin esto, «96,8 %» no dice de cuándo es ni sobre cuántas. Si la
+      // última pasada completa no llegó a las 30, `completa: false` y `sin_medir` con la causa de cada
+      // una: el embudo no publica tasa y el guardián de CI lo señala.
+      medicion: postRun ? {
+        run_id: postRun.id, created_at: postRun.created_at ?? null, fase: postRun.phase ?? null,
+        medidas: postCov.medidas, total: postCov.total, cobertura_pct: postCov.cobertura,
+        completa: postCov.total > 0 && postCov.medidas === postCov.total,
+        sin_medir: sinMedirPost,
+      } : null,
     },
     sources,
   };
@@ -13625,6 +13694,16 @@ async function handleStatus(env) {
   });
   return Response.json({
     engine: 'closer-ia-ops-engine', org: ORG,
+    // Qué código corre de verdad en el despliegue: los valores salen de constantes del MISMO fichero
+    // que las usa, así que verlos aquí prueba que la segunda vuelta y el mínimo de cobertura del 100 %
+    // están en la versión que atiende el cron (2026-12-08). No es una promesa de release: es el valor
+    // compilado que responde.
+    features: {
+      segunda_vuelta: true,
+      segunda_vuelta_pausa_ms: RETRY_PASS_PAUSE_MS,
+      segunda_vuelta_presupuesto_ms: RETRY_PASS_BUDGET_MS,
+      cobertura_min_pct: FUENTES_COBERTURA_MIN_PCT,
+    },
     raw_items: counts[0].results[0].n, catalog_active: counts[1].results[0].n,
     // `collection` = anuncios traídos por una recogida; `verification` = evidencia de una comprobación
     // de vigencia. Los dos son conteos de la misma tabla, así que un 0 es un cero medido, no un hueco.

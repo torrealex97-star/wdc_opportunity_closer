@@ -147,23 +147,40 @@ assert.equal(Number(ventana.ventana_dias), DIAS, 'la ventana del embudo son 7 d�
 assert.equal(Number(ventana.total), N, `la ventana mide ${ventana.total} declaradas y el worker declara ${N}`);
 assert.equal(Number(gratis.total), N, 'y la pasada usa el mismo denominador declarado');
 
+// 5) La COBERTURA de la pasada, AL 100 %, y ANTES que la ventana: el propietario no pidió solo que el
+//    porcentaje pase del 80 %, pidió que cada pasada mida TODAS las gratuitas declaradas. La pasada de
+//    las 13:57Z midió 27 de 30 (himalayas-closer y las dos de Workable cayeron con HTTP 429) y publicó
+//    su porcentaje sobre 27; con la segunda vuelta del motor la cobertura tiene que ser 30/30. Va
+//    primero porque sin pasada válida la cifra de la ventana no describe nada, y porque el rojo tiene
+//    que nombrar la fuente y su causa.
+const pasada = funnel?.totales?.medicion || {};
+assert.ok(pasada?.run_id, 'el embudo publica qué pasada sostiene la cifra (`totales.medicion`)');
+assert.equal(Number(pasada.total), N, `la pasada medida declara ${pasada.total} fuentes y el worker ${N}`);
+// Lo que faltó, con su causa: es lo que tiene que nombrar el rojo.
+const faltan = Array.isArray(pasada.sin_medir) ? pasada.sin_medir : [];
+const faltanTexto = faltan.map(e => `${e.code} (${String(e.causa ?? 'sin causa').slice(0, 140)})`).join('; ');
+if (pasada.completa !== true) {
+  // Un motor anterior a la cobertura del 100 % no publica la marca: sin ella no se puede afirmar nada.
+  if (pasada.completa === undefined) {
+    assert.fail(`el embudo no declara \`medicion.completa\` (motor anterior a la cobertura del 100 %): la pasada ${pasada.run_id ?? '—'} mide ${pasada.medidas ?? '—'}/${pasada.total ?? '—'}`);
+  }
+  // Primero, lo que el propietario prohibió: publicar una tasa sobre menos del catálogo entero.
+  if (gratis.pct !== null || gratis.cumple_80 !== null) {
+    assert.fail(`la pasada ${pasada.run_id} publica una tasa (${gratis.pct} %, cumple_80=${gratis.cumple_80}) sobre ${pasada.medidas} de ${pasada.total} gratuitas medidas: con cobertura incompleta la tasa va en null`);
+  }
+  assert.fail(`la pasada ${pasada.run_id} midió ${pasada.medidas} de ${pasada.total} gratuitas y NO publica tasa: la cobertura tiene que ser del 100 % — sin medir: ${faltanTexto || 'sin causa declarada'}`);
+}
+assert.equal(Number(pasada.medidas), N,
+  `la pasada medida cubrió ${pasada.medidas} de ${pasada.total} gratuitas: la cobertura tiene que ser del 100 % (una fuente que cae se reintenta en la misma pasada) — sin medir: ${faltanTexto || 'ninguna'}`);
+assert.deepEqual(faltan, [], 'una pasada completa no deja fuentes sin medir');
+
+// 6) La ventana de 7 días (la regla del repo) y su coherencia: si el motor dice que no cumple, aquí no
+//    puede pasar; y lo que no tiene dato se dice.
 exigir('gratuitas dando ofertas en 7 días (denominador: todas las declaradas)', medida({
   declaradas: Number(ventana.total), dando: Number(ventana.dando),
 }));
-
-// 5) Coherencia: si el motor ya dice que no cumple, aquí no puede pasar; y lo que no tiene dato se dice.
 if (ventana.cumple === false) assert.fail(`la ventana declara cumple=false (${ventana.dando}/${ventana.total})`);
 const sinDato = ventana.sin_dato || [];
-const pasada = funnel?.totales?.medicion || {};
-
-// 6) La COBERTURA de la pasada medida, al 100 % (2026-12-08). El propietario no pidió solo que el
-//    porcentaje pase del 80 %: pidió que la pasada mida TODAS las gratuitas declaradas. La pasada de
-//    las 13:57Z midió 27 de 30 (himalayas-closer y las dos de Workable cayeron con HTTP 429) y el
-//    porcentaje se publicó sobre 27; con la segunda vuelta del motor la cobertura tiene que ser 30/30.
-assert.ok(pasada?.run_id, 'el embudo publica qué pasada sostiene la cifra (`totales.medicion`)');
-assert.equal(Number(pasada.total), N, `la pasada medida declara ${pasada.total} fuentes y el worker ${N}`);
-assert.equal(Number(pasada.medidas), N,
-  `la pasada medida cubrió ${pasada.medidas} de ${pasada.total} gratuitas: la cobertura tiene que ser del 100 % (una fuente que cae se reintenta en la misma pasada)`);
 console.log(`      ventana: ${ventana.desde} → ahora · ceros: ${(ventana.ceros || []).join(', ') || 'ninguno'} · sin dato: ${sinDato.join(', ') || 'ninguno'}`);
 console.log(`      última pasada: ${pasada.run_id || '—'} · ${pasada.created_at || '—'} · medidas ${gratis.medidas}/${gratis.total} · dando ${gratis.dando}/${gratis.total} (${gratis.pct} %)`);
-console.log(`      cobertura de la pasada: ${pasada.medidas}/${pasada.total} (100 % exigido)`);
+console.log(`      cobertura de la pasada: ${pasada.medidas}/${pasada.total} (100 % exigido) · tasa publicada: ${gratis.pct === null ? 'ninguna (pasada incompleta)' : `${gratis.pct} %`}`);

@@ -7,8 +7,11 @@
 //   · el subconjunto se puede pedir a `sourcesForScope('free')` y es lo que ejecuta `?scope=free`;
 //   · el porcentaje se mide sobre el CATÁLOGO gratuito declarado, no sobre las filas que llegaron:
 //     una pasada de fondo que mide 2 fuentes no puede publicar «100 %»;
-//   · el borde es estricto (80,0 % exacto NO cumple) y sin cobertura no hay veredicto, igual que el
-//     guardián general;
+//   · el borde es estricto (80,0 % exacto NO cumple);
+//   · **sin el catálogo entero no hay TASA** (2026-12-08): con 27 de 30 medidas el porcentaje se
+//     calculaba sobre 27 y se publicaba como si fuera el del catálogo — 96,3 % ocultando tres caídas —,
+//     así que ahora `pct` y `cumple` van en `null`, `completa` en `false` y `sin_medir` nombra cada
+//     fuente con su causa;
 //   · las tres fuentes retiradas (arbeitnow, ProductHackers y openradar) siguen documentadas: no se
 //     borran en silencio, y su causa quedó medida contra la fuente real.
 // Sin red ni Cloudflare: función pura sobre `__test`.
@@ -82,24 +85,51 @@ const completas = (n, cual) => t.FREE_SOURCES.slice(0, n).map(s => ({ code: s.co
   assert.equal(borde.ceros.length, N - arriba + 1);
 }
 
-// 6) Una pasada de fondo (2 de las declaradas) no puede declarar cumplimiento: la cobertura manda.
+// 6) Una pasada de fondo (2 de las declaradas) no publica tasa ni veredicto: la cobertura manda.
 {
   const v = t.freeSourcesTally(completas(2, 3));
   assert.equal(v.medidas, 2);
   assert.equal(v.total, N);
   assert.equal(v.cobertura, Math.round((1000 * 2) / N) / 10);
-  assert.equal(v.pct, 100);
+  assert.equal(v.pct, null, 'sin el catálogo entero NO se publica tasa de ofertas');
   assert.equal(v.cumple, null, 'sin cobertura no hay veredicto del 80 %');
-  assert.match(v.warning, /cobertura/i);
+  assert.equal(v.completa, false);
+  assert.equal(v.sin_medir.length, N - 2, 'cada fuente no medida se nombra');
+  assert.match(v.warning, /Cobertura insuficiente/i);
 }
 
-// 7) Una fuente que no terminó no es un cero: no entra en `ceros` ni mueve el porcentaje.
+// 7) Una fuente que no terminó no es un cero: no entra en `ceros`, no mueve el porcentaje y su causa se
+//    declara en `sin_medir`.
 {
-  const v = t.freeSourcesTally([...completas(20, 1), { code: t.FREE_SOURCES[20].code, status: 'failed', cualificadas: 0 }]);
+  const caida = { code: t.FREE_SOURCES[20].code, status: 'failed', cualificadas: 0, causa: 'HTTP 429' };
+  const v = t.freeSourcesTally([...completas(20, 1), caida]);
   assert.equal(v.medidas, 20);
   assert.equal(v.dando, 20);
   assert.deepEqual(v.ceros, [], 'una caída no se diagnostica como «cero»');
+  assert.equal(v.pct, null, 'la tasa no se calcula con una pasada incompleta');
   assert.equal(v.cumple, null, `20 de ${N} medidas: cobertura corta, sin veredicto`);
+  assert.equal(v.completa, false);
+  assert.equal(v.sin_medir.find(e => e.code === caida.code)?.causa, 'HTTP 429', 'la caída lleva su causa');
+  assert.match(v.warning, new RegExp(caida.code), 'el aviso nombra la fuente que faltó');
+}
+
+// 8) El caso que se colgó el 2026-12-08: 29 de 30 medidas y 29 dando habría publicado **96,7 %** (cumple)
+//    sobre 29, no sobre el catálogo. Ahora no publica tasa y la pasada queda declarada incompleta.
+{
+  const fallo = { code: t.FREE_SOURCES[N - 1].code, status: 'failed', cualificadas: null, causa: 'HTTP 429' };
+  const v = t.freeSourcesTally([...completas(N - 1, 1), fallo]);
+  assert.equal(v.medidas, N - 1);
+  assert.equal(v.dando, N - 1);
+  assert.equal(v.pct, null, '29 de 30 no publica 96,7 %: una pasada corta no tiene tasa');
+  assert.equal(v.cumple, null);
+  assert.equal(v.completa, false);
+  assert.deepEqual(v.sin_medir.map(e => e.code), [fallo.code]);
+  assert.match(v.warning, /sin tasa de ofertas/i);
+  // Y con las 30 medidas la misma proporción sí publica: el candado es la cobertura, no el resultado.
+  const entera = t.freeSourcesTally(completas(N, 1));
+  assert.equal(entera.pct, 100);
+  assert.equal(entera.completa, true);
+  assert.deepEqual(entera.sin_medir, []);
 }
 
 console.log('gratis.mjs: OK');

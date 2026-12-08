@@ -126,12 +126,55 @@ try {
     try {
       const result = await t.runCollection({ DB: fakeDb(), SUBREQUEST_LIMIT: '1000', MAX_SUBREQUESTS: '1000' }, true, { timeBudgetMs: 50 });
       assert.deepEqual(result.segunda_vuelta.intentadas, [], 'la pasada de fondo no tiene margen para reintentos');
-      assert.equal(result.segunda_vuelta.pausa_ms, 0);
+                assert.equal(result.segunda_vuelta.pausa_ms, 0);
     } finally { Date.now = realNow; }
+  }
+
+  // 4) Fallo INYECTADO por el entorno de pruebas (`INJECT_429_SOURCES`), que es el mismo camino que usa
+  //    la prueba de extremo a extremo contra el motor desplegado: la fuente cae una vez y la segunda
+  //    vuelta la mide. Sin el inyector, el entorno de producción no ve nada de esto.
+  {
+    globalThis.setTimeout = fn => { fn(); return 0; };
+    globalThis.fetch = async () => new Response(CUERPO, { status: 200 });
+    const result = await t.runCollection({
+      DB: fakeDb(), SUBREQUEST_LIMIT: '1000', MAX_SUBREQUESTS: '1000',
+      INJECT_429_SOURCES: 'himalayas-closer', INJECT_429_ATTEMPTS: '1',
+    }, true);
+    const estado = result.sources.find(s => s.code === 'himalayas-closer');
+    assert.ok(result.segunda_vuelta.intentadas.includes('himalayas-closer'), 'el 429 inyectado se reintenta');
+    assert.ok(result.segunda_vuelta.recuperadas.includes('himalayas-closer'), 'y se recupera en la misma pasada');
+    assert.equal(estado.status, 'completed');
+    assert.equal(estado.terms?.terms?.length, 1, 'con un término, como todo reintento');
+  }
+
+  // 5) Fallo inyectado PERSISTENTE (`INJECT_FAIL_SOURCES`): la segunda vuelta lo intenta y no lo
+  //    recupera, y la pasada NO publica tasa: queda declarada incompleta con la fuente y su causa.
+  {
+    globalThis.setTimeout = fn => { fn(); return 0; };
+    globalThis.fetch = async () => new Response(CUERPO, { status: 200 });
+    const result = await t.runCollection({
+      DB: fakeDb(), SUBREQUEST_LIMIT: '1000', MAX_SUBREQUESTS: '1000',
+      INJECT_FAIL_SOURCES: 'himalayas-closer',
+    }, true);
+    const estado = result.sources.find(s => s.code === 'himalayas-closer');
+    assert.equal(estado.status, 'failed', 'sigue fallando tras el reintento');
+    assert.ok(result.segunda_vuelta.intentadas.includes('himalayas-closer'));
+    assert.ok(!result.segunda_vuelta.recuperadas.includes('himalayas-closer'));
+    assert.equal(result.fuentes.pct, null, 'una pasada incompleta no publica tasa de ofertas');
+    assert.equal(result.fuentes.cumple, null);
+    assert.equal(result.fuentes.completa, false);
+    const faltan = result.fuentes.sin_medir;
+    const caida = faltan.find(e => e.code === 'himalayas-closer');
+    assert.ok(caida, 'la fuente sin medir se nombra en `sin_medir`');
+    assert.match(String(caida.causa), /429/, 'con su causa');
+    // El aviso lleva las seis primeras con causa y cuenta el resto (el array va completo).
+    assert.match(String(result.fuentes.warning), /sin tasa de ofertas/i);
+    assert.match(String(result.fuentes.warning), /sin medir:/);
+    assert.match(String(estado.warning), /segunda vuelta intentada/, 'la fila del run dice que se reintentó y no bastó');
   }
 } finally {
   globalThis.fetch = realFetch;
   globalThis.setTimeout = realSetTimeout;
 }
 
-console.log('PASS  segunda vuelta: lo que cayó con 429 se mide en la misma pasada con un término (y no se reintenta un 404 ni una pasada de fondo)');
+console.log('PASS  segunda vuelta: lo que cayó con 429 se mide en la misma pasada con un término; si sigue fallando, la pasada queda incompleta sin tasa (y no se reintenta un 404 ni una pasada de fondo)');
