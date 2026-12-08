@@ -196,7 +196,9 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       if (Array.isArray(stored)) setHistory(stored.filter((item): item is Stored => Boolean(item?.id && item?.title)));
     } catch { /* almacenamiento no disponible: la práctica sigue funcionando sin historial */ }
     setCanSpeak(typeof window !== 'undefined' && 'speechSynthesis' in window);
-    fetch('/api/student/voice', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { setCallAvailable(Boolean(d?.enabled)); setNeedsConsent(d?.reason === 'no_consent'); }).catch(() => setCallAvailable(false));
+    const voiceCtl = new AbortController();
+    fetch('/api/student/voice', { cache: 'no-store', signal: voiceCtl.signal }).then(r => r.ok ? r.json() : null).then(d => { setCallAvailable(Boolean(d?.enabled)); setNeedsConsent(d?.reason === 'no_consent'); }).catch(() => setCallAvailable(false));
+    return () => voiceCtl.abort();
   }, []);
   // Candidaturas del tablero para practicar una oferta concreta. Sin sesión no hay panel: la sala
   // genérica sigue funcionando igual. El permiso del formulario base lo decide el servidor también.

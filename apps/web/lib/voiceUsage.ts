@@ -1,6 +1,6 @@
 import { ORG } from './external';
 import { serviceRest } from './supabaseAuth';
-import { estimateUsd, providerById } from './voiceProvider';
+import { estimateUsd, providerById, type PriceOverride } from './voiceProvider';
 import { dailyVoiceSeconds } from './voiceQuota';
 
 // Consumo REAL de la voz continua (tabla `voice_usage`, migración 20261124). Lectura: `null` = no se pudo leer (tabla ausente o
@@ -34,13 +34,13 @@ export async function monthSummary(now = new Date()): Promise<{ spentUsd: number
 
 export type RecordResult = { ok: true; seconds: number; costUsd: number; remainingSeconds: number } | { ok: false; kind: 'invalid' | 'cap' | 'store'; error: string };
 /** Anota una sesión. Los segundos se acotan a lo que queda del día; con 0 restante no se anota y se dice. Una escritura fallida NO cuenta como hecha. */
-export async function recordVoiceUsage(input: { studentId: string; provider: string; seconds: number }, env: Record<string, string | undefined> = process.env, now = new Date()): Promise<RecordResult> {
+export async function recordVoiceUsage(input: { studentId: string; provider: string; seconds: number; prices?: PriceOverride | null }, env: Record<string, string | undefined> = process.env, now = new Date()): Promise<RecordResult> {
   if (!/^[0-9a-f-]{36}$/.test(input.studentId) || !providerById(input.provider) || !Number.isFinite(input.seconds) || input.seconds < 1) return { ok: false, kind: 'invalid', error: 'Alumna, proveedor o segundos no válidos.' };
   const used = await usedSecondsToday(input.studentId, now);
   if (used === null) return { ok: false, kind: 'store', error: 'No se pudo leer el consumo de hoy; no se anota nada.' };
   const remaining = Math.max(0, dailyVoiceSeconds(env) - used);
   if (remaining === 0) return { ok: false, kind: 'cap', error: 'La alumna ya llegó al límite diario de voz.' };
-  const seconds = Math.min(Math.floor(input.seconds), remaining), costUsd = estimateUsd(input.provider, seconds) ?? 0;
+  const seconds = Math.min(Math.floor(input.seconds), remaining), costUsd = estimateUsd(input.provider, seconds, input.prices) ?? 0;
   const response = await serviceRest('voice_usage', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ org_id: ORG, student_id: input.studentId, day: todayUtc(now), provider: input.provider, seconds, cost_usd: costUsd }) }).catch(() => null);
   if (!response?.ok) return { ok: false, kind: 'store', error: response?.status === 404 ? 'Falta aplicar la migración 20261124_voice_usage.sql.' : 'No se pudo anotar el consumo.' };
   return { ok: true, seconds, costUsd, remainingSeconds: remaining - seconds };
