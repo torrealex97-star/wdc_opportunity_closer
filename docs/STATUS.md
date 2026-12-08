@@ -1,3 +1,33 @@
+## El 80 % como invariante comprobado: un embudo bajo el umbral ya pone el job en rojo — 2026-12-08
+
+- **Petición del propietario**: que el «más de un 80 % de gratuitas dando ofertas» sea invariante comprobado y no una foto; demostrar (1) que el porcentaje se calcula sobre **todas** las gratuitas y que una fuente sin medir aparece en `sin_medir` sin encoger el denominador, y (2) que una pasada por debajo del 80 % **no puede quedar en silencio** (`cumple_80: false` **y** una señal visible fuera del JSON), con un caso que lo fuerce.
+- **Qué ya se cumplía y qué no**: (1) sí — `sourcesThreshold`/`freeSourcesTally` usan `FREE_SOURCES` como denominador, publican `sin_medir` con causa y ponen `pct`/`cumple` en `null` si la cobertura no es del 100 %. (2) **solo a medias**: el embudo publicaba `alerta` y el motor escribía `console.error({event:'fuentes_bajo_umbral'})`, pero el **guardián de CI no miraba la última pasada**: solo la cobertura y la ventana de 7 días, así que una pasada completa con 20 de 30 (66,7 %) dejaba el job **verde** porque la ventana seguía en 100 %. El fallo se reprodujo en la prueba nueva antes del arreglo (`notStrictEqual`: el guardián salió `0` con un embudo del 66,7 %).
+- **Cambios**: `tests/engine/umbral_gratis.mjs` comprueba ahora **la última pasada completa** aunque la ventana esté sana y nombra las fuentes a cero (`la última pasada … da 20/30 gratuitas (66.7 %) y NO supera el 80 % — a cero: …`); `engine-collect.yml` gana un paso que lee la respuesta del propio `POST /api/collect` y anota en la ejecución `::error::` con su `warning` (y `::warning::` con lo que quedó sin medir). No se tocaron el espaciado ni el reintento de Workable ni el `no-store`.
+- **Prueba reproducible del invariante** (`tests/engine/umbralbajo.mjs`, D1 de mentira, sin red): **20/30 → `pct 66.7`, `cumple_80 false`, `alerta` con «20/30» y las 10 en `ceros`, `total: 30`**; y el guardián, corrido sobre ese embudo **con la ventana de 7 días forzada a 100 %**, termina en **rojo** y nombra el umbral. **27/30 (3 caídas) → `pct null`, `cumple_80 null`, `completa false`, `sin_medir` con las 3 y su «HTTP 429», denominador 30** y `medicion.sin_medir` con las mismas tres.
+- **Pasada real fresca tras el push** (`run-5d0362c5-ca1c-4c1d-8371-89ec20b13e4c`, 19:24:05→19:25:41Z, **96 s**): **30/30 medidas, 28 dando = 93,3 %**, 735 cualificadas, **`sin_medir: []`**, ceros `freelancer-closer` y `jobicy-marketing`. La ejecución del workflow lo escribió en su propio log: `pasada run-5d0362c5…: 28/30 medidas (93.3 %) · completa: true`, sin `::error::`, y el guardián en verde con `PASS última pasada completa: 28/30 = 93.3 % > 80 %`.
+- **Antes/después por fuente** (base: primera pasada con contador, `run-412a6dab`, 12-07 13:23Z — **40 fuentes declaradas, 26 dando = 65,0 %** — frente a `run-5d0362c5`, 12-08 19:24Z — **30 declaradas, 28 dando**):
+
+| Fuente | Antes | Ahora | | Fuente | Antes | Ahora |
+|---|---|---|---|---|---|---|
+| jobtoday | 2 | 7 | | freehire-latam-closer | 162 | 59 |
+| jobtoday-agente-comercial | 32 | 34 | | himalayas-closer | 2 | 12 |
+| jobtoday-vendedor | 41 | 51 | | **jobgether** | **0** | **7** |
+| jobtoday-asesor-de-ventas | 43 | 44 | | jobicy-marketing | 2 | 0 |
+| jobtoday-comercial-telefonico | 23 | 23 | | **workable-es** | **0** | **1** |
+| jobtoday-inmediato-ventas | 28 | 27 | | **workable-latam** | **0** | **2** |
+| jobtoday-ventas-presencial | 17 | 19 | | **smartrecruiters** | **0** | **9** |
+| jobtoday-closer-ciudades | 7 | 9 | | remotojob | 5 | 6 |
+| jobtoday-presencial-ciudades | 20 | 25 | | weworkremotely | 2 | 1 |
+| getonbrd | 19 | 20 | | remoteok | 1 | 1 |
+| freehire | 133 | 152 | | ats-ashby-pennylane | 2 | 3 |
+| freehire-latam | 9 | 13 | | **ats-greenhouse-cabify** | **0** | **2** |
+| freehire-closer | 61 | 69 | | jobtoday-telemarketing | 16 | 26 |
+| freelancer-closer | 0 | 0 | | jobtoday-remoto | 16 | 26 |
+| jobtoday-ventas | 43 | 43 | | jobtoday-comercial | 43 | 44 |
+
+- **Cuenta**: **5 fuentes pasaron de 0 a ≥1** (`jobgether`, `workable-es`, `workable-latam`, `smartrecruiters`, `ats-greenhouse-cabify`) y **2 siguen a cero** con causa medida (`freelancer-closer`, inventario en inglés; `jobicy-marketing`, marketing en inglés). Entre la base y hoy se retiraron **10** fuentes que no podían dar (remotive-sales, openradar, workingnomads, jobspresso, feverup, qonto, stripe, arbeitnow, virtualvocations, producthackers), por eso el catálogo pasó de 40 a 30 y la tasa de **26/40 = 65,0 %** a **28/30 = 93,3 %**.
+- *limits*: (1) el «antes» es la primera pasada con contador (12-07 13:23Z), no una foto previa a la misión: antes de esa fecha el motor no contaba cualificadas por fuente; (2) la caída de `freehire-latam-closer` 162→59 y los ceros de `jobicy-marketing` son inventario de la fuente, no del motor (el cuerpo de Jobicy ya se mapea desde `a041f14`); (3) la ventana de 7 días sigue en 30/30 por construcción (cada fuente dio alguna vez), y por eso el invariante nuevo mira **la última pasada**, no la ventana; (4) no hubo cambio de código del Worker en este incremento: producción ya cumplía (1) y la parte JSON de (2); el arreglo es del guardián y del workflow, y por eso la pasada fresca corrió sobre el mismo motor desplegado.
+
 ## El 429 de Workable: 2,5 s entre términos y un reintento más, medido en dos pasadas reales — 2026-12-08
 
 - **Petición del propietario**: arreglar el 429 de `workable-es` y `workable-latam` con más espaciado entre términos y un reintento extra declarado, añadir `Cache-Control: no-store` a `/api/funnel` cuando venga `cb`, desplegar y medir en la pasada siguiente.
