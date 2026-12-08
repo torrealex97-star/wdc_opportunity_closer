@@ -13,7 +13,25 @@ export const MIN_USEFUL = 120;
 export const MAX_PER_PASS = 12;
 const SHORT = 40;
 
-type Row = { id: string; title: string; company: string | null; location: string | null; salary: string | null; description: string | null; posted_at: string | null; url: string; raw: Record<string, unknown> | null };
+/** Reintentos: una ficha que falla (cortada, 403, sin texto) se vuelve a pedir a las 24 h, hasta 3 intentos en total. Antes el primer fallo era definitivo. */
+export const MAX_ATTEMPTS = 3;
+export const RETRY_MS = 24 * 3600_000;
+// Estados que se enriquecen: borradores, la cola humana (`needs_review`, donde se quedaban las que llegaron sin descripción) y las ya
+// publicadas sin descripción. Retiradas, no.
+const STATUSES = 'draft,needs_review,approved';
+// Enlaces que nunca llevan a la ficha (una búsqueda de Google Jobs): no se pide nada, se declara el motivo.
+const NO_DETAIL_HOST = /(^|\.)google\.[a-z.]+$/i;
+
+type Row = { id: string; title: string; company: string | null; location: string | null; salary: string | null; description: string | null; posted_at: string | null; url: string; editorial_status: string; auto_review: { why?: string } | null; raw: Record<string, unknown> | null };
+
+/** Intentos hechos (la marca antigua `detail_checked_at` sin contador cuenta como 1). */
+export const attemptsOf = (raw: Record<string, unknown> | null): number => Number(raw?.detail_attempts ?? (raw?.detail_checked_at ? 1 : 0)) || 0;
+/** ¿Toca pedir la ficha? Menos de 3 intentos y el último hace más de 24 h. */
+export function dueForDetail(raw: Record<string, unknown> | null, now = Date.now()): boolean {
+  if (attemptsOf(raw) >= MAX_ATTEMPTS) return false;
+  const last = Date.parse(String(raw?.detail_checked_at ?? ''));
+  return !Number.isFinite(last) || now - last >= RETRY_MS;
+}
 
 /** Descripción útil de una página: la del JobPosting si la hay y, si no, la meta descripción. `null` = nada fiable. */
 export function descriptionFromPage(html: string, url: string): { text: string; source: 'jsonld' | 'meta' } | null {
@@ -30,19 +48,24 @@ export async function enrichDescriptions(deps: { deadline?: number; max?: number
   const out: EnrichSummary = { checked: 0, enriched: 0, skipped: 0, failed_writes: 0 };
   const max = Math.min(deps.max ?? MAX_PER_PASS, MAX_PER_PASS);
   const now = encodeURIComponent(new Date().toISOString());
-  // Solo borradores vivos con perfil comercial y buena puntuación parcial, sin descripción útil y aún no intentados.
-  const response = await serviceRest(`external_offers?org_id=eq.${ORG}&editorial_status=eq.draft&expires_at=gt.${now}&role=not.is.null&score=gte.40&or=(description.is.null,description.eq.)&select=id,title,company,location,salary,description,posted_at,url,raw&order=score.desc&limit=${max * 3}`);
+  // Ofertas vivas con perfil comercial y sin descripción útil, en borrador, en la cola humana o ya publicadas. Se piden más filas de las que se leen porque
+  // las que no tocan todavía (reintento a las 24 h, 3 intentos agotados) se saltan.
+  const response = await serviceRest(`external_offers?org_id=eq.${ORG}&editorial_status=in.(${STATUSES})&expires_at=gt.${now}&role=not.is.null&or=(description.is.null,description.eq.)&select=id,title,company,location,salary,description,posted_at,url,editorial_status,auto_review,raw&order=score.desc.nullslast&limit=${max * 5}`);
   const rows = response.ok ? await response.json().catch(() => null) as Row[] | null : null;
   if (!Array.isArray(rows)) return { ...out, truncated: true };
   for (const row of rows) {
     if (out.checked >= max) break;
     if (timeLeft(deps.deadline) < 4_000) { out.truncated = true; break; }
-    if ((row.description ?? '').trim().length >= SHORT || row.raw?.detail_checked_at || !/^https:\/\//i.test(row.url)) { out.skipped++; continue; }
+    if ((row.description ?? '').trim().length >= SHORT || !dueForDetail(row.raw) || !/^https:\/\//i.test(row.url)) { out.skipped++; continue; }
     out.checked++;
-    const got = await guardedGet(row.url, { timeoutMs: Math.min(6000, Math.max(1000, timeLeft(deps.deadline) - 1000)), maxBytes: 300_000, fetchImpl: deps.fetchImpl });
-    const found = got.ok && got.status >= 200 && got.status < 300 ? descriptionFromPage(got.text, row.url) : null;
-    // Se marca el intento aunque no salga nada: una página sin descripción no se vuelve a pedir en cada pasada.
-    const raw = { ...(row.raw ?? {}), detail_checked_at: new Date().toISOString(), ...(found ? { detail_source: found.source } : {}) };
+    const attempts = attemptsOf(row.raw) + 1;
+    let host = ''; try { host = new URL(row.url).hostname; } catch { /* la guarda lo rechaza */ }
+    const direct = !NO_DETAIL_HOST.test(host);
+    const got = direct ? await guardedGet(row.url, { timeoutMs: Math.min(6000, Math.max(1000, timeLeft(deps.deadline) - 1000)), maxBytes: 300_000, fetchImpl: deps.fetchImpl }) : null;
+    const found = got && got.ok && got.status >= 200 && got.status < 300 ? descriptionFromPage(got.text, row.url) : null;
+    // Se marca el intento aunque no salga nada, con su motivo: una ficha que falla se reintenta a las 24 h (hasta 3 veces), no en cada pasada.
+    const reason = found ? null : !direct ? 'enlace_de_buscador' : !got ? 'sin_respuesta' : !got.ok ? String((got as { reason?: string }).reason ?? 'bloqueada') : got.status >= 300 ? `http_${got.status}` : 'sin_descripcion_en_la_ficha';
+    const raw = { ...(row.raw ?? {}), detail_checked_at: new Date().toISOString(), detail_attempts: direct ? attempts : MAX_ATTEMPTS, ...(found ? { detail_source: found.source, detail_reason: null } : { detail_reason: reason }) };
     const patch: Record<string, unknown> = { raw };
     if (found) {
       const e = enrich({ title: row.title, company: row.company, location: row.location, salary: row.salary, description: found.text, posted_at: row.posted_at, raw });
@@ -50,7 +73,10 @@ export async function enrichDescriptions(deps: { deadline?: number; max?: number
         // Solo lo que el texto nuevo SÍ dice: un null no borra lo que ya se supiera (p. ej. lo que propuso la IA).
         ...(e.remote !== null ? { remote: e.remote } : {}), ...(e.language ? { language: e.language } : {}), ...(e.pay_model !== 'no_indicado' ? { pay_model: e.pay_model } : {}) });
     }
-    const saved = await serviceRest(`external_offers?org_id=eq.${ORG}&id=eq.${row.id}&editorial_status=eq.draft`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) }).catch(() => null);
+    // Con descripción nueva, una oferta que esperaba en la cola humana solo por no tenerla vuelve a borrador: la revisión automática la juzga en esta misma pasada.
+    if (found && row.editorial_status === 'needs_review' && row.auto_review?.why === 'sin_descripcion') patch.editorial_status = 'draft';
+    // El estado va en el filtro: si alguien la decidió entretanto, no se pisa.
+    const saved = await serviceRest(`external_offers?org_id=eq.${ORG}&id=eq.${row.id}&editorial_status=eq.${row.editorial_status}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) }).catch(() => null);
     if (!saved?.ok) out.failed_writes++; else if (found) out.enriched++;
   }
   return out;
