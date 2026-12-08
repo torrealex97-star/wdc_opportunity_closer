@@ -12,7 +12,9 @@ import { enrich } from './offerScore';
 // «appointment setter» tampoco sirve (40 ofertas, 1 de perfil) y entra «venta telefónica», de la familia de «televenta» (6 de perfil de 15).
 // 2026-12-04: «closer high ticket» sale (18 nuevas y 1 de perfil en 7 días) y entra «agendador de citas», el setter dicho en español de LATAM
 // (hueco de cobertura: setter LATAM 3 aprobadas en 7 días, setter US_LATINO 0).
-export const QUERIES = ['closer de ventas', 'agendador de citas', 'venta telefónica', 'cerrador de ventas', 'setter de ventas', 'televenta', 'cold caller'];
+// 2026-12-07: «agendador de citas» sale (78 nuevas y 6 de perfil en 7 días = 7,7 %, 2 aprobadas; el ruido eran peluquerías, administrativos y reservas de hotel;
+// criterio fijado el 12-04: < 10 % de perfil). Vuelta atrás: volver a añadirlo aquí. El hueco setter lo cubre «setter de ventas».
+export const QUERIES = ['closer de ventas', 'venta telefónica', 'cerrador de ventas', 'setter de ventas', 'televenta', 'cold caller'];
 export const API_PROVIDERS = ['infojobs', 'adzuna', 'jooble'] as const;
 export type ApiProvider = (typeof API_PROVIDERS)[number];
 

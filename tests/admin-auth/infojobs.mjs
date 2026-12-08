@@ -118,9 +118,9 @@ assert.equal(C.infojobsRemote({}), null, 'sin dato es un hueco, no un «no»');
 upserts.length = 0; listCalls.length = 0; detailCalls.length = 0;
 const outcome = await C.collectProvider('infojobs', 'test', Date.now() + 30_000);
 assert.equal(outcome.ok, true, `recogida: ${outcome.error}`);
-assert.equal(outcome.received, 3, 'las mismas 3 ofertas salen en las 7 consultas: se envían una vez, atribuidas al primer término (2026-11-29)');
-// Paginación real: dos páginas por término, y las 7 consultas.
-assert.equal(listCalls.length, 14, '7 términos × 2 páginas');
+assert.equal(outcome.received, 3, 'las mismas 3 ofertas salen en todas las consultas: se envían una vez, atribuidas al primer término (2026-11-29)');
+// Paginación real: dos páginas por término, y las consultas.
+assert.equal(listCalls.length, C.QUERIES.length * 2, 'términos × 2 páginas');
 assert.deepEqual([...new Set(listCalls.map(u => u.searchParams.get('page')))].sort(), ['1', '2']);
 for (const call of listCalls) {
   assert.equal(call.searchParams.get('sinceDate'), '_15_DAYS');
@@ -131,7 +131,7 @@ for (const call of listCalls) {
 // La ficha se pide solo para las que ya puntúan alto: el camarero (sin perfil) nunca.
 assert.ok(detailCalls.includes('ij-closer-1') && detailCalls.includes('ij-setter-1'), `fichas pedidas: ${detailCalls.join(', ')}`);
 assert.ok(!detailCalls.includes(camarero.id), 'una oferta que no puntúa alto no gasta ficha');
-assert.equal(detailCalls.length, 14, 'dos fichas por término (closer y setter)');
+assert.equal(detailCalls.length, C.QUERIES.length * 2, 'dos fichas por término (closer y setter)');
 const rows = new Map(upserts.map(row => [row.external_id, row]));
 const closerRow = rows.get('ij-closer-1');
 assert.match(closerRow.description, /experiencia en ventas high ticket/, 'la descripción viene de la ficha');
@@ -152,7 +152,7 @@ process.env.INFOJOBS_DETAIL_TOP = '1';
 const capped = await C.collectProvider('infojobs', 'test', Date.now() + 30_000);
 delete process.env.INFOJOBS_DETAIL_TOP;
 assert.equal(capped.ok, true, `recogida con tope: ${capped.error}`);
-assert.equal(detailCalls.length, 7, 'una ficha por término');
+assert.equal(detailCalls.length, C.QUERIES.length, 'una ficha por término');
 assert.ok(detailCalls.every(id => id === 'ij-closer-1'), 'la ficha se lleva la mejor puntuación, no la primera del listado');
 
 // ── 5) Si la ficha falla, la oferta entra igual con lo del listado (no se pierde ni se finge) ─────
@@ -161,7 +161,7 @@ const degraded = await C.collectProvider('infojobs', 'test', Date.now() + 30_000
 failDetails = false;
 assert.equal(degraded.ok, true, `recogida con fichas caídas: ${degraded.error}`);
 assert.equal(degraded.received, 3, 'las ofertas se recogen aunque la ficha falle');
-assert.ok(detailCalls.length <= 14, 'tras dos fallos seguidos se deja de gastar en fichas');
+assert.ok(detailCalls.length <= C.QUERIES.length * 2, 'tras dos fallos seguidos se deja de gastar en fichas');
 const degradedRows = new Map(upserts.map(row => [row.external_id, row]));
 assert.equal(degradedRows.get('ij-closer-1').description, null, 'sin ficha no se inventa la descripción');
 assert.equal(degradedRows.get('ij-closer-1').salary, '30.000–36.000 € bruto/año', 'el salario del listado se conserva');

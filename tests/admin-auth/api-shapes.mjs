@@ -161,7 +161,8 @@ assert.ok(C.QUERIES.includes('cerrador de ventas') && C.QUERIES.includes('venta 
 assert.ok(!C.QUERIES.includes('appointment setter'), '2026-12-01: «appointment setter» trajo 40 ofertas y 1 de perfil en Jooble España');
 assert.ok(!C.QUERIES.includes('closer remoto'), '2026-11-30: «closer remoto» trajo 16 ofertas y 0 de perfil (Jooble empareja «remoto» con cualquier empleo)');
 assert.ok(!C.QUERIES.includes('closer high ticket'), '2026-12-04: «closer high ticket» trajo 18 nuevas y 1 de perfil en 7 días');
-assert.ok(C.QUERIES.includes('agendador de citas'), '2026-12-04: hueco setter (LATAM 3 aprobadas, US_LATINO 0): término en español de setter');
+assert.ok(!C.QUERIES.includes('agendador de citas'), '2026-12-07: «agendador de citas» trajo 78 nuevas y 6 de perfil (7,7 %) en 7 días en Jooble; criterio < 10 %');
+assert.ok(C.QUERIES.includes('setter de ventas'), 'el hueco setter lo cubre «setter de ventas»');
 assert.ok(C.QUERIES.length <= 7, 'mismo número de consultas: no se gasta más reloj del cron');
 
 globalThis.fetch = realFetch;

@@ -89,6 +89,12 @@ CLOUD_RETIRED = {
     'ats-greenhouse-typeform', 'ats-greenhouse-wallapop', 'ats-recruitee-livestorm', 'ats-teamtailor-monestcapital',
 }
 
+# Retiradas del motor el 2026-12-07 por el objetivo del propietario (≥ 80 % de las gratis dando ofertas): 0 títulos en
+# español en sus 200 más recientes y 0 cualificadas en 7 días. La ficha sigue en el catálogo, con su causa, y no pide nada.
+WITHDRAWN_NOTE = ('Retirada del motor el 2026-12-07: en sus 200 ofertas más recientes, 0 títulos en español y 0 cualificadas en 7 días '
+                  'medidas con los gates de la vista. Se re-añade solo con una medición que enseñe fichas.')
+CLOUD_WITHDRAWN = {'ats-greenhouse-stripe', 'ats-greenhouse-feverup', 'ats-ashby-qonto'}
+
 
 def build():
     os.environ.setdefault('CAREER_DB', str(Path(tempfile.mkdtemp()) / 'catalog.sqlite3'))
@@ -114,7 +120,11 @@ def build():
             by_code[code].update(facts)
     for row in CLOUD_ADDED:
         if row['code'] not in by_code:
-            catalog.append({k: row.get(k) for k in FIELDS})
+            by_code[row['code']] = {k: row.get(k) for k in FIELDS}
+            catalog.append(by_code[row['code']])
+    for code in CLOUD_WITHDRAWN:
+        if code in by_code:
+            by_code[code].update({'validation_status': WITHDRAWN_NOTE, 'requires': 'input'})
     return catalog
 
 
