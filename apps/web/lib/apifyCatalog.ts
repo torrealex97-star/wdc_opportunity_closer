@@ -165,7 +165,7 @@ const CURATED: Portal[] = [
       { actor: 'neatrat/upwork-job-scraper', name: 'Buscador de Upwork A',
         inputTemplate: { query: '{{query}}', pagesToScrape: 1, perPage: 20, maxJobAge: 7 } },
       { actor: 'blackfalcondata/upwork-scraper', name: 'Buscador de Upwork B',
-        inputTemplate: { query: '{{query}}', maxResults: '{{max_items}}', compact: true, skipReposts: true } },
+        inputTemplate: { query: '{{query}}', maxResults: '{{max_items}}', compact: false, skipReposts: true } }, // 2026-12-08: experimento, `compact: true` dejaba las 100 filas sin descripción; vuelta atrás: volver a true
     ],
   },
   {
