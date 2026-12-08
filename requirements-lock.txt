@@ -27,7 +27,7 @@ packaging==26.3
 patchright==1.64.4
 playwright-blocker==1.1.0
 playwright==1.65.3
-pluggy==1.6.0
+pluggy==1.7.0
 Protego==0.7.0
 pycparser==3.12
 pydantic==2.14.4
