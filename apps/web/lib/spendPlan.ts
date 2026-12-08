@@ -92,7 +92,8 @@ export function measuredYield(runs: Array<{ cost_usd: number | null; harvested: 
 // ---- Ritmo diario ----
 /** Coste que se supone a una búsqueda de un portal sin ejecuciones cerradas con coste: se declara, no se presenta como medida. */
 export const DEFAULT_EXPECTED_RUN_USD = 0.25;
-export type PaceRoute = { code: string; qualified_per_usd: number | null; expected_usd: number | null };
+/** `priority` (opcional) manda sobre la medida: mayor = antes. Sin él, 0. Lo fija el propietario; dentro del mismo nivel, aprobadas por dólar. */
+export type PaceRoute = { code: string; qualified_per_usd: number | null; expected_usd: number | null; priority?: number };
 export type PacePlan = {
   order: string[]; caps: Record<string, number>; deferred: Array<{ code: string; reason: string }>;
   /** Portales a los que se les supuso el coste por defecto (sin ejecuciones cerradas con coste). */
@@ -125,7 +126,7 @@ export function paceRoutes(args: {
   const before = Math.max(0, round2(spentMonthUsd - today));
   const allowance = Math.floor((round2(Math.max(0, limitUsd - before)) / left) * 100 + 1e-9) / 100;
   let remaining = Math.max(0, round2(Math.min(allowance - today, limitUsd - spentMonthUsd)));
-  const ranked = routes.map((r, i) => ({ ...r, i })).sort((a, b) => (b.qualified_per_usd ?? -1) - (a.qualified_per_usd ?? -1) || a.i - b.i);
+  const ranked = routes.map((r, i) => ({ ...r, i })).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || (b.qualified_per_usd ?? -1) - (a.qualified_per_usd ?? -1) || a.i - b.i);
   const order: string[] = [], caps: Record<string, number> = {}, deferred: Array<{ code: string; reason: string }> = [], assumed: string[] = [];
   for (const route of ranked) {
     const expected = route.expected_usd ?? DEFAULT_EXPECTED_RUN_USD;

@@ -20,6 +20,12 @@ step('lanza por rendimiento mientras el coste ESPERADO quepa; el resto se aplaza
   assert.deepEqual(p.deferred.map(d => d.code), ['linkedin'], 'linkedin (0,35) ya no cabe: 1,28−0,96=0,32');
   assert.match(p.deferred[0].reason, /0,32\sUS\$/); // el importe se formatea con espacio duro ante US$ assert.match(p.deferred[0].reason, /mañana/);
 });
+step('prioridad del propietario (2026-12-08): InfoJobs primero y Elempleo el último, aunque la medida diga otra cosa', () => {
+  const p = paceRoutes({ ...base, routes: [{ ...route('elempleo', 50, 0.1), priority: -1 }, route('talent', 9, 0.1), { ...route('infojobs', 1, 0.1), priority: 1 }, route('computrabajo', 2, 0.1)] });
+  assert.deepEqual(p.order, ['infojobs', 'talent', 'computrabajo', 'elempleo'], 'prioridad manda; dentro del mismo nivel, aprobadas por dólar');
+  const q = paceRoutes({ ...base, spentTodayUsd: 1.2, routes: [{ ...route('elempleo', 50, 0.2), priority: -1 }, route('talent', 9, 0.2)] });
+  assert.deepEqual(q.order, ['talent'], 'con poco margen, lo de menor prioridad es lo que se aplaza');
+});
 step('la ejecución nunca queda con un tope por debajo del mínimo útil ni por encima del tope de ejecución', () => {
   const p = paceRoutes({ ...base, routes: [route('a', 5, 0.1)] });
   assert.ok(p.caps.a >= 0.5 && p.caps.a <= 2, `cap ${p.caps.a}`);

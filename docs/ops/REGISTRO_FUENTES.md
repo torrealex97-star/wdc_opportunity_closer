@@ -148,7 +148,7 @@ propietario: o se aceptan como coste fijo declarado, o se sustituyen por actores
 | Laborum | `memo23/bumeran-job-scraper` | — | 1,20 USD / 1.000 | `searchQueries[]`, `scrapeDetails` (false por defecto), `maxItems` | **ajuste 05-dic:** `scrapeDetails: true` (100 % sin descripción). Solo Argentina. Medir 06-dic; vuelta atrás: borrar la línea de `INPUT_EXTRAS` |
 | LinkedIn | `valig/linkedin-jobs-scraper` | — | por resultado | `keywords`, `location`, `datePosted`, `limit`, `titleInclude`, `titleExclude` | **experimento 05-dic:** pendiente de test ≤ 0,50 USD cuando haya cuota de Apify; se compara con `curious_coder`. Vuelta atrás: borrar su línea de `INPUT_EXTRAS` |
 | Elempleo | `scrapers_lat/elempleo-scraper` | — | — | `withDetails` | detalle **solo de pago** → bloqueado (dueño: plan de Apify) |
-| Upwork | `blackfalcondata/upwork-scraper` | — | — | `enrichDetails` | necesita token de sesión → bloqueado (dueño: dar token o retirar) |
+| Upwork | `blackfalcondata/upwork-scraper` | — | — | `enrichDetails` | 2026-12-08: sin token (ADR-011 prohíbe cuentas/cookies); experimento `compact: false` para traer descripción, medir el 12-09 (vuelta atrás: `compact: true`) |
 | Webs | `remoterocketship.com`, `tienequehaberalgomas.com` | — | gratis | — | **permitidas en `urlGuard` (orden 05-dic)**; el HTML sigue bloqueado por el proxy de la sesión, sin eludir |
 | Web | `workremoto.com` | — | gratis | listado HTML | **candidata 06-dic (no medida en vivo, host no alcanzable desde la sesión):** ≈95 ofertas remotas en español para LatAm, con ventas. Hace falta colector + host en `urlGuard` |
 | Web | RemotoList / WeRemoto | — | gratis | listado HTML | candidatas 06-dic, sin medir |
