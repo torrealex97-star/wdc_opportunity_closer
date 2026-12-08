@@ -36,3 +36,12 @@ jobs:
             -H "X-Collect-Token: $COLLECT_TOKEN" "${ENGINE_URL%/}/api/collect" || echo 000)
           echo "HTTP $code"; head -c 1500 out.json || true
           [ "$code" = "200" ]
+      # El umbral del propietario deja de mirarse a mano: si menos del 80 % de las gratuitas declaradas
+      # dan ofertas, este job se pone rojo en la misma ejecución que recoge. Usa el dato real del embudo.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Comprobar el 80 % de gratuitas dando ofertas
+        env:
+          ENGINE_URL: ${{ secrets.ENGINE_URL }}
+        run: node tests/engine/umbral_gratis.mjs

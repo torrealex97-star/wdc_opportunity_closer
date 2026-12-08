@@ -191,11 +191,13 @@ function fetchCost(source) {
   if (source.kind === 'workable') return (source.termsPerRun || 2) * 3;
   if (source.kind === 'smartrecruiters') return 2 + srDetailBudget(source);
   if (source.kind === 'freelancer') return (source.termsPerRun || 2) + freelancerDetailBudget(source);
-  // openradar reintenta UNA vez un timeout transitorio (medido 2026-12-05: los tres términos del día
-  // murieron con «The operation was aborted due to timeout»): dos peticiones por término.
-  if (source.kind === 'openradar') return (source.termsPerRun || 3) * 2;
-  // Himalayas reintenta cada término una vez (429 documentado el 2026-12-06): dos por término.
-  if (source.kind === 'himalayas') return (source.termsPerRun || 4) * 2;
+  // openradar reintenta DOS veces un fallo transitorio (2026-12-05 y 2026-12-08: los tres términos del
+  // día murieron con «The operation was aborted due to timeout», y al rato una petición suelta respondía
+  // en menos de un segundo): tres peticiones por término.
+  if (source.kind === 'openradar') return (source.termsPerRun || 3) * 3;
+  // Himalayas reintenta DOS veces por término y pacea (429 documentado el 2026-12-06 y el 2026-12-08: los
+  // 4 términos en ráfaga se comen el límite por IP de egreso): tres por término.
+  if (source.kind === 'himalayas') return (source.termsPerRun || 4) * 3;
   if (source.kind === 'freehire') {
     const searches = source.terms ? (source.termsPerRun || 3) : (source.region === 'latam' ? 1 : 3);
     // +FREEHIRE_DATA_PAGES por término: las páginas de datos que se piden si la API responde 429 (el
@@ -576,13 +578,20 @@ async function fetchText(url, timeoutMs = 15000, { retry = 0, backoffMs = 1200, 
   for (let attempt = 0; ; attempt++) {
     if (budget && budget.left <= 0) throw new Error('presupuesto de peticiones de la fuente agotado');
     if (budget) budget.left -= 1;
-    const response = await fetch(url, { headers: { 'User-Agent': UA, 'Accept': '*/*' }, signal: AbortSignal.timeout(timeoutMs) });
-    if (response.ok) return response.text();
-    if (attempt < retry && (response.status === 429 || response.status === 503)) {
-      const told = parseRetryAfter(response.headers?.get?.('retry-after'), retryAfterMaxMs);
+    let response = null; let failure = null;
+    try {
+      response = await fetch(url, { headers: { 'User-Agent': UA, 'Accept': '*/*' }, signal: AbortSignal.timeout(timeoutMs) });
+    } catch (error) { failure = error; }
+    if (response?.ok) return response.text();
+    // Un 429/503 y un timeout son la MISMA clase de fallo transitorio: el primero pide espera y el
+    // segundo puede ser la red. `retry` declara cuántos reintentos cuesta la fuente (lo cuenta `fetchCost`).
+    const transitorio = failure || response.status === 429 || response.status === 503;
+    if (attempt < retry && transitorio) {
+      const told = response ? parseRetryAfter(response.headers?.get?.('retry-after'), retryAfterMaxMs) : null;
       await sleep(told ?? backoffMs * (attempt + 1));
       continue;
     }
+    if (failure) throw failure;
     throw new Error(`HTTP ${response.status}`);
   }
 }
@@ -696,10 +705,13 @@ async function sourceHimalayas(source = {}) {
   // comieron el límite. Se le da el mismo aire que a FreeHire —pausa entre términos y un reintento
   // que respeta `Retry-After`— y el coste se declara en `fetchCost` (2 por término).
   const seen = new Set(); const all = []; const errors = [];
-  for (const [index, term] of pickTerms(source.termsPerRun || 3).entries()) {
-    if (index > 0) await sleep(1200);
+  for (const [index, term] of pickTerms(source.termsPerRun || 4).entries()) {
+    // Medido el 2026-12-08 con los cuatro términos seguidos: con 1,2 s de pausa la primera pasada volvió
+    // 429 y la segunda también; con 2,5 s y dos reintentos que respetan `Retry-After`, los cuatro
+    // términos responden 200 (verificado a mano contra el endpoint antes de subir el cambio).
+    if (index > 0) await sleep(2500);
     try {
-      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, 15000, { retry: 1, backoffMs: 1500, retryAfterMaxMs: 5000 }));
+      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, 15000, { retry: 2, backoffMs: 4000, retryAfterMaxMs: 20000 }));
       for (const j of (data.jobs || data || []).slice(0, 100)) {
         const external = String(pick(j, 'id', 'jobId', 'slug') || j.title || '');
         if (!external || seen.has(external)) continue;
@@ -1188,16 +1200,19 @@ async function openradarPage(term) {
     try {
       return JSON.parse(await fetchText(`https://openradar.fun/api/leads?q=${encodeURIComponent(term)}&limit=50`, 20000));
     } catch (error) {
+      // Dos reintentos para un fallo transitorio (timeout, 429 o 5xx): medido el 2026-12-08, dos pasadas
+      // seguidas cayeron con timeouts y la tercera respondió en 777 ms. Un 400 no se reintenta.
       const message = String(error?.message || error);
-      if (attempt >= 1 || !/timeout|abort/i.test(message)) throw error;
-      await sleep(800);
+      if (attempt >= 2 || !/timeout|abort|HTTP (429|5\d\d)/i.test(message)) throw error;
+      await sleep(1500 * (attempt + 1));
     }
   }
 }
 
 async function sourceOpenradar(source = {}) {
   const seen = new Set(); const all = []; const errors = [];
-  for (const term of pickTerms(source.termsPerRun || 3)) {
+  for (const [index, term] of pickTerms(source.termsPerRun || 3).entries()) {
+    if (index > 0) await sleep(700);
     try {
       const data = await openradarPage(term);
       for (const j of (Array.isArray(data) ? data : [])) {

@@ -1,3 +1,39 @@
+## El 80 % deja de mirarse a mano: 30/30 gratuitas medidas, 29 dando (96,7 %) y un chequeo que falla si baja — 2026-12-08
+
+- **Lo que se pidió**: que «siempre más del 80 %» no dependa de una pasada ni de una lectura manual: medir de verdad las dos gratuitas que se caían, y que el repo falle si el porcentaje baja.
+- **Las dos que se caían, medidas** (*verified*, contra los endpoints reales, 2026-12-08): `himalayas-closer` daba **HTTP 429** en ráfaga (4 términos seguidos con 1,2 s de pausa) y `openradar` moría con *«The operation was aborted due to timeout»*. Probados a mano con espera: Himalayas respondió **200** en los cuatro términos y openradar en **777 ms**. No eran ceros: eran reintentos insuficientes. **Ninguna se retira.**
+- **El arreglo** (*tested*, versión desplegada **`51a1c7f0-0ebe-4693-84be-b9b838c17a40`**):
+  · `fetchText` reintenta también los **fallos de red/timeout** cuando la fuente declara `retry` (antes solo 429/503), que es la misma clase de fallo transitorio.
+  · Himalayas pacea **2,5 s** entre términos y reintenta **dos veces** respetando `Retry-After` (hasta 20 s): 3 peticiones por término.
+  · openradar reintenta **dos veces** (timeout, 429 o 5xx) con espera creciente y pacea 0,7 s entre términos: 3 peticiones por término.
+  · Coste declarado **141 → 148** subrequests de 1.000 (14,8 %); `tests/engine/subrequests.mjs`, `terms.mjs` y `openradar.mjs` se actualizaron con la causa escrita.
+- **Pasada real fresca** (*verified*, D1 `collection_runs`): `run-2c2e6641-05c3-43e6-825a-755da99ae6a2`, **2026-12-08T10:53:04Z → 10:54:25Z**. Denominador = **todas las gratuitas declaradas**:
+
+  | gratuitas declaradas | medidas | dando ofertas | porcentaje | ceros |
+  |---|---|---|---|---|
+  | **30** | **30** (cobertura 100 %) | **29** | **96,7 %** | `freelancer-closer` |
+
+  `himalayas-closer` **12 cualificadas** (13 fichas traídas) y `openradar` **1** (54 traídas, 54 aceptadas) — las dos que ayer quedaban fuera del denominador. `workable-es` 1 y `workable-latam` 2. Suma de cualificadas de la pasada: **702**. `cumple_80: true`, `cobertura_pct: 100`.
+- **El cero que queda, con causa**: `freelancer-closer`, 8 aceptadas y 0 cualificadas (encargos de Freelancer.com, no empleos con cargo comercial). No es una caída.
+- **El chequeo automático** (`tests/engine/umbral_gratis.mjs`, nuevo):
+  · denominador = `FREE_SOURCES.length` del worker (hoy 30), no las medidas: una fuente caída **no** sale del denominador, así que un 429 no puede maquillar el porcentaje;
+  · bordes fijados con la misma función, incluido **80,0 % exacto NO cumple** (el requisito es superarlo);
+  · lee el **dato real** de `/api/funnel` del motor desplegado (3 intentos, 20 s) y falla con exit 1 si el porcentaje no supera el 80 %; comprueba además que el denominador del embudo coincide con el catálogo del worker y que `cumple_80` no se contradice;
+  · corre en **CI**: paso nuevo en `.github/workflows/quality.yml` (job `web-admin`) y en `.github/workflows/engine-collect.yml`, justo después de cada recogida.
+- **Rojo y verde, ejecutados** (*tested*, no afirmados):
+
+  ```
+  VERDE (dato real)  PASS  gratuitas dando ofertas (denominador: todas las declaradas): 29/30 = 96.7 % > 80 %
+                     exit=0   pasada run-2c2e6641 · medidas 30/30 · ceros: freelancer-closer
+  ROJO  (fixture)    AssertionError: 20 de 30 gratuitas dando ofertas (66.7 %) — NO supera el 80 %
+                     exit=1   node tests/engine/umbral_gratis.mjs --fixture=/tmp/funnel-bajo.json
+  ```
+
+  El fixture es el mismo JSON del embudo con `dando: 20`; no toca producción. Los bordes sintéticos (100 %, 90 %, 83,3 % pasan; 80,0 %, 66,7 % y 20 % fallan) se comprueban en cada ejecución, así que aflojar el umbral a `>=` pone el fichero rojo.
+- **Una retirada no es una mejora, y queda escrito**: retirar una fuente del catálogo gratuito reduce el denominador, así que **no cuenta** como «antes no daba y ahora sí». Es la salida cuando la fuente no puede dar (medida y con causa en `CLOUD_WITHDRAWN`), no una forma de subir el porcentaje. Hoy no se retiró ninguna: las dos que fallaban se han medido.
+- **Tests** (*tested*): `tests/engine` **41/41** ficheros (incluye el nuevo), `sourcekinds.mjs` 4/4, `source-routes.mjs` OK, `companypages.mjs` 23/23 y `tests/test_source_catalog_export.py` 3/3 con `.venv` + `PYTHONPATH=apps/api`.
+- **Límites honestos**: (1) el chequeo de CI depende de que el motor responda: si `/api/funnel` no contesta en 3 intentos, el paso **falla** con la causa (se prefiere ruido a un verde sin dato); (2) mide la **última pasada con cobertura suficiente**, no una ventana de 7 días: una fuente que dé hoy y muera mañana bajará el número en la siguiente pasada, que es cuando toca verlo; (3) `freelancer-closer` sigue en cero con causa y no se toca sin una medición que enseñe otra cosa.
+
 ## Motor: 27 de 28 gratuitas dando (96,4 %) y cobertura del 93,3 %; el 80 % se cumple con las cuentas a la vista — 2026-12-08
 
 - **Lo que se pidió**: cerrar el cambio de fuentes gratuitas del motor —los tests de app que faltaban, el despliegue, una pasada real, la tabla por fuente con su coste y el criterio del 80 %— y dejarlo en `main`.

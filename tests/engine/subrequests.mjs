@@ -118,7 +118,9 @@ assert.equal(t.SOURCES.length, 30, 'el catálogo del motor tiene 30 fuentes: si 
 //    que el gate de idioma pueda aprobar → 129 de coste declarado.
 // 2026-12-07: vuelve `workable-latam` con el vocabulario español (2 términos × 3 = 6) → 137 + 6 = 143; y ese
 // mismo día se retiran `arbeitnow` y `ats-teamtailor-producthackers` (1 fetch cada una, a cero medido) → 141.
-assert.equal(TOTAL_COST, 141, 'coste medido del barrido completo: 141 subrequests de fetch');
+// 2026-12-08: himalayas pasa de 2 a 3 peticiones por término (429 en ráfaga: ahora pacea 2,5 s y reintenta
+// dos veces) y openradar de 2 a 3 (timeouts de dos pasadas seguidas) → 141 + 4 + 3 = 148.
+assert.equal(TOTAL_COST, 148, 'coste medido del barrido completo: 148 subrequests de fetch');
 for (const source of t.SOURCES) {
   // Tope 32 desde el plan B de FreeHire: sus fuentes declaran también las tres páginas de datos por
   // término (las que se piden cuando la API responde 429 por la IP compartida del Worker).
