@@ -4,6 +4,7 @@ import { KeyRound, LoaderCircle, LogOut, Save, ShieldCheck, Trash2 } from 'lucid
 import { ROLE_LABELS } from '../lib/vocabulary';
 import { ApplicationForm } from './StudentApplications';
 import StudentPipeline from './StudentPipeline';
+import VoiceConsentBox from './VoiceConsentBox';
 import StudentAlerts from './StudentAlerts';
 import { clearStudentLocalData } from '../lib/studentLocalData';
 
@@ -96,6 +97,7 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
       <label htmlFor="sp-video">Enlace a tu vídeo de presentación (en tu propio Drive)<input id="sp-video" type="url" maxLength={1000} placeholder="https://drive.google.com/…" value={p.video_url ?? ''} onChange={e => setP({ ...p, video_url: e.target.value })} /></label>
       <p className="card-meta">No subimos ni guardamos tu vídeo: solo este enlace, por si una oferta pide un vídeo en su formulario. Comprueba que el enlace se puede abrir con «cualquiera con el enlace».</p>
       <label className="check-label" style={{ flexDirection: 'row', alignItems: 'flex-start' }}><input type="checkbox" checked={consent} disabled={Boolean(p.consent_at)} onChange={e => setConsent(e.target.checked)} /> <span>Acepto que Women Digital Closer guarde estos datos para recomendarme ofertas y ayudarme a preparar candidaturas. Estos datos no se envían a ninguna empresa ni a modelos de inteligencia artificial; solo viajan a un proveedor de IA si, al pedir ayuda para responder un formulario, marco expresamente esa casilla, y en la sala de práctica para simular la conversación. Puedo corregirlos o borrarlos aquí cuando quiera y retirar este permiso. He leído la <a href="/privacidad" target="_blank" rel="noopener noreferrer">política de privacidad</a> y los <a href="/terminos" target="_blank" rel="noopener noreferrer">términos y condiciones</a>. <em>(Texto provisional, pendiente de revisión legal.)</em></span></label>
+      <VoiceConsentBox />
       {error && <div className="alert error" role="alert"><span>{error}</span></div>}
       {notice && <div className="auth-note" role="status">{notice}</div>}
       <button className="primary" disabled={busy || (!p.consent_at && !consent)}>{busy ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />} Guardar perfil</button>

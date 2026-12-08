@@ -30,3 +30,11 @@ Acuerdo de tratamiento / retención cero con el proveedor de voz y con Groq; rev
 
 ## Consecuencias
 La voz queda diseñada de punta a punta y con los candados puestos antes del código que la mueve. No cambia ningún comportamiento actual de la sala.
+
+## Actualización 2026-12-08 · llamada continua (primera versión)
+
+- **Qué hay.** Botón «Llamar a …» en las salas de voz: conversación sin pulsar nada, con interrupciones, vía ElevenLabs Agents (`@elevenlabs/client`, URL firmada). El guion, la personalidad, las dudas y los miedos de cada personaje (cliente o entrevistador) salen de `buildPersonaPrompt` + `voiceSuffix` y viajan como «cambios por sesión» sobre UN agente genérico.
+- **Quién manda.** Ajustes en la app (`voice_settings`: interruptor, minutos por alumna, tope mensual, agent_id); las variables de entorno son solo el respaldo. El agente se crea desde el panel (botón «Crear el agente de voz»).
+- **Consumo.** El servidor firma un boleto al abrir y cuenta desde su reloj al cerrar (`/api/student/voice/session/end`); el navegador no declara segundos. Los topes diario y mensual se comprueban al abrir.
+- **Siempre hay una vía.** Si el interruptor está apagado, falta consentimiento, se llegó a un tope, el proveedor está pausado por la cascada o falla la conexión, la sala sigue con el dictado del navegador. Hoy el único proveedor con cliente de llamada es ElevenLabs; Deepgram y OpenAI siguen en la cascada pero sin cliente (pendiente).
+- **Sin verificar en vivo.** El sandbox no llega a `api.elevenlabs.io`: la creación del agente, la URL firmada y el audio están probados con funciones puras y compilación, **no** contra el proveedor. Primera llamada real = prueba de aceptación.

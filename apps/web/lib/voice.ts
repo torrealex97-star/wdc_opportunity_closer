@@ -1,5 +1,6 @@
 import { ORG } from './external';
 import { serviceRest } from './supabaseAuth';
+import { readVoiceSettings, voiceEnv } from './voiceSettings';
 
 // Voz continua en la sala (ADR-015): apagada por defecto. Solo la abre el propietario con VOICE_ROLEPLAY=on, y aun así hace falta un
 // consentimiento de voz vigente de la alumna. Este módulo NO mueve audio: decide si la voz podría ofrecerse y por qué no.
@@ -23,7 +24,8 @@ export async function readVoiceConsent(studentId: string): Promise<ConsentRow | 
 }
 
 /** Estado de la voz para una alumna. Sin interruptor no se lee ni la base: apagada es apagada. */
-export async function voiceStatus(studentId: string, env: Record<string, string | undefined> = process.env, read: typeof readVoiceConsent = readVoiceConsent): Promise<VoiceStatus> {
+export async function voiceStatus(studentId: string, env: Record<string, string | undefined> = process.env, read: typeof readVoiceConsent = readVoiceConsent, settings: typeof readVoiceSettings = readVoiceSettings): Promise<VoiceStatus> {
+  env = voiceEnv(await settings().catch(() => null), env); // lo guardado en la app manda; sin fila, el entorno
   if (!voiceSwitchOn(env)) return { enabled: false, reason: 'switch_off', consent: null };
   const row = await read(studentId);
   if (row === null) return { enabled: false, reason: 'consent_unreadable', consent: null };
