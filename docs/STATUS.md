@@ -1,3 +1,52 @@
+## Motor: 27 de 28 gratuitas dando (96,4 %) y cobertura del 93,3 %; el 80 % se cumple con las cuentas a la vista — 2026-12-08
+
+- **Lo que se pidió**: cerrar el cambio de fuentes gratuitas del motor —los tests de app que faltaban, el despliegue, una pasada real, la tabla por fuente con su coste y el criterio del 80 %— y dejarlo en `main`.
+- **Lo que cambia en el motor** (*tested*): el catálogo gratuito pasa de **32 a 30** fuentes. Retiradas con la causa escrita `arbeitnow` (su API ignora `search`; en sus 300 fichas hay **1** en español) y `ats-teamtailor-producthackers` (3 vacantes, todas de growth/analytics). Se añade la regla canónica y el ámbito: `isFreeSource(source)` = `source.paid !== true`, `FREE_SOURCES` / `PAID_SOURCES`, `sourcesForScope(scope)` y `POST /api/collect?scope=free` para ejecutar **solo** las gratuitas sin cambiar el cron. El estado publica `subrequests.free_sources` y `/api/funnel` trae `totales.fuentes_gratis` con `total`, `medidas`, `dando`, `ceros`, `pct`, `cumple_80` y `cobertura_pct`.
+- **El criterio del 80 %, definido una vez**: (1) *gratuita* es la que **no** declara `paid: true` —hoy **30 de 30**, ninguna de pago en el ámbito—; (2) el denominador es el **catálogo gratuito declarado**, no las fuentes que respondieron; (3) hay veredicto **solo con cobertura ≥ 80 %** (`FUENTES_COBERTURA_MIN_PCT`): por debajo, `cumple` queda en `null` con el motivo, como ya se corrigió el 2026-12-07.
+- **Despliegue**: `closer-engine`, versión **`03a5cf4d-d4c0-4524-b4b0-fb95ce0b0610`** (2026-12-08 10:31Z, `wrangler deploy` exit 0).
+- **Pasada real que se publica** (*verified*, D1 `collection_runs`): `run-b069681a-52b2-43f2-abc3-03b86d6e61d2`, **2026-12-08T10:39:32Z → 10:42:41Z**. **30** gratuitas declaradas, **28 medidas** (cobertura **93,3 %**), **27 dando** = **96,4 %**, `cumple_80: true`, **1** en cero medido y **2** sin medir. Suma de cualificadas de la pasada: **723**.
+- **Cuántas no daban y ahora sí**: en esta ventana, **2** —`workable-es` (fallo 429 a las 02:17 → **1** cualificada) y `workable-latam` (igual → **2**)—: el 429 de Workable era transitorio y se resolvió reintentando la pasada. Subieron además `freehire` 115→159, `freehire-latam-closer` 69→75, `freehire-latam` 24→27, `jobtoday-closer-ciudades` 7→13 y `jobtoday` 3→5. Las **2** que no daban de forma estructural (`arbeitnow`, `ats-teamtailor-producthackers`) **se retiraron** en vez de dejarlas en cero.
+
+  | fuente | cualificadas «antes» (02:17Z) | cualificadas «ahora» (10:39Z) | estado ahora |
+  |---|---|---|---|
+  | `freehire` | 115 | **159** | completed |
+  | `freehire-latam-closer` | 69 | **75** | completed |
+  | `freehire-closer` | 70 | 69 | completed |
+  | `jobtoday-asesor-de-ventas` | 44 | 44 | completed |
+  | `jobtoday-comercial` | 44 | 44 | completed |
+  | `jobtoday-ventas` | 43 | 43 | completed |
+  | `jobtoday-vendedor` | 42 | 40 | completed |
+  | `jobtoday-agente-comercial` | 32 | 33 | completed |
+  | `freehire-latam` | 24 | **27** | completed |
+  | `jobtoday-inmediato-ventas` | 25 | 25 | completed |
+  | `jobtoday-comercial-telefonico` | 23 | 23 | completed |
+  | `jobtoday-remoto` | 21 | 22 | completed |
+  | `jobtoday-presencial-ciudades` | 20 | 20 | completed |
+  | `getonbrd` | 20 | 20 | completed |
+  | `jobtoday-ventas-presencial` | 18 | 18 | completed |
+  | `jobtoday-telemarketing` | 17 | 18 | completed |
+  | `jobtoday-closer-ciudades` | 7 | **13** | completed |
+  | `smartrecruiters` | 8 | 8 | completed |
+  | `remotojob` | 6 | 6 | completed |
+  | `jobtoday` | 3 | **5** | completed |
+  | `ats-ashby-pennylane` | 3 | 3 | completed |
+  | `workable-latam` | fallo (429) | **2** | completed |
+  | `ats-greenhouse-cabify` | 2 | 2 | completed |
+  | `jobicy-marketing` | 1 | 1 | completed |
+  | `workable-es` | fallo (429) | **1** | completed |
+  | `weworkremotely` | 1 | 1 | completed |
+  | `remoteok` | 1 | 1 | completed |
+  | `freelancer-closer` | 0 | 0 | completed, 8 aceptadas |
+  | `himalayas-closer` | fallo (429) | fallo (**429**) | sin medir |
+  | `openradar` | 0 | fallo (**timeout**) | sin medir |
+
+- **Coste de la pasada**: `subrequests` = **141** de los **1.000** del Worker (14,1 %), presupuesto disponible 966 para 30 fuentes; **0 USD** — las 30 son gratuitas, ninguna de pago entra en el ámbito `free`. El `fetch_cost` declarado por el planificador sigue siendo 141.
+- **Los dos que no se midieron, con su causa, no como cero**: `himalayas-closer` («cerrador online: HTTP 429», el resto de términos ni se intentó) y `openradar` (`setter` y `call center`: *operation was aborted due to timeout*). En la pasada anterior (10:33Z) fueron **4** —esas dos más `workable-es` y `workable-latam`, también 429—, y ahí la cobertura quedó en 86,7 % (25/26 medidas, 96,2 %).
+- **El cero medido**: `freelancer-closer`, 8 aceptadas y 0 cualificadas: son encargos de la bolsa de Freelancer, no empleos con cargo comercial; sigue en cero con causa, no como fallo.
+- **Tests que se corrieron** (*tested*, todos en esta sesión): `tests/engine` **40/40** ficheros en verde; `tests/admin-auth/sourcekinds.mjs` **4/4** pasos, `source-routes.mjs` OK, `companypages.mjs` **23/23** pasos; `tests/test_source_catalog_export.py` **3/3** con `.venv/bin/python` y `PYTHONPATH=apps/api`; `node --check sites/engine/worker.js` OK.
+- **Dos correcciones que hicieron falta para dejar el árbol verde**: (1) `apps/web/lib/sourceCatalog.json` se regenera con `scripts/export_source_catalog.py` —el fichero estaba editado a mano y había divergido del backend—, y las retiradas se declaran donde toca, en `CLOUD_STOPPED`, no en el JSON; (2) `tests/test_source_catalog_export.py` pedía `ats-greenhouse-feverup` y `ats-ashby-qonto` como «Conector operativo» cuando el motor las retiró el 2026-12-07 (`sites/engine/worker.js:475`): ahora exige que las tres ATS retiradas (`stripe`, `feverup`, `qonto`) digan «Retirada del motor» y pidan `requires: input`. Sin eso, el test contradecía a `tests/engine/catalog.mjs`.
+- **Límites honestos**: (1) es **una** pasada buena (la de 10:39Z), no una serie; (2) 2 de 30 siguen sin medir por 429/timeout del proveedor, así que el 96,4 % es sobre 28, y contando las 30 como denominador daría **27/30 = 90 %**, también por encima del 80 %; (3) `himalayas-closer` acumula 429 en dos pasadas: merece reintento con espera, y eso **no** está hecho; (4) `freelancer-closer` no es un fallo sino un cero con causa.
+
 ## Ficha de los actores de Apify para 9 portales: 5 validados, 4 descartados, ninguno habilitado — 2026-12-07
 
 Se revisó la ficha pública de un actor por portal (esquema de entrada, build y precio) contra la API pública de Apify (`GET /v2/acts/<actor>` y `/builds/default`, sin token) y su página `.md`. **No se habilitó ni se ejecutó ninguno**: nada cambia en `apifyCatalog.ts` ni en el catálogo del motor.

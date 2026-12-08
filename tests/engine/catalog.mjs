@@ -35,9 +35,10 @@ assert.deepEqual(stale.map(c => c.code), [], 'entradas recogidas que aún dicen 
 // 4) El recuento que ve el operador: entradas del catálogo que el panel marca como recogidas.
 //    Medido el 2026-11-20 tras añadir Workable y SmartRecruiters (búsqueda global, sin clave):
 //    69 entradas, 28 conectadas. 2026-12-07: −9 fuentes retiradas del motor por cero señal del
-//    producto y 3 fichas ATS marcadas como retiradas con su causa → 20 conectadas.
+//    producto y 3 fichas ATS marcadas como retiradas con su causa → 20 conectadas. Después, ese mismo
+//    día, −2 (arbeitnow y ProductHackers retiradas por cero cualificadas medido) → 18 conectadas.
 const connected = catalog.filter(c => cloud.has(c.code));
-assert.equal(connected.length, 20, `entradas conectadas esperadas 20, hay ${connected.length}: ${connected.map(c => c.code).join(', ')}`);
+assert.equal(connected.length, 18, `entradas conectadas esperadas 18, hay ${connected.length}: ${connected.map(c => c.code).join(', ')}`);
 assert.equal(catalog.length, 69, `el catálogo tiene 69 entradas, hay ${catalog.length}`);
 
 // 5) Un tablero ATS es UNA entrada: conector en el motor y ficha en el catálogo, con el mismo código y
@@ -50,7 +51,7 @@ assert.deepEqual(engineAts.filter(s => !catalogAts.has(s.code)).map(s => s.code)
 const retirada = code => /Retirada del motor/i.test(String(catalogAts.get(code)?.validation_status ?? ''));
 const sinConector = [...catalogAts.keys()].filter(code => !engineAts.some(s => s.code === code));
 assert.deepEqual(sinConector.filter(code => !retirada(code)), [], 'fichas ATS sin conector en el motor: anuncian una recogida que no existe');
-assert.deepEqual(sinConector.filter(retirada).sort(), ['ats-ashby-qonto', 'ats-greenhouse-feverup', 'ats-greenhouse-stripe'], 'las retiradas llevan su causa escrita, y solo ellas');
+assert.deepEqual(sinConector.filter(retirada).sort(), ['ats-ashby-qonto', 'ats-greenhouse-feverup', 'ats-greenhouse-stripe', 'ats-teamtailor-producthackers'], 'las retiradas llevan su causa escrita, y solo ellas');
 assert.deepEqual(
   engineAts.filter(s => catalogAts.has(s.code) && catalogAts.get(s.code).name !== s.name).map(s => `${s.code}: motor «${s.name}» ≠ catálogo «${catalogAts.get(s.code).name}»`),
   [], 'el mismo tablero con dos nombres distintos',

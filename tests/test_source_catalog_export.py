@@ -26,9 +26,14 @@ def test_panel_catalog_follows_cloud_engine_reality():
     # Fuentes que el cloud recoge hoy: operativas y sin pedir configuración.
     # `getonbrd-public` es el código que el panel cruza con el conector `getonbrd` del motor
     # (ALIAS de apps/web/lib/sourceFamilies.ts): una sola fila para el portal.
-    for code in ('openradar', 'workable', 'smartrecruiters', 'ats-greenhouse-feverup', 'ats-ashby-qonto', 'getonbrd-public', 'freehire', 'freelancer', 'jobgether'):
+    for code in ('openradar', 'workable', 'smartrecruiters', 'getonbrd-public', 'freehire', 'freelancer', 'jobgether'):
         assert rows[code]['validation_status'] == 'Conector operativo', code
         assert rows[code]['requires'] == 'none', code
+    # Tableros ATS que el motor retiró el 2026-12-07 (0 títulos en español en sus 200 últimas ofertas): la
+    # ficha se queda con la causa y pide configuración, para no anunciar una recogida que ya no existe.
+    for code in ('ats-greenhouse-stripe', 'ats-greenhouse-feverup', 'ats-ashby-qonto'):
+        assert rows[code]['validation_status'].startswith('Retirada del motor'), code
+        assert rows[code]['requires'] == 'input', code
 
 
 def test_catalog_has_all_sources_and_unique_codes():

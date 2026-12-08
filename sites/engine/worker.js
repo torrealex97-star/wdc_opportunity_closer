@@ -475,12 +475,17 @@ const SOURCES = [
   // `ats-greenhouse-feverup`, `ats-ashby-qonto`, `ats-greenhouse-stripe`, `virtualvocations`,
   // `jobgether`, `remotive-sales`, `workingnomads`, `jobspresso`, `workable-latam`.
   { code: 'remotojob', name: 'RemotoJOB', kind: 'rss', slug: 'https://remotojob.com/feed/' },
-  // Tres gratuitas del catálogo que el panel daba por «fuera del cloud» y sí responden (2026-11-12):
-  // We Work Remotely (RSS de ventas, 200), RemoteOK (API por tags, 200) y Arbeitnow (JSON, 200).
-  // Son en inglés: aportan volumen y algún rol comercial, pero pasan por el mismo gate de idioma.
+  // Dos gratuitas del catálogo que el panel daba por «fuera del cloud» y sí responden (2026-11-12):
+  // We Work Remotely (RSS de ventas, 200) y RemoteOK (API por tags, 200). Son en inglés: aportan volumen
+  // y algún rol comercial, pero pasan por el mismo gate de idioma.
   { code: 'weworkremotely', name: 'We Work Remotely · ventas', kind: 'rss', slug: 'https://weworkremotely.com/categories/remote-sales-and-marketing-jobs.rss' },
   { code: 'remoteok', name: 'RemoteOK · ventas', kind: 'remoteok' },
-  { code: 'arbeitnow', name: 'Arbeitnow', kind: 'arbeitnow' },
+  // AQUÍ ESTABA `arbeitnow` — retirada el 2026-12-07: era la única fuente que llevaba días con 300 fichas
+  // por pasada y **cero** cualificadas, y la causa está medida contra su API real ese día: **ignora
+  // `search`** (con `?search=comercial`, `ventas`, `closer` y `setter` devuelve exactamente las mismas 300
+  // filas alemanas/inglesas que sin parámetro) y en sus 300 fichas más recientes hay **1** con título o
+  // cuerpo en español. No hay input que la arregle: es una bolsa de Alemania en inglés. 1 fetch libre por
+  // pasada que ahora financia el resto del catálogo.
   // El catálogo de la app ya listaba estas tres y el panel las enseñaba «fuera del cloud» porque el
   // motor no las tenía. Verificadas el 2026-11-12: Stripe 784 ofertas, Pennylane 201 (su board volvió:
   // daba 401 hasta hoy) — ambas 1 fetch.
@@ -489,8 +494,12 @@ const SOURCES = [
   // Retirados por cero elegibles en dos mediciones: Holded, Monest Capital, Typeform, Wallapop y
   // Livestorm (23 ofertas entre los cinco, ninguna publicable nunca; ver STATUS sesión 176).
   { code: 'ats-greenhouse-cabify', name: 'Cabify · Greenhouse', kind: 'greenhouse', slug: 'cabify' },
-  // Teamtailor no siempre vive en `careers.<slug>.com`: este tablero usa el subdominio del propio ATS.
-  { code: 'ats-teamtailor-producthackers', name: 'ProductHackers · Teamtailor', kind: 'teamtailor', slug: 'producthackers', host: 'producthackers.teamtailor.com' },
+  // AQUÍ ESTABA `ats-teamtailor-producthackers` — retirada el 2026-12-07: su tablero tiene **3 vacantes** hoy
+  // («Growth Analytics Engineer», «AI & Growth Specialist», «Growth Experimentation Specialist"), las tres
+  // técnicas o de growth y **ninguna comercial**; las tres pasan el gate de idioma y ninguna el de rol, así que
+  // la fuente no puede dar una ficha de este producto. Es el mismo caso que los tableros de empresa retirados
+  // el 2026-11-13 (Holded, Monest, Typeform, Wallapop, Livestorm) y las nueve del 2026-12-07: no se vuelve a
+  // encender sin una medición que enseñe fichas comerciales.
   // JobToday recupera los cuatro slugs retirados el 2026-10-22 por «0 elegibles». La razón de entonces
   // ya no se sostiene: el vocabulario de rol ahora reconoce «comercial» a secas y «teleoperador», que
   // son justo los títulos de estas páginas. Los cinco slugs responden 200 hoy (356–724 KB).
@@ -508,6 +517,18 @@ const SOURCES = [
   // la segunda instancia quedaba 'queued' para siempre en /api/status y gastaba un
   // subrequest que necesita la cola ATS.
 ];
+
+// ------ fuentes gratuitas: la regla canónica ------
+// «Gratuita» no es una impresión ni un comentario: es una fuente que **no declara `paid: true`**. Hoy las
+// 30 lo son (JobToday, RSS, ATS públicos, FreeHire, GetOnBoard, openradar, Freelancer, Workable,
+// SmartRecruiters) porque el motor no ejecuta actores de Apify —eso vive en la app, con su tope de gasto—.
+// Si algún día entra una de pago, se marca `paid: true` y queda FUERA de este subconjunto y del 80 %: el
+// objetivo del propietario es de las gratuitas, y contarlas con las de pago lo maquillaría.
+const isFreeSource = source => source.paid !== true;
+const FREE_SOURCES = SOURCES.filter(isFreeSource);
+const PAID_SOURCES = SOURCES.filter(source => !isFreeSource(source));
+// `?scope=free` ejecuta SOLO las gratuitas; sin scope, el catálogo entero (el cron no cambia).
+const sourcesForScope = scope => (scope === 'free' ? FREE_SOURCES : SOURCES);
 
 // ------ utilidades ------
 const now = () => new Date().toISOString().replace('Z', '+00:00');
@@ -1390,7 +1411,7 @@ async function sourceJobspresso(source) {
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
 export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
-  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, pickMeasuredRun, runCoverage, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, pickMeasuredRun, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -2995,7 +3016,10 @@ async function runCollection(env, force = false, opts = {}) {
   const slugAudit = null;
   // `cualificadas: null` y no 0: una fuente que no llega a correr no ha medido «ninguna oferta buena»,
   // simplemente no lo sabemos. La pasada la rellena al terminar la fuente.
-  const states = SOURCES.map(s => ({ code: s.code, name: s.name, status: 'queued', fetched: 0, accepted: 0, cualificadas: null }));
+  // Catálogo de ESTA pasada: `?scope=free` ejecuta solo las gratuitas (mismo planificador, mismo
+  // presupuesto); sin scope, todas. El estado del run se siembra con las que de verdad se van a intentar.
+  const catalog = sourcesForScope(opts.scope);
+  const states = catalog.map(s => ({ code: s.code, name: s.name, status: 'queued', fetched: 0, accepted: 0, cualificadas: null }));
   resetExtractFiltered();
   resetSourceNotes();
   await db.prepare('INSERT INTO collection_runs (id,org_id,day,status,sources,created_at,heartbeat_at,phase) VALUES (?,?,?,?,?,?,?,?)')
@@ -3022,7 +3046,7 @@ async function runCollection(env, force = false, opts = {}) {
   // Pasadas ya cerradas hoy: es lo que hace avanzar la cabecera del plan (ver `planRun`).
   const closed = await db.prepare("SELECT count(*) AS n FROM collection_runs WHERE org_id=? AND day=? AND status='completed'")
     .bind(ORG, day).first();
-  const { budget, ordered, resumed } = planRun(SOURCES, last?.sources, day, subLimits.max, subLimits.ceiling, { pass: closed?.n ?? 0, step: maxSources || 1 });
+  const { budget, ordered, resumed } = planRun(catalog, last?.sources, day, subLimits.max, subLimits.ceiling, { pass: closed?.n ?? 0, step: maxSources || 1 });
   // Día de la pasada fijado una vez: la rotación de términos que se declara abajo es la MISMA que
   // piden los extractores, aunque la invocación cruce la medianoche.
   const termDay = new Date(`${day}T00:00:00Z`);
@@ -12673,6 +12697,18 @@ function sourcesThreshold(sources = [], objetivo = FUENTES_OBJETIVO_PCT, cobertu
   };
 }
 
+// El 80 % del propietario, medido SOLO sobre las gratuitas y con el **catálogo declarado** como
+// denominador: una pasada de fondo que midió 2 fuentes no puede publicar «100 %» (mismo error que el
+// guardián general ya corrige en 2026-12-07). `ceros` nombra las que terminaron sin una sola ficha
+// cualificada —son las que hay que diagnosticar una a una, nunca las caídas ni las no medidas—.
+function freeSourcesTally(rows = [], objetivo = FUENTES_OBJETIVO_PCT, coberturaMin = FUENTES_COBERTURA_MIN_PCT) {
+  const byCode = new Map((rows || []).filter(r => r?.code).map(r => [r.code, r]));
+  const declared = FREE_SOURCES.map(s => byCode.get(s.code) ?? { code: s.code, status: 'missing', cualificadas: null });
+  const base = sourcesThreshold(declared, objetivo, coberturaMin);
+  const ceros = declared.filter(r => r.status === 'completed' && !(Number(r.cualificadas) > 0)).map(r => r.code);
+  return { ...base, ceros };
+}
+
 // Cobertura de una pasada guardada: cuántas de sus fuentes terminaron. `total` es el de la pasada
 // (31), no el de las que se midieron: si el resto se aplazó, la pasada no vale como medición.
 function runCoverage(sources = []) {
@@ -13184,6 +13220,10 @@ async function funnelPayload(env) {
   // El objetivo del propietario (2026-12-07): más del 80 % de las fuentes dando ofertas, siempre.
   // Se mide sobre las fuentes que TERMINARON en la última pasada: una caída no es un cero.
   const umbral = sourcesThreshold(sources.map(s => ({ status: s.run_status, cualificadas: s.cualificadas })));
+  // Y el mismo cálculo sobre las GRATUITAS, con el catálogo declarado como denominador: es la cifra del
+  // objetivo («más de un 80 % de las gratuitas dando»). `ceros` son las que terminaron sin una sola ficha
+  // cualificada: esas se diagnostican una a una, y una caída no aparece aquí.
+  const gratis = freeSourcesTally(sources.map(s => ({ code: s.code, status: s.run_status, cualificadas: s.cualificadas })));
   return {
     engine: 'closer-ia-ops-engine', org: ORG,
     generated_at: now(),
@@ -13200,6 +13240,12 @@ async function funnelPayload(env) {
       objetivo_pct: umbral.objetivo,
       cumple_80: umbral.cumple,
       fuentes_alerta: umbral.warning,
+      // Objetivo medido SOLO sobre las gratuitas (las que no declaran `paid: true`) y sobre el catálogo
+      // gratuito declarado: así una pasada de fondo o la entrada de una fuente de pago no lo maquillan.
+      fuentes_gratis: {
+        total: gratis.total, medidas: gratis.medidas, dando: gratis.dando, ceros: gratis.ceros,
+        pct: gratis.pct, cumple_80: gratis.cumple, cobertura_pct: gratis.cobertura, alerta: gratis.warning,
+      },
       // Qué pasada sostiene la cifra: sin esto, «96,8 %» no dice de cuándo es ni sobre cuántas.
       medicion: postRun ? { run_id: postRun.id, created_at: postRun.created_at ?? null, medidas: umbral.medidas, total: umbral.total, cobertura_pct: umbral.cobertura } : null,
     },
@@ -13267,6 +13313,9 @@ async function handleStatus(env) {
     subrequests: {
       ...subLimits,
       sources: SOURCES.length,
+      // Lo gratuito, declarado: el 80 % del propietario se mide sobre `free` (ver `/api/funnel`).
+      free_sources: FREE_SOURCES.length,
+      paid_sources: PAID_SOURCES.length,
       fetch_cost: SOURCES.reduce((n, s) => n + fetchCost(s), 0),
       deferred: runSources.filter(s => s?.status === 'deferred').map(s => s.code),
     },
@@ -13459,8 +13508,11 @@ async function route(request, env, ctx) {
       if (!env.COLLECT_TOKEN || !tokenMatches(request.headers.get('X-Collect-Token'), env.COLLECT_TOKEN)) {
         return Response.json({ detail: 'No autorizado' }, { status: 401 });
       }
-      const result = await runCollection(env, true);
-      return Response.json(result);
+      // `?scope=free` mide solo las gratuitas (el objetivo del 80 %). Sin scope, el barrido entero: así lo
+      // sigue lanzando el cron y nada cambia para él.
+      const scope = url.searchParams.get('scope') === 'free' ? 'free' : undefined;
+      const result = await runCollection(env, true, { scope });
+      return Response.json(scope ? { ...result, scope } : result);
     }
     // Superficie de la vista de alumna (consumida por el proxy /api/backend de Next en el dominio):
     const starMatch = url.pathname.match(/^\/v1\/jobs\/([^/]+)\/star$/);
