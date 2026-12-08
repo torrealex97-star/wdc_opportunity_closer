@@ -1,7 +1,10 @@
 """El catálogo que ve el panel hospedado (sourceCatalog.json) debe coincidir con el del backend."""
 import json
+import os
 import re
 import sys
+import time
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,6 +71,49 @@ def test_panel_catalog_follows_cloud_engine_reality():
     # ficha se queda con la causa y pide configuración, para no anunciar una recogida que ya no existe.
     for code in ('ats-greenhouse-stripe', 'ats-greenhouse-feverup', 'ats-ashby-qonto'):
         assert rows[code]['requires'] == 'input', code
+
+
+# Motor real: el chequeo en vivo usa el mismo embudo que el panel, con `?cb=` para saltar la caché de
+# borde (sin el bypass se lee la medición anterior al deploy).
+ENGINE = os.environ.get('WDC_ENGINE_URL', 'https://closer-engine.women-digital-closers.workers.dev')
+
+
+def test_every_operational_card_produced_in_the_panel_window():
+    """Una ficha «Conector operativo» promete DOS cosas: conector (arriba) y ofertas.
+
+    La primera se comprueba cruzando con `const SOURCES`; esta comprueba la segunda con el dato real de
+    la pasada: ninguna ficha operativa puede quedarse siete días sin una sola oferta cualificada. Es el
+    guardián que impide que la cifra vuelva a ser una etiqueta: si una fuente deja de producir, esto se
+    pone rojo y hay que arreglarla o retirarla con causa.
+    """
+    url = f'{ENGINE.rstrip("/")}/api/funnel?cb={int(time.time() * 1000)}'
+    # Cloudflare corta el User-Agent por defecto de urllib con 403; el chequeo no debe depender de eso.
+    request_ = urllib.request.Request(url, headers={'User-Agent': 'wdc-check/1.0 (+tests)', 'Accept': 'application/json'})
+    data = None
+    last_error = None
+    # Dos intentos: el embudo hace una consulta cara y puede tardar; un fallo de red no debe parecer un cero.
+    for attempt in (1, 2):
+        try:
+            with urllib.request.urlopen(request_, timeout=25) as response:  # noqa: S310 - URL propia y fija
+                data = json.load(response)
+            break
+        except Exception as error:  # noqa: BLE001 - se reintenta y, si no, se falla con la causa
+            last_error = error
+            if attempt == 1:
+                time.sleep(3)
+    assert data is not None, f'no se pudo leer el embudo real en {url}: {last_error}'
+    ventana = data['totales']['fuentes_gratis']['ventana_7d']
+    sin_ofertas = set(ventana.get('ceros') or []) | set(ventana.get('sin_dato') or [])
+    rows = json.loads(OUT.read_text(encoding='utf-8'))
+    secas = sorted(
+        r['code'] for r in rows
+        if r['validation_status'] == 'Conector operativo'
+        and ENGINE_CODE_OF_PANEL.get(r['code'], r['code']) in sin_ofertas
+    )
+    assert not secas, (
+        f'estas fichas dicen «Conector operativo» y no dieron una sola cualificada en '
+        f'{ventana.get("ventana_dias")} días: {secas} — arréglalas o retíralas con causa en CLOUD_WITHDRAWN'
+    )
 
 
 def test_catalog_has_all_sources_and_unique_codes():

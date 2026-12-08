@@ -1,3 +1,12 @@
+## El catálogo corregido se sirve de verdad y una ficha operativa ya no puede callarse un cero — 2026-12-08
+
+- **Lo que se pidió**: cerrar el círculo hasta lo **servido**, no hasta el fichero en `main`.
+- **Propagación comprobada** (*verified*, no supuesta): `web-deploy.yml` publica el Worker `closer-web` (dominio `app.womendigitalclosers.com`) al empujar a `main` con cambios en `apps/web/**`; corrió sobre `6e4fd15` y salió **success**. Se descargó el bundle que sirve el panel hoy (`/_next/static/chunks/41xqga5n4i5jk.js`) y el catálogo incrustado es **idéntico** al commiteado: **69 fichas**, `served == local` comparado ficha a ficha. Las seis fichas mentirosas se ven como «Retirada del motor» y Jobgether como «Conector operativo» con su medición escrita (86 fichas → 8 cualificadas).
+- **Guardián nuevo, en vivo** (`tests/test_source_catalog_export.py`): lee el embudo real con `?cb=` (sin caché) y **falla** si una ficha «Conector operativo» aparece en `ventana_7d.ceros` o `sin_dato` — es decir, si deja de producir en los 7 días que muestra el panel. Rojo simulado con un cero inyectado: señala `jobgether`.
+- **Medición real de la ventana que muestra el panel** (7 días, `/api/funnel?cb=` a las 13:4xZ): **30 declaradas · 30 dando · 100 %**; pasada real: **30/30 medidas · 29 dando · 96,7 %**; cero único `freelancer-closer` (encargos, causa escrita).
+- **Tests**: export **5/5** (dos nuevos: catálogo vs `const SOURCES` y ficha operativa que produce), `tests/engine` **42/42**, app OK.
+- **Límite**: el chequeo en vivo depende de que el motor responda (dos intentos, 25 s); si no contesta, falla con la causa en vez de dar un verde sin dato.
+
 ## El panel deja de anunciar recogidas que no existen: 18 «Conector operativo», 12 retiradas con causa — 2026-12-08
 
 - **Lo que se pidió**: que la ficha de Jobgether no diga «Conector operativo» si el motor no la ejecuta. **Comprobado: sí la ejecuta** (ver abajo), así que su ficha era cierta; pero al cruzar **todas** las fichas con el catálogo real del motor salieron seis que sí mentían.
