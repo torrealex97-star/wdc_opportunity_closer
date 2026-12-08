@@ -4,10 +4,10 @@
   "name": "Himalayas",
   "category": "Internacional",
   "website": "https://himalayas.app",
-  "acquisition_method": "Búsqueda API",
+  "acquisition_method": "API pública de Himalayas",
   "validation_status": "Conector operativo",
   "requires": "none",
-  "note": "API/feed público. Cobertura española variable; atribución y enlace original conservados.",
+  "note": "Su conector en el motor es `himalayas-closer` (el código del panel y el del motor no coinciden para esta fuente). Medido el 2026-12-08: 12 cualificadas en la pasada.",
   "upstream_filters": [
    "Palabras clave",
    "País",
@@ -32,10 +32,10 @@
   "name": "Jobicy",
   "category": "Internacional",
   "website": "https://weworkremotely.com",
-  "acquisition_method": "API pública por industria",
+  "acquisition_method": "API pública de Jobicy",
   "validation_status": "Conector operativo",
   "requires": "none",
-  "note": "API/feed público. Cobertura española variable; atribución y enlace original conservados.",
+  "note": "Su conector en el motor es `jobicy-marketing`. Medido el 2026-12-08: 1 cualificada en la pasada.",
   "upstream_filters": [
    "Industria ventas (slug seller)"
   ]
@@ -46,9 +46,9 @@
   "category": "Internacional",
   "website": "https://remotive.com/api/remote-jobs",
   "acquisition_method": "API por categoría",
-  "validation_status": "Conector operativo",
+  "validation_status": "Retirada del motor (2026-12-07): 0 cualificadas en 7 días medidos",
   "requires": "none",
-  "note": "API/feed público. Cobertura española variable; atribución y enlace original conservados.",
+  "note": "El motor la retiró el 2026-12-07 tras medirla: su API entrega ofertas sobre todo en inglés y en 7 días no dio una sola cualificada. Conserva extractor, pero no entrada en el catálogo del motor; volver exige una medición nueva que enseñe fichas en español.",
   "upstream_filters": [
    "Categoría ventas"
   ]
@@ -81,9 +81,9 @@
   "category": "Internacional",
   "website": "https://www.workingnomads.com/api/exposed_jobs/",
   "acquisition_method": "API pública",
-  "validation_status": "Conector operativo",
+  "validation_status": "Retirada del motor (2026-12-07): 0 cualificadas en 7 días medidos",
   "requires": "none",
-  "note": "API/feed público. Cobertura española variable; atribución y enlace original conservados.",
+  "note": "Retirada del motor el 2026-12-07 por el mismo motivo medido que remotive: volumen sin roles comerciales en español. No se anuncia recogida mientras no haya una medición que la sostenga.",
   "upstream_filters": []
  },
  {
@@ -92,9 +92,9 @@
   "category": "Internacional",
   "website": "https://www.virtualvocations.com/rss",
   "acquisition_method": "RSS general",
-  "validation_status": "Conector operativo",
+  "validation_status": "Retirada del motor (2026-12-07): 0 cualificadas en 7 días medidos",
   "requires": "none",
-  "note": "API/feed público. Cobertura española variable; atribución y enlace original conservados.",
+  "note": "Retirada del motor el 2026-12-07: RSS en inglés y sin roles comerciales en español en la ventana medida.",
   "upstream_filters": []
  },
  {
@@ -103,9 +103,9 @@
   "category": "Internacional",
   "website": "https://remote.jobs/feed/",
   "acquisition_method": "RSS general",
-  "validation_status": "Conector operativo",
+  "validation_status": "Retirada del motor (2026-12-08): el motor cloud no tiene conector para ella",
   "requires": "none",
-  "note": "API/feed público. Cobertura española variable; atribución y enlace original conservados.",
+  "note": "El panel la anunciaba operativa y el motor **nunca** la recogió: no hay entrada en el catálogo del motor ni conector. Se marca retirada con esta causa; encenderla exige escribir el conector y medirlo.",
   "upstream_filters": []
  },
  {
@@ -114,9 +114,9 @@
   "category": "Internacional",
   "website": "https://remotefirstjobs.com/rss/jobs/sales.rss",
   "acquisition_method": "RSS de ventas",
-  "validation_status": "Conector operativo",
+  "validation_status": "Retirada del motor (2026-12-08): el motor cloud no tiene conector para ella",
   "requires": "none",
-  "note": "API/feed público. Cobertura española variable; atribución y enlace original conservados.",
+  "note": "Igual que `remotejobs`: anunciada como operativa sin recogida real. Su feed de ventas no está conectado; no se cuenta hasta que haya conector y medición.",
   "upstream_filters": []
  },
  {
@@ -125,9 +125,9 @@
   "category": "Internacional",
   "website": "https://www.jobspresso.co/?feed=job_feed",
   "acquisition_method": "RSS general",
-  "validation_status": "Conector operativo",
+  "validation_status": "Retirada del motor (2026-12-07): 0 cualificadas en 7 días medidos",
   "requires": "none",
-  "note": "API/feed público. Cobertura española variable; atribución y enlace original conservados.",
+  "note": "Retirada del motor el 2026-12-07: su feed no dio ninguna cualificada en la ventana medida. Sigue en el panel con la causa, no como conector operativo.",
   "upstream_filters": []
  },
  {
@@ -577,7 +577,7 @@
   "acquisition_method": "API pública /api/v1/jobs por término",
   "validation_status": "Conector operativo",
   "requires": "none",
-  "note": "Abanico de seis términos en español (ventas, comercial, closer, setter, asesor, teleoperador), tres por pasada y dedupe por id. Su listado no trae descripción: el cuerpo se pide a la ficha (8 por pasada). Coste declarado: 14 subrequests por pasada para 158 huecos → 0,089 subrequests por oferta.",
+  "note": "Abanico de seis términos en español (ventas, comercial, closer, setter, asesor, teleoperador), tres por pasada y dedupe por id. Su listado no trae descripción: el cuerpo se pide a la ficha (8 por pasada). Coste declarado: 14 subrequests por pasada para 158 huecos → 0,089 subrequests por oferta. Medido el 2026-12-08 en la pasada del motor: 86 fichas traídas y 8 cualificadas.",
   "upstream_filters": []
  },
  {

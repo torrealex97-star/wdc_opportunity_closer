@@ -42,8 +42,14 @@ CLOUD_OPERATIONAL = {
     'jobgether': {'requires': 'none', 'acquisition_method': 'API pública /api/v1/jobs por término', 'validation_status': 'Conector operativo',
                   'note': 'Abanico de seis términos en español (ventas, comercial, closer, setter, asesor, teleoperador), tres por pasada '
                           'y dedupe por id. Su listado no trae descripción: el cuerpo se pide a la ficha (8 por pasada). Coste declarado: '
-                          '14 subrequests por pasada para 158 huecos → 0,089 subrequests por oferta.',
+                          '14 subrequests por pasada para 158 huecos → 0,089 subrequests por oferta. Medido el 2026-12-08 en la pasada del '
+                          'motor: 86 fichas traídas y 8 cualificadas.',
                   'upstream_filters': []},
+    'himalayas': {'acquisition_method': 'API pública de Himalayas', 'validation_status': 'Conector operativo',
+                  'note': 'Su conector en el motor es `himalayas-closer` (el código del panel y el del motor no coinciden para esta fuente). '
+                          'Medido el 2026-12-08: 12 cualificadas en la pasada.'},
+    'jobicy': {'acquisition_method': 'API pública de Jobicy', 'validation_status': 'Conector operativo',
+               'note': 'Su conector en el motor es `jobicy-marketing`. Medido el 2026-12-08: 1 cualificada en la pasada.'},
     'jobtoday-comercial': {'acquisition_method': 'Listado embebido (NEXT_DATA)', 'validation_status': 'Conector operativo', 'upstream_filters': []},
     'jobtoday-ventas': {'acquisition_method': 'Listado embebido (NEXT_DATA)', 'validation_status': 'Conector operativo', 'upstream_filters': []},
     'getonbrd-public': {'name': 'Get on Board', 'category': 'LATAM', 'website': 'https://www.getonbrd.com',
@@ -94,6 +100,16 @@ CLOUD_ADDED = [
 # `getonbrd-public` (ALIAS de sourceFamilies.ts). Dos filas del mismo portal es justo el fallo que dejaba el
 # portal como «fuera del cloud», así que el catálogo usa el código que el panel sabe cruzar, una sola vez.
 CLOUD_CODE = {'getonbrd': 'getonbrd-public'}
+# Códigos que el panel usa para una fuente y que el motor ejecuta con otro nombre: la fila del panel se
+# considera «operativa» contra ESE conector. Mapa usado por el test que impide anunciar recogidas que no
+# existen (si un código no está aquí ni en `SOURCES`, la ficha no puede decir «Conector operativo»).
+ENGINE_CODE_OF_PANEL = {
+    'getonbrd-public': 'getonbrd',
+    'freelancer': 'freelancer-closer',
+    'workable': 'workable-es',
+    'himalayas': 'himalayas-closer',
+    'jobicy': 'jobicy-marketing',
+}
 
 # Retirados del cloud: 0 elegibles en dos mediciones (STATUS sesión 176). El backend local aún los lista.
 CLOUD_RETIRED = {
@@ -106,7 +122,48 @@ CLOUD_RETIRED = {
 # frase, con el número que las descartó. Si alguna vuelve, se borra de aquí y se regenera.
 WITHDRAWN_NOTE = ('Retirada del motor el 2026-12-07: en sus 200 ofertas más recientes, 0 títulos en español y 0 cualificadas en 7 días '
                   'medidas con los gates de la vista. Se re-añade solo con una medición que enseñe fichas.')
+# Fuentes que el panel anunciaba como «Conector operativo» y el motor NO ejecuta. El 2026-12-08 se cruzó
+# el catálogo del panel con `const SOURCES` del worker y salieron seis: cuatro que el motor retiró el
+# 2026-12-07 por cero cualificadas medidas (siguen teniendo extractor, pero no entrada en el catálogo del
+# motor) y dos que nunca tuvieron conector. Anunciar una recogida que no existe es la mentira que esta
+# tabla corta; `test_source_catalog_export.py` la bloquea para que no vuelva.
 CLOUD_WITHDRAWN = {
+    'remotive': {
+        'validation_status': 'Retirada del motor (2026-12-07): 0 cualificadas en 7 días medidos',
+        'requires': 'none',
+        'note': 'El motor la retiró el 2026-12-07 tras medirla: su API entrega ofertas sobre todo en inglés y en 7 días no dio una sola '
+                'cualificada. Conserva extractor, pero no entrada en el catálogo del motor; volver exige una medición nueva que enseñe fichas '
+                'en español.',
+    },
+    'workingnomads': {
+        'validation_status': 'Retirada del motor (2026-12-07): 0 cualificadas en 7 días medidos',
+        'requires': 'none',
+        'note': 'Retirada del motor el 2026-12-07 por el mismo motivo medido que remotive: volumen sin roles comerciales en español. No se '
+                'anuncia recogida mientras no haya una medición que la sostenga.',
+    },
+    'jobspresso': {
+        'validation_status': 'Retirada del motor (2026-12-07): 0 cualificadas en 7 días medidos',
+        'requires': 'none',
+        'note': 'Retirada del motor el 2026-12-07: su feed no dio ninguna cualificada en la ventana medida. Sigue en el panel con la causa, '
+                'no como conector operativo.',
+    },
+    'virtualvocations': {
+        'validation_status': 'Retirada del motor (2026-12-07): 0 cualificadas en 7 días medidos',
+        'requires': 'none',
+        'note': 'Retirada del motor el 2026-12-07: RSS en inglés y sin roles comerciales en español en la ventana medida.',
+    },
+    'remotejobs': {
+        'validation_status': 'Retirada del motor (2026-12-08): el motor cloud no tiene conector para ella',
+        'requires': 'none',
+        'note': 'El panel la anunciaba operativa y el motor **nunca** la recogió: no hay entrada en el catálogo del motor ni conector. Se '
+                'marca retirada con esta causa; encenderla exige escribir el conector y medirlo.',
+    },
+    'remotefirstjobs': {
+        'validation_status': 'Retirada del motor (2026-12-08): el motor cloud no tiene conector para ella',
+        'requires': 'none',
+        'note': 'Igual que `remotejobs`: anunciada como operativa sin recogida real. Su feed de ventas no está conectado; no se cuenta hasta '
+                'que haya conector y medición.',
+    },
     'ats-greenhouse-stripe': {'validation_status': WITHDRAWN_NOTE, 'requires': 'input'},
     'ats-greenhouse-feverup': {'validation_status': WITHDRAWN_NOTE, 'requires': 'input'},
     'ats-ashby-qonto': {'validation_status': WITHDRAWN_NOTE, 'requires': 'input'},

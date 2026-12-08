@@ -1,3 +1,14 @@
+## El panel deja de anunciar recogidas que no existen: 18 «Conector operativo», 12 retiradas con causa — 2026-12-08
+
+- **Lo que se pidió**: que la ficha de Jobgether no diga «Conector operativo» si el motor no la ejecuta. **Comprobado: sí la ejecuta** (ver abajo), así que su ficha era cierta; pero al cruzar **todas** las fichas con el catálogo real del motor salieron seis que sí mentían.
+- **Cómo se comprobó Jobgether** (*verified*): `{ code: 'jobgether' }` está en `const SOURCES` del worker y la última pasada la lista `completed` con **8 cualificadas** (86 fichas traídas, worker `97217751`). Su nota lleva ahora la medición escrita, para que el «operativo» sea falsable y no una etiqueta.
+- **Las seis que mentían** (*verified* cruzando `sourceCatalog.json` con `const SOURCES`, no a ojo): `remotive`, `workingnomads`, `jobspresso` y `virtualvocations` —el motor las retiró el **2026-12-07** por 0 cualificadas medidas— y `remotejobs` y `remotefirstjobs`, que **nunca** tuvieron conector. Las seis pasan a «Retirada del motor» con su causa escrita (`CLOUD_WITHDRAWN`).
+- **Dos más que sí corren con otro nombre**: `himalayas` → `himalayas-closer` (12 cualificadas) y `jobicy` → `jobicy-marketing` (1). Se declaran en `ENGINE_CODE_OF_PANEL` para que el cruce no las confunda con una mentira.
+- **Guardián nuevo** (`tests/test_source_catalog_export.py`): lee `const SOURCES` del worker y **falla** si una fila dice «Conector operativo» sin conector detrás, o si una fuente que el motor ejecuta aparece retirada. Es la regla que impide que esto vuelva a pasar en silencio.
+- **Resultado del catálogo** (*tested*): **69 fichas · 18 «Conector operativo» · 12 retiradas con causa**. Antes: 24 operativas, seis sin recogida.
+- **Tests**: export **4/4** (uno nuevo), `tests/engine` **42/42**, app (`sourcekinds`, `source-routes`, `companypages`) OK. Sin cambios de motor: no hubo redeploy.
+- **Límite honesto**: este cruce comprueba que la fuente **existe** en el catálogo del motor, no que haya dado ofertas hoy; eso lo dice la pasada (`/api/funnel`) y la ventana de 7 días.
+
 ## Workable deja de caer con 429, la caché del embudo se puede saltar y la pasada mide 30/30 (29 dando, 96,7 %) — 2026-12-08
 
 - **Las dos fragilidades que quedaban, cerradas** (*tested* + *verified*, worker **`97217751-e706-4c83-a249-f0f71bcfe294`**):
