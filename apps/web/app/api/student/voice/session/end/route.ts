@@ -3,7 +3,6 @@ import { withCookies } from '../../../../../../lib/adminAuth';
 import { authenticateStudent } from '../../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../../lib/students';
 import { recordVoiceUsage } from '../../../../../../lib/voiceUsage';
-import { recordVoiceEvent } from '../../../../../../lib/voiceEvents';
 import { voiceEnv, readVoiceSettings } from '../../../../../../lib/voiceSettings';
 import { ticketSeconds, verifyTicket } from '../../../../../../lib/voiceSession';
 
@@ -21,11 +20,11 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({})) as { ticket?: unknown; failed?: unknown };
   const ticket = typeof body.ticket === 'string' ? verifyTicket(body.ticket) : null;
   if (!ticket || ticket.sid !== row.id) return reply({ detail: 'Boleto no válido.' }, 422);
-  if (body.failed === true) { await recordVoiceEvent(ticket.provider, 'error', 'La conexión de voz falló en el navegador.'); }
+  // `failed` lo declara el navegador: sirve para el mensaje de la alumna, pero NO alimenta la cascada (una alumna no puede pausar el proveedor de todas).
   const seconds = ticketSeconds(ticket);
   if (seconds < 1) return reply({ recorded_seconds: 0 });
   const env = voiceEnv(await readVoiceSettings());
   const result = await recordVoiceUsage({ studentId: row.id, provider: ticket.provider, seconds }, env);
-  if (result.ok) { if (body.failed !== true) await recordVoiceEvent(ticket.provider, 'ok'); return reply({ recorded_seconds: result.seconds, remaining_seconds: result.remainingSeconds }); }
+  if (result.ok) { return reply({ recorded_seconds: result.seconds, remaining_seconds: result.remainingSeconds }); }
   return reply({ detail: result.error }, result.kind === 'cap' ? 200 : 503);
 }

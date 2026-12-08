@@ -90,14 +90,24 @@ export function useVoiceCall(handlers: { onLine: (line: CallLine) => void; onEnd
     let frame = 0;
     const loop = () => {
       const live = conversation.current;
-      if (live) setLevel(Math.min(1, Math.max(live.getInputVolume(), live.getOutputVolume())));
-      frame = window.setTimeout(loop, 90);
+      if (live) { const next = Math.round(Math.min(1, Math.max(live.getInputVolume(), live.getOutputVolume())) * 10) / 10; setLevel(current => current === next ? current : next); }
+      frame = window.setTimeout(loop, 150);
     };
     loop();
     return () => { clearInterval(clock); clearTimeout(frame); };
   }, [phase]);
   useEffect(() => { if (phase === 'live' && maxSeconds > 0 && seconds >= maxSeconds) void finish(); }, [phase, seconds, maxSeconds, finish]);
   useEffect(() => () => { if (!ended.current) void finish(); }, [finish]);
+  // Cerrar la pestaña a mitad de llamada no debe dejar el consumo sin anotar: se avisa al servidor con sendBeacon (lleva las cookies).
+  useEffect(() => {
+    const bye = () => {
+      if (ended.current || !ticket.current) return;
+      navigator.sendBeacon?.('/api/student/voice/session/end', new Blob([JSON.stringify({ ticket: ticket.current })], { type: 'application/json' }));
+      ended.current = true;
+    };
+    window.addEventListener('pagehide', bye);
+    return () => window.removeEventListener('pagehide', bye);
+  }, []);
 
   return { phase, mode, muted, seconds, remaining: Math.max(0, maxSeconds - seconds), level, error, fallback, start, end: () => finish(), toggleMute, active: phase !== 'idle' };
 }

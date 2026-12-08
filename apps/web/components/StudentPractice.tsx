@@ -85,6 +85,8 @@ type OfferSession = { applicationId: string; title: string; company: string | nu
 // siempre quepa: sin este tope, una conversación larga acababa en 422 y no había
 // forma de cerrarla ni de recibir nota.
 const TURN_LIMIT = 20;
+// El servidor rechaza conversaciones de más de 24 turnos (app/api/practice/route.ts MAX_TURNS): una llamada larga se recorta por el principio.
+const SERVER_MAX_TURNS = 24;
 const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 const when = (value: number) => new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 
@@ -314,7 +316,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     void call.end();
     setBusy(true); setError('');
     try {
-      const data = await post({ scenario: scenario.id, messages: turns, mode: 'debrief' });
+      const data = await post({ scenario: scenario.id, messages: turns.slice(-SERVER_MAX_TURNS), mode: 'debrief' });
       if (!data.debrief) throw new Error('No se ha recibido feedback. Vuelve a intentarlo.');
       setDebrief(data.debrief);
       setView('debrief');
