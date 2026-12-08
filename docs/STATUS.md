@@ -7,24 +7,26 @@
   · Himalayas pacea **2,5 s** entre términos y reintenta **dos veces** respetando `Retry-After` (hasta 20 s): 3 peticiones por término.
   · openradar reintenta **dos veces** (timeout, 429 o 5xx) con espera creciente y pacea 0,7 s entre términos: 3 peticiones por término.
   · Coste declarado **141 → 148** subrequests de 1.000 (14,8 %); `tests/engine/subrequests.mjs`, `terms.mjs` y `openradar.mjs` se actualizaron con la causa escrita.
-- **Pasada real fresca** (*verified*, D1 `collection_runs`): `run-2c2e6641-05c3-43e6-825a-755da99ae6a2`, **2026-12-08T10:53:04Z → 10:54:25Z**. Denominador = **todas las gratuitas declaradas**:
+- **Pasada real fresca** (*verified*, D1 `collection_runs`): `run-f4c372af-c258-420f-9437-fc85f4550bd9`, **2026-12-08T11:06:27Z → 11:07:40Z** (la del `workflow_dispatch` 48046415757). Denominador = **todas las gratuitas declaradas**:
 
   | gratuitas declaradas | medidas | dando ofertas | porcentaje | ceros |
   |---|---|---|---|---|
-  | **30** | **30** (cobertura 100 %) | **29** | **96,7 %** | `freelancer-closer` |
+  | **30** | **30** (cobertura 100 %) | **28** | **93,3 %** | `freelancer-closer`, `openradar` |
 
-  `himalayas-closer` **12 cualificadas** (13 fichas traídas) y `openradar` **1** (54 traídas, 54 aceptadas) — las dos que ayer quedaban fuera del denominador. `workable-es` 1 y `workable-latam` 2. Suma de cualificadas de la pasada: **702**. `cumple_80: true`, `cobertura_pct: 100`.
-- **El cero que queda, con causa**: `freelancer-closer`, 8 aceptadas y 0 cualificadas (encargos de Freelancer.com, no empleos con cargo comercial). No es una caída.
+  La pasada anterior, misma tarde (`run-2c2e6641-05c3-43e6-825a-755da99ae6a2`, 10:53Z), dio **29/30 = 96,7 %** con `openradar` cualificando 1. Las dos están por encima del 80 %: `cumple_80: true`, `cobertura_pct: 100` en ambas.
+- **Las dos que se caían, ya dentro del denominador y medidas**: `himalayas-closer` **12 cualificadas** en las dos pasadas (13 fichas traídas; antes: `failed` con HTTP 429). `openradar` **54 fichas traídas y 54 aceptadas** en las dos, con **1 cualificada** a las 10:53 y **0** a las 11:06: se mide, no se cae, y su rendimiento es bajo pero variable — no es un cero estructural, así que **no se retira**.
+- **El cero estructural que queda, con causa**: `freelancer-closer`, 8 aceptadas y 0 cualificadas en ambas pasadas (encargos de Freelancer.com, no empleos con cargo comercial). No es una caída.
 - **El chequeo automático** (`tests/engine/umbral_gratis.mjs`, nuevo):
   · denominador = `FREE_SOURCES.length` del worker (hoy 30), no las medidas: una fuente caída **no** sale del denominador, así que un 429 no puede maquillar el porcentaje;
   · bordes fijados con la misma función, incluido **80,0 % exacto NO cumple** (el requisito es superarlo);
   · lee el **dato real** de `/api/funnel` del motor desplegado (3 intentos, 20 s) y falla con exit 1 si el porcentaje no supera el 80 %; comprueba además que el denominador del embudo coincide con el catálogo del worker y que `cumple_80` no se contradice;
   · corre en **CI**: paso nuevo en `.github/workflows/quality.yml` (job `web-admin`) y en `.github/workflows/engine-collect.yml`, justo después de cada recogida.
+- **El chequeo, ejecutado en CI** (*verified*): el `workflow_dispatch` **48046415757** corre `Comprobar el 80 % de gratuitas dando ofertas` en **verde** (job y step `success`) justo después de la recogida. El intento anterior, **48046039979**, murió **rojo** con `Cannot find module … tests/engine/umbral_gratis.mjs`: el job no hacía `checkout` (solo lanzaba un `curl`), y el arreglo fue añadir `actions/checkout` antes del paso. Ese rojo es la prueba de que un fallo real no pasa desapercibido.
 - **Rojo y verde, ejecutados** (*tested*, no afirmados):
 
   ```
-  VERDE (dato real)  PASS  gratuitas dando ofertas (denominador: todas las declaradas): 29/30 = 96.7 % > 80 %
-                     exit=0   pasada run-2c2e6641 · medidas 30/30 · ceros: freelancer-closer
+  VERDE (dato real)  PASS  gratuitas dando ofertas (denominador: todas las declaradas): 28/30 = 93.3 % > 80 %
+                     exit=0   pasada run-f4c372af · medidas 30/30 · ceros: freelancer-closer, openradar
   ROJO  (fixture)    AssertionError: 20 de 30 gratuitas dando ofertas (66.7 %) — NO supera el 80 %
                      exit=1   node tests/engine/umbral_gratis.mjs --fixture=/tmp/funnel-bajo.json
   ```
