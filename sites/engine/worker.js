@@ -200,11 +200,14 @@ const WORKABLE_GLOBAL_SPACING_MS = 4000;
 // que pase el enfriamiento. Con el hueco por dominio solamente, la segunda fuente empezaba a pedir en
 // cuanto tocaba su turno aunque el límite por IP siguiera abierto (medido el 2026-12-08, 12:33Z: las dos
 // cayeron en su primer término con «HTTP 429»).
-const WORKABLE_COOLDOWN_MS = 15000;
+const WORKABLE_COOLDOWN_MS = 30000;
 let workableCooldownUntil = 0;
 // `Retry-After` de Workable llega a pedir más de lo que duró la ráfaga entera; con 6 s de tope se
-// reintentaba antes de que abriera. 15 s cubre la ventana observada sin comerse la pasada.
-const WORKABLE_RETRY_AFTER_MAX_MS = 15000;
+// reintentaba antes de que abriera. 15 s cubre la ventana observada sin comerse la pasada —salvo que no:
+// medido el 2026-12-08 en las 12:33Z y las 13:57Z, las dos fuentes de Workable agotaron sus reintentos
+// con HTTP 429 y la pasada de las 13:57Z terminó midiendo 27 de 30. Con 30 s se respeta lo que la fuente
+// pide (y si no lo manda, el enfriamiento espera lo mismo).
+const WORKABLE_RETRY_AFTER_MAX_MS = 30000;
 
 // Puerta de ritmo por DOMINIO. Las fuentes de un mismo proveedor van seguidas en la misma pasada y una
 // ráfaga se come su límite por IP (FreeHire y Workable, las dos con 429 medidos); el reloj vive en el
@@ -328,6 +331,19 @@ function subrequestLimits(env = {}) {
   };
 }
 
+// SEGUNDA VUELTA de una pasada completa (2026-12-08). La pasada de las 13:57Z midió **27 de las 30**
+// gratuitas declaradas: `himalayas-closer` y las dos de Workable cayeron con **HTTP 429** en su primer
+// término y el porcentaje se publicó sobre 27, no sobre el catálogo. Un 429 (o un timeout) es «ahora
+// no», no «esta fuente no da ofertas»: se reintenta UNA vez al final del run, cuando los demás
+// conectores ya han pasado y el límite por IP ha tenido aire. Estos dos valores son la regla:
+//   · solo se reintenta un fallo TRANSITORIO —un 404/410 o un JSON roto no cambia solo y reintentarlo
+//     solo gasta presupuesto—;
+//   · solo si la fuente no escribió nada en el primer intento (reintentar lo ya ingerido contaría dos
+//     veces las mismas filas en el desglose de la pasada).
+const RETRY_PASS_PAUSE_MS = 30000;
+const TRANSIENT_FAILURE = /\b(?:429|5\d\d)\b|rate.?limit|timeout|timed out|abort|network|fetch failed|ECONN|EAI_AGAIN|presupuesto de peticiones/i;
+const isTransientFailure = warning => TRANSIENT_FAILURE.test(String(warning ?? ''));
+
 function planRun(sources, lastSources, day, envBudget, ceiling = PLATFORM_SUBREQUEST_LIMIT, { pass = 0, step = 1 } = {}) {
   // `envBudget` es lo que el motor se permite gastar en fetch; `ceiling`, lo que admite el plan.
   // No se supera ninguno de los dos y lo que no cabe se aplaza declarándolo en el estado del run.
@@ -379,6 +395,10 @@ const PROFILE_FAMILIES = new Set(['closer', 'setter', 'cold_caller', 'management
 // decidiendo la familia de `classifyRole`, exactamente igual que antes.
 const extractFiltered = new Map(); // code → Map(motivo → n)
 const resetExtractFiltered = () => extractFiltered.clear();
+// Reinicio SOLO de una fuente: el segundo intento de una pasada (ver la segunda vuelta de
+// `runCollection`) mide su propia tanda, y sumar los descartes del primer intento contaría dos veces
+// lo mismo en `filtered` y en `filtered_by_reason`.
+const resetExtractFilteredFor = code => { extractFiltered.delete(code); };
 const reasonsOf = code => extractFiltered.get(code) || new Map();
 const filteredOf = code => [...reasonsOf(code).values()].reduce((total, n) => total + n, 0);
 const filteredByReasonOf = code => Object.fromEntries([...reasonsOf(code)].sort((a, b) => b[1] - a[1]));
@@ -806,7 +826,7 @@ async function sourceHimalayas(source = {}) {
     // términos responden 200 (verificado a mano contra el endpoint antes de subir el cambio).
     if (index > 0) await sleep(2500);
     try {
-      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, 15000, { retry: 2, backoffMs: 4000, retryAfterMaxMs: 20000 }));
+      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, 15000, { retry: 2, backoffMs: 4000, retryAfterMaxMs: 30000 }));
       for (const j of (data.jobs || data || []).slice(0, 100)) {
         const external = String(pick(j, 'id', 'jobId', 'slug') || j.title || '');
         if (!external || seen.has(external)) continue;
@@ -3229,25 +3249,10 @@ async function runCollection(env, force = false, opts = {}) {
   // la reconstrucción de tablas de la forma barata.
   let wrote = migration.writes;
   let started = 0;
-  for (const source of ordered) {
-    // Corte por tiempo o por número de fuentes ANTES de empezar: lo que no se empezó se aplaza CON su
-    // causa. Dejar que la plataforma mate la invocación deja el run `running` y la fuente sin medir ni
-    // declarar; y sin tope de fuentes, la primera lenta se comía la pasada entera.
-    if (maxSources && started >= maxSources) {
-      setState(source.code, { status: 'deferred', warning: `Aplazada: esta pasada de fondo mide ${maxSources} fuente(s) por lectura (la retoma la siguiente)` });
-      continue;
-    }
-    if (runDeadline && Date.now() >= runDeadline) {
-      setState(source.code, { status: 'deferred', warning: `Aplazada: no cabe en los ${Math.round(timeBudgetMs / 1000)} s de una pasada de fondo (la retoma la siguiente lectura)` });
-      continue;
-    }
-    started += 1;
-    const cost = fetchCost(source);
-    if (spent + cost > budget) {
-      setState(source.code, { status: 'deferred', warning: `Aplazada: no cabe en el presupuesto de ${budget} peticiones de esta ejecución (abre la siguiente pasada)` });
-      continue;
-    }
-    spent += cost;
+  // Una sola definición de «medir una fuente»: la primera vuelta y la segunda (el reintento de lo que
+  // cayó por un fallo transitorio) tienen que hacer EXACTAMENTE lo mismo. Con dos copias, la cobertura
+  // dependería del camino por el que se midió y el reintento dejaría de ser una medición comparable.
+  const measureSource = async source => {
     // Rotación declarada ANTES de ejecutar: se ve qué términos se pidieron (y cuántos por familia)
     // aunque la fuente acabe caída, que es lo que permite medir su rendimiento en la pasada siguiente.
     const declared = declaredTerms(source, termDay);
@@ -3294,8 +3299,58 @@ async function runCollection(env, force = false, opts = {}) {
       // `note` es lo que la fuente declara que NO llegó a mirar (corte por tiempo o por su propio
       // tope de peticiones): va en el estado del run para que una cifra baja no se lea como «no había».
       setState(source.code, { status: 'completed', fetched: candidates.length, accepted: candidates.length, cualificadas, filtered: filteredOf(source.code), filtered_by_reason: filteredByReasonOf(source.code), ingest: closeIngest(ingest), idioma, idioma_ok, rol, ...(noteOf(source.code) ? { note: noteOf(source.code) } : {}) });
+      return true;
     } catch (error) {
       setState(source.code, { status: 'failed', warning: String(error.message || error).slice(0, 300) });
+      return false;
+    }
+  };
+  for (const source of ordered) {
+    // Corte por tiempo o por número de fuentes ANTES de empezar: lo que no se empezó se aplaza CON su
+    // causa. Dejar que la plataforma mate la invocación deja el run `running` y la fuente sin medir ni
+    // declarar; y sin tope de fuentes, la primera lenta se comía la pasada entera.
+    if (maxSources && started >= maxSources) {
+      setState(source.code, { status: 'deferred', warning: `Aplazada: esta pasada de fondo mide ${maxSources} fuente(s) por lectura (la retoma la siguiente)` });
+      continue;
+    }
+    if (runDeadline && Date.now() >= runDeadline) {
+      setState(source.code, { status: 'deferred', warning: `Aplazada: no cabe en los ${Math.round(timeBudgetMs / 1000)} s de una pasada de fondo (la retoma la siguiente lectura)` });
+      continue;
+    }
+    started += 1;
+    const cost = fetchCost(source);
+    if (spent + cost > budget) {
+      setState(source.code, { status: 'deferred', warning: `Aplazada: no cabe en el presupuesto de ${budget} peticiones de esta ejecución (abre la siguiente pasada)` });
+      continue;
+    }
+    spent += cost;
+    await measureSource(source);
+  }
+  // SEGUNDA VUELTA: lo que cayó por un fallo transitorio se vuelve a medir UNA vez, aquí, con la pasada
+  // ya avanzada. Solo en las pasadas completas: la de fondo (`timeBudgetMs`) mide 2 fuentes a propósito
+  // y aplaza el resto, así que no tiene margen para reintentos.
+  const retried = [];
+  const failedTransient = ordered.filter(source => {
+    const state = states.find(x => x.code === source.code);
+    return state?.status === 'failed' && !Number(state.accepted) && isTransientFailure(state.warning);
+  });
+  if (failedTransient.length && !timeBudgetMs) {
+    await sleep(RETRY_PASS_PAUSE_MS);
+    for (const source of failedTransient) {
+      const state = states.find(x => x.code === source.code);
+      const cost = fetchCost(source);
+      if (spent + cost > budget) {
+        setState(source.code, { warning: `${state.warning} · sin segunda vuelta: no cabe en el presupuesto de ${budget} peticiones` });
+        continue;
+      }
+      spent += cost;
+      // Los contadores del descarte y el aviso son del INTENTO: se limpian antes de repetir para no
+      // sumar dos veces la misma tanda. Lo escrito no se toca: por eso solo se reintenta `accepted = 0`.
+      resetExtractFilteredFor(source.code);
+      sourceNotes.delete(source.code);
+      setState(source.code, { status: 'queued', warning: undefined, fetched: 0, accepted: 0, cualificadas: null,
+        filtered: undefined, filtered_by_reason: undefined, ingest: undefined, idioma: undefined, idioma_ok: undefined, rol: undefined, note: undefined });
+      retried.push({ code: source.code, ok: await measureSource(source) });
     }
   }
   await db.prepare('UPDATE collection_runs SET status=?, sources=?, completed_at=?, phase=? WHERE id=?')
@@ -3311,11 +3366,23 @@ async function runCollection(env, force = false, opts = {}) {
   // 80 % o por debajo, queda en el log con nombre de evento y viaja en la respuesta del run.
   const fuentes = sourcesThreshold(states);
   if (fuentes.warning) console.error(JSON.stringify({ event: 'fuentes_bajo_umbral', ...fuentes }));
+  // Cobertura de la pasada: lo que quedó sin medir se declara en el log con nombre y motivo. Es la
+  // cifra que el propietario pide al 100 % (2026-12-08: 27 de 30 y el porcentaje publicado sobre 27)
+  // y la que el cron tiene que dejar en cero con la segunda vuelta.
+  const sinMedir = states.filter(s => s.status !== 'completed').map(s => s.code);
+  if (!timeBudgetMs && sinMedir.length) console.error(JSON.stringify({ event: 'pasada_sin_cobertura_completa', run_id: runId, sin_medir: sinMedir }));
   const discards = states.reduce((totals, state) => {
     for (const [reason, n] of Object.entries(state.filtered_by_reason ?? {})) totals[reason] = (totals[reason] ?? 0) + n;
     return totals;
   }, {});
   return { run_id: runId, budget, resumed, sources: states, writes: charged, discards, fuentes,
+    // Qué fuentes se reintentaron al final y cuántas se recuperaron: sin esto, «se midió todo» no dice
+    // si fue a la primera o a la segunda, que es lo que mide si un portal está limitando por IP.
+    segunda_vuelta: {
+      pausa_ms: failedTransient.length && !timeBudgetMs ? RETRY_PASS_PAUSE_MS : 0,
+      intentadas: retried.map(r => r.code),
+      recuperadas: retried.filter(r => r.ok).map(r => r.code),
+    },
     // Presupuesto de subrequests con el que corrió la pasada y qué fuentes no entraron (declarado,
     // no convertido en un vacío): es lo que se compara entre plan gratuito y de pago.
     subrequests: { ...subLimits, spent, deferred: states.filter(s => s.status === 'deferred').map(s => s.code) },

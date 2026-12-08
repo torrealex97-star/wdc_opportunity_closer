@@ -15,9 +15,10 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    # 12 min: la pasada completa pasó de 150 s (2026-12-07) a 260 s+ (2026-12-08, con los seis términos de
-    # Jobgether y los reintentos de Workable) y el job tiene que quedar por encima del tope del curl.
-    timeout-minutes: 12
+    # 15 min: la pasada completa pasó de 150 s (2026-12-07) a 260 s+ (2026-12-08, con los seis términos de
+    # Jobgether y los reintentos de Workable) y ahora lleva además la SEGUNDA VUELTA de lo que cayó con
+    # 429 (30 s de espera + el reintento de cada fuente). El job queda por encima del tope del curl.
+    timeout-minutes: 15
     steps:
       # El repo tiene que estar en el runner: sin checkout, el paso del umbral no encuentra el test
       # (`Cannot find module … tests/engine/umbral_gratis.mjs`, visto en el run 48046039979).
@@ -31,12 +32,14 @@ jobs:
             echo "::warning::Faltan los secretos ENGINE_URL y/o COLLECT_TOKEN: no se lanza la recogida."
             exit 0
           fi
-          # 520 s, no 260: medido el 2026-12-08 la pasada se quedó en `running` con la fase
+          # 780 s, no 520: medido el 2026-12-08 la pasada se quedó en `running` con la fase
           # «fuente:workable-latam» y el heartbeat congelado en el instante del corte del cliente
           # (curl: (28) after 260002 ms): esta vez el motor NO siguió sin cliente. La lección es la
           # misma por los dos caminos — el cliente tiene que vivir más que la pasada —, así que el tope
-          # del curl (520 s) queda dentro del tope del job (12 min) y por encima de la pasada más larga.
-          code=$(curl -sS -o out.json -w '%{http_code}' --max-time 520 -X POST \
+          # del curl queda dentro del tope del job (15 min) y por encima de la pasada más larga. 520 s
+          # ya no basta: la pasada de las 13:57Z (390 s con 3 fuentes caídas) más la segunda vuelta
+          # (30 s de espera + el reintento de cada caída) se va por encima de los 600 s.
+          code=$(curl -sS -o out.json -w '%{http_code}' --max-time 780 -X POST \
             -H "X-Collect-Token: $COLLECT_TOKEN" "${ENGINE_URL%/}/api/collect" || echo 000)
           echo "HTTP $code"; head -c 1500 out.json || true
           [ "$code" = "200" ]
