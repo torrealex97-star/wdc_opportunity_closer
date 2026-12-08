@@ -13070,9 +13070,14 @@ function isBackgroundRun(row) {
 // La última pasada COMPLETA (la que intentó el catálogo entero), termine como termine. Es la que el
 // embudo declara cuando no hay ninguna con cobertura del 100 %: si la última completa midió 27 de 30,
 // lo que se publica es esa pasada con sus fuentes sin medir y su causa — nunca un porcentaje sobre 27.
-function pickFullPass(rows = []) {
+function pickFullPass(rows = [], { nowMs = Date.now(), leaseMs = runLeaseMs({}) } = {}) {
   for (const row of rows) {
     if (isBackgroundRun(row)) continue;
+    // Una pasada EN CURSO no es una medición: sus 30 estados están sembrados y 0 medidos. Si el embudo la
+    // publicara mientras corre, el panel y el guardián verían «incompleta» durante los ~90 s de cada pasada
+    // (pasó en CI el 2026-12-08: el guardián leyó una pasada de 12 s de vida, 0 de 30, y se puso rojo).
+    // Mientras corre se sigue publicando la última pasada CERRADA; al cerrar, toma el relevo.
+    if (String(row?.status ?? '').toLowerCase() === 'running' && !runLeaseState(row, nowMs, leaseMs)?.expired) continue;
     let parsed = [];
     try { parsed = JSON.parse(row?.sources) || []; } catch { parsed = []; }
     if (parsed.length) return row;
@@ -13558,12 +13563,12 @@ async function funnelPayload(env) {
   // La medición vigente no es siempre la última pasada: las de fondo miden 2 fuentes y aplazan el
   // resto. Se toma la última que cubrió el mínimo y se publica cuál es en `medicion`.
   // `phase` viaja en la consulta porque es lo que distingue una pasada completa de una de fondo.
-  const measureRows = await db.prepare('SELECT id,day,created_at,phase,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all();
+  const measureRows = await db.prepare('SELECT id,day,status,created_at,heartbeat_at,phase,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all();
   // Se publica la ÚLTIMA pasada completa, termine como termine. Antes se elegía la última que hubiera
   // cubierto el mínimo y el 2026-12-08 eso escondió una pasada real de 27/30 detrás de una de 30/30 de
   // 20 minutos antes: el embudo daba verde y el guardián también. Una pasada corta no puede quedar
   // tapada por la anterior; lo que no hay es TASA hasta que vuelva a medirse el catálogo entero.
-  const postRun = pickFullPass(measureRows?.results ?? []) ?? run;
+  const postRun = pickFullPass(measureRows?.results ?? [], { nowMs: Date.now(), leaseMs: runLeaseMs(env) }) ?? run;
   const postFor = new Map(((postRun && JSON.parse(postRun.sources)) || []).map(s => [s.code, s]));
   // Cobertura de la pasada que se publica, contada en sus PROPIOS estados (no en las filas que el panel
   // filtra): es la cifra que decide si hay tasa o declaración de incompleta.

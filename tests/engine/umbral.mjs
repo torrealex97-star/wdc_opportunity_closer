@@ -151,6 +151,7 @@ const aplazadas = n => Array.from({ length: n }, () => fila(0, 'deferred', { cau
 // 10) Qué pasada publica el embudo: la última COMPLETA (termine como termine), nunca una de fondo y
 //     nunca una anterior tapando a la corta.
 {
+  const queued = (n) => Array.from({ length: n }, (_, i) => ({ code: 'q' + i, status: 'queued' }));
   const slice = { id: 'fondo', phase: 'done:background', sources: JSON.stringify([...muchas(2), ...aplazadas(29)]) };
   const short = { id: 'corta', phase: 'done', sources: JSON.stringify([...muchas(26), ...caidas(5)]) };
   const full = { id: 'entera', phase: 'done', sources: JSON.stringify([...muchas(26), ...muchas(5, 0)]) };
@@ -159,6 +160,16 @@ const aplazadas = n => Array.from({ length: n }, () => fila(0, 'deferred', { cau
   // Y manda la ÚLTIMA completa aunque esté corta: es lo que impide tapar un 27/30 con el 30/30 anterior.
   assert.equal(t.pickFullPass([slice, short, full]).id, 'corta', 'se declara la última completa, aunque le falten fuentes');
   assert.equal(t.pickFullPass([slice]), null, 'sin pasada completa no hay nada que declarar');
+  // Una pasada EN CURSO (30 estados sembrados, 0 medidos) no se publica mientras corre: se sigue viendo
+  // la última cerrada. Sin esto, el panel y el guardián de CI leían «incompleta» durante cada pasada.
+  const ahora = '2026-12-08T16:03:00.000Z';
+  const enCurso = { id: 'en-curso', status: 'running', heartbeat_at: ahora, created_at: ahora, sources: JSON.stringify([...queued(30)]) };
+  const opciones = { nowMs: Date.parse(ahora) + 5000, leaseMs: 600000 };
+  assert.equal(t.pickFullPass([enCurso, full], opciones).id, 'entera', 'una pasada en curso no sustituye a la última cerrada');
+  assert.equal(t.pickFullPass([enCurso], opciones), null, 'si solo hay una en curso, no hay medición que publicar');
+  // Colgada (latido viejo) sí se publica, y se declara incompleta con su causa: un run muerto no se esconde.
+  const colgada = { ...enCurso, id: 'colgada', heartbeat_at: '2026-12-08T16:00:00.000Z', created_at: '2026-12-08T16:00:00.000Z' };
+  assert.equal(t.pickFullPass([colgada], { nowMs: Date.parse(ahora) + 5 * 3600000, leaseMs: 600000 }).id, 'colgada', 'un run colgado se declara, no se ignora');
   assert.equal(t.isBackgroundRun(slice), true, 'la pasada de fondo se marca al cerrar (`done:background`)');
   assert.equal(t.isBackgroundRun(short), false);
 }
