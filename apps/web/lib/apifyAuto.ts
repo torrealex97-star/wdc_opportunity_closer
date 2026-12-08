@@ -108,6 +108,10 @@ async function recordStartFailure(row: ActorRow, error: string, by: string) {
   await serviceRest('apify_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ org_id: ORG, actor_id: row.id, run_id: `noarranco${randomUUID().replace(/-/g, '').slice(0, 14)}`, status: 'FAILED', started_by: by, finished_at: new Date().toISOString(), harvested: 0, items_total: 0, error: error.slice(0, 300) }) }).catch(() => null);
 }
 
+// Prioridad del propietario (2026-12-08) en el reparto del gasto: InfoJobs primero; Elempleo el último (0,50 USD por ejecución y 1 de perfil
+// en 31 el 12-08). Vuelta atrás: borrar la línea. Sin entrada = 0 y manda la medida (aprobadas por dólar).
+export const PORTAL_PRIORITY: Record<string, number> = { infojobs: 1, elempleo: -1 };
+
 // Errores que NO dependen del buscador: probar otro no sirve (presupuesto, clave, ya hay una búsqueda, base de datos).
 const GLOBAL_STOP = /Presupuesto|gasto del mes|Guarda antes la clave|rechaz[oó] la clave|Ya hay una ejecuci|registrar/i;
 
@@ -227,7 +231,7 @@ export async function dailyAuto(publicBase: string, opts: { start?: boolean; dea
     const plan = paceRoutes({ limitUsd: budget.usd, spentMonthUsd: spent, spentTodayUsd: spentToday, now: nowDate, runCapUsd: RUN_CAP_USD, routes: pending.map(p => {
       const ids = new Set(actors.filter(a => a.source === p.source).map(a => a.id));
       const mine = runs.filter(r => ids.has(r.actor_id));
-      return { code: p.id, qualified_per_usd: approvedPerUsd(mine, approved ? approved[p.source] ?? 0 : null), expected_usd: expectedRunCost(mine) };
+      return { code: p.id, qualified_per_usd: approvedPerUsd(mine, approved ? approved[p.source] ?? 0 : null), expected_usd: expectedRunCost(mine), priority: PORTAL_PRIORITY[p.id] ?? 0 };
     }) });
     // En paralelo (2026-11-30): en serie, cada portal esperaba al anterior y solo cabía 1 de 15 en la reserva del cron. El orden del plan se
     // conserva (los primeros en arrancar son los de más aprobadas por dólar) y el tope de gasto de cada ejecución (`plan.caps`) no cambia.

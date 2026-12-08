@@ -2,6 +2,14 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-08 · ajustes por orden del dueño (tras renovar la clave de Apify)
+
+Real = *verified* (lectura en base). Apify vuelve a entregar desde el 12-08 02:31 UTC (Elempleo 0,495 USD, Upwork 0,101, Infoempleo 0,048; mes 4,59 de 15 USD; permiso diario ≈ 0,46 USD).
+**Causa de «Apify a 0»:** no era una clave rota: la cuenta agotó los 5 USD del plan (HTTP 403 `platform-feature-disabled` el 05/06/07-dic). Los «intentos sin resultado» son una ventana móvil de 24 h: no hay nada que reiniciar.
+**Cambios:** `PORTAL_PRIORITY` (InfoJobs primero, Elempleo último) en el reparto del gasto; Upwork con `compact: false` para traer descripción (medir 12-09; ≤ 0,50 USD por ejecución).
+**Claves oficiales (verified en `integration_connections`):** InfoJobs y Adzuna **no tienen clave guardada** (nunca configuradas; 0 ejecuciones en 14 días; no están pausadas). Jooble sí (42 ejecuciones, 7.053 aceptadas).
+**No hecho hoy:** ciclo B1–B8 completo, recall del lunes, medición del efecto del enrichment.
+
 ## 2026-12-07 · ciclo 9 (tarea programada, Anexo B; lunes)
 
 Real = *verified* (base, solo lectura salvo `source_incidents`). El intérprete de comandos falló («sin veredicto del clasificador»): el cambio de código se editó sin poder ejecutar la suite en esta sesión; el test lo valida el CI.
