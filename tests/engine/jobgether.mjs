@@ -115,4 +115,37 @@ const lista = (id, url) => JSON.stringify({ jobs: [{
     'sin la marca, el cuerpo nuevo se perdería como duplicado: es el fallo que la marca corrige');
 }
 
-console.log('jobgether: 4 bloques OK (cuerpo real, sin cuerpo, gate y hashBody)');
+// 5) El presupuesto de detalle no se gasta dos veces en la misma ficha: `knownBodies` (las que ya tienen
+//    cuerpo guardado en `raw_items`) hace que los 8 detalles vayan a fichas NUEVAS. Sin esto, el listado
+//    nunca trae `description`, el filtro del extractor es siempre cierto y cada pasada pide el mismo
+//    puñado de fichas: las demás se quedan sin cuerpo y sin poder cualificar (8 cualificadas por pasada,
+//    medido el 2026-12-08).
+{
+  const realFetch = globalThis.fetch;
+  const pedidas = [];
+  try {
+    globalThis.fetch = async url => {
+      const u = String(url);
+      if (u.includes('/api/v1/jobs')) {
+        return new Response(JSON.stringify({ jobs: [
+          { id: 'jg-viejo', title: 'Comercial telefónico', company: { name: 'Acme' }, location: 'España',
+            postedAt: '2026-12-08T10:00:00Z', url: 'https://jobgether.com/offer/jg-viejo' },
+          { id: 'jg-nuevo', title: 'Asesor comercial', company: { name: 'Beta' }, location: 'España',
+            postedAt: '2026-12-08T12:00:00Z', url: 'https://jobgether.com/offer/jg-nuevo' },
+        ], pagination: { hasMore: false } }), { status: 200 });
+      }
+      pedidas.push(u);
+      return new Response(HTML_CON_CUERPO, { status: 200 });
+    };
+    // La MÁS RECIENTE (`jg-nuevo`) ya tiene cuerpo guardado: el detalle tiene que ir a `jg-viejo`.
+    const rows = await t.sourceJobgether({ code: 'jobgether', termsList: ['comercial'], termsPerRun: 1, detailBudget: 1,
+      knownBodies: new Set(['jg-nuevo']) });
+    assert.equal(pedidas.length, 1, 'se pide UN detalle (el presupuesto es 1) y no dos');
+    assert.match(pedidas[0], /jg-viejo/, 'y va a la ficha que aún no tiene cuerpo, no a la más reciente');
+    assert.equal(rows.find(r => r.external_id === 'jg-viejo').payload.raw.description.length, 1532, 'la ficha nueva se queda con su cuerpo');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+console.log('jobgether: 5 bloques OK (cuerpo real, sin cuerpo, gate, hashBody y presupuesto sin repetir ficha)');

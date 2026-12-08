@@ -1263,8 +1263,12 @@ async function sourceJobgether(source = {}) {
   // Se pide el cuerpo a las MÁS RECIENTES con título en español: la superficie descarta a los 10 días, así
   // que el presupuesto de detalle se gasta donde puede servir (medido el 2026-12-08: con las 8 primeras del
   // orden del feed, 6 pasaron el idioma y 0 la frescura; el orden del feed no es el de fecha).
+  // `knownBodies` lo pone `measureSource` con las fichas que ya tienen cuerpo en `raw_items`: sin él, el
+  // filtro de abajo es siempre cierto (el listado no trae descripción) y el presupuesto se repite.
+  const yaConCuerpo = source.knownBodies instanceof Set ? source.knownBodies : null;
   const pool = out
-    .filter(o => spanishTitleGate(o.payload.title) && !o.payload.raw?.description)
+    .filter(o => spanishTitleGate(o.payload.title) && !o.payload.raw?.description
+      && !(yaConCuerpo && yaConCuerpo.has(String(o.external_id))))
     .sort((a, b) => (Date.parse(b.payload.posted_at ?? 0) || 0) - (Date.parse(a.payload.posted_at ?? 0) || 0));
   const conTituloEs = pool.slice(0, budget);
   let pedidos = 0; let conCuerpo = 0; let fallo = null;
@@ -3319,7 +3323,19 @@ async function runCollection(env, force = false, opts = {}) {
         .bind(ORG, source.code).all()).results) {
         known.set(`${row.external_id}|${row.content_hash}`, row.expires_at ? Date.parse(row.expires_at) : NaN);
       }
-      const candidates = await EXTRACTORS[source.kind](source);
+      // Qué fichas YA tienen cuerpo guardado. Solo lo necesitan las fuentes con `hashBody` (Jobgether):
+      // su listado nunca trae descripción, así que el filtro `!raw.description` del extractor es siempre
+      // cierto y el presupuesto de detalle (`detailBudget`) se gastaba pasada tras pasada en las mismas
+      // fichas más recientes. Medido el 2026-12-08: 445 fichas guardadas y solo 19 con cuerpo, 8
+      // cualificadas por pasada. Con esta lista, los 8 detalles van a fichas nuevas.
+      let knownBodies = null;
+      if (source.hashBody) {
+        const conCuerpo = await db.prepare(
+          "SELECT external_id FROM raw_items WHERE org_id=? AND source=? AND json_extract(payload,'$.raw.description') IS NOT NULL")
+          .bind(ORG, source.code).all();
+        knownBodies = new Set((conCuerpo?.results ?? []).map(row => row.external_id));
+      }
+      const candidates = await EXTRACTORS[source.kind]({ ...source, knownBodies });
       // Filas que la regla nueva rescata en esta fuente y en esta pasada (título ES + cuerpo EN).
       const idioma = { titulo_es_cuerpo_en: countTitleEsBodyEn(candidates) };
       // Y dónde se reconoció el perfil en cada fila: título, cuerpo o ninguno.
