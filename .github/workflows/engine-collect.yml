@@ -19,6 +19,9 @@ jobs:
     # antes de que el motor cerrara; el tope del job tiene que quedar por encima del tope del curl.
     timeout-minutes: 8
     steps:
+      # El repo tiene que estar en el runner: sin checkout, el paso del umbral no encuentra el test
+      # (`Cannot find module … tests/engine/umbral_gratis.mjs`, visto en el run 48046039979).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Lanzar recogida
         env:
           ENGINE_URL: ${{ secrets.ENGINE_URL }}
