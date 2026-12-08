@@ -11,6 +11,8 @@ import CallReview from './CallReview';
 import JarvisOrb from './JarvisOrb';
 import type { OrbState } from './JarvisOrb';
 import { useVoiceInput } from './useVoiceInput';
+import { useVoiceCall } from './useVoiceCall';
+import VoiceCallPanel from './VoiceCallPanel';
 import { isEcho } from '../lib/voiceEcho';
 import { analyzeSignals } from '../lib/practiceSignals';
 import { MIN_AXIS_SAMPLES, nextPractice, type NextPracticeChoice } from '../lib/nextPractice';
@@ -170,6 +172,13 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   // Dictado del navegador: lo que se reconoce se añade al borrador, nunca se envía solo.
   // Si en esta sesión ha dictado algo, la práctica se registra como «voz»: el modo es el que usó, no el que tocaba.
   const usedVoice = useRef(false);
+  // Llamada continua: lo que se dice se añade a la conversación (así el feedback final funciona igual que con texto).
+  const [callAvailable, setCallAvailable] = useState(false);
+  const [caption, setCaption] = useState('');
+  const call = useVoiceCall({
+    onLine: line => { usedVoice.current = true; setCaption(line.content); setTurns(current => line.role === 'coach' && current[current.length - 1]?.role === 'coach' && current[current.length - 1].content.trim() === line.content ? current : [...current, line]); },
+    onEnded: () => setCaption(''),
+  });
   const voice = useVoiceInput(text => { usedVoice.current = true; setDraft(current => current.trim() ? `${current.trimEnd()} ${text}` : text); }, {
     onHeard: heard => { if (spoken.current && !isEcho(heard, spoken.current)) stopSpeaking(); },
     accept: heard => !isEcho(heard, spoken.current),
@@ -183,6 +192,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       if (Array.isArray(stored)) setHistory(stored.filter((item): item is Stored => Boolean(item?.id && item?.title)));
     } catch { /* almacenamiento no disponible: la práctica sigue funcionando sin historial */ }
     setCanSpeak(typeof window !== 'undefined' && 'speechSynthesis' in window);
+    fetch('/api/student/voice', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => setCallAvailable(Boolean(d?.enabled))).catch(() => setCallAvailable(false));
   }, []);
   // Candidaturas del tablero para practicar una oferta concreta. Sin sesión no hay panel: la sala
   // genérica sigue funcionando igual. El permiso del formulario base lo decide el servidor también.
@@ -299,6 +309,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   }
   async function finish() {
     if (!scenario || busy) return;
+    void call.end();
     setBusy(true); setError('');
     try {
       const data = await post({ scenario: scenario.id, messages: turns, mode: 'debrief' });
@@ -332,7 +343,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     const voiceRoom = TRACK_CHANNEL[scenario.track] === 'voz';
     return <section className="practice practice-room">
       <div className="practice-room-head">
-        <button className="practice-back" type="button" onClick={() => { setView('scenarios'); setScenario(null); setOfferSession(null); setTurns([]); }}><ArrowLeft size={16} />Salir</button>
+        <button className="practice-back" type="button" onClick={() => { void call.end(); setView('scenarios'); setScenario(null); setOfferSession(null); setTurns([]); }}><ArrowLeft size={16} />Salir</button>
         <div>
           <span className="eyebrow">{offerSession ? 'SIMULACRO · TU CANDIDATURA' : `SIMULACRO · ${KIND_TEXT[scenario.kind]} · ${INTENSITY_LABELS[scenario.intensity].toUpperCase()}`}</span>
           <h1>{offerSession ? offerSession.title : scenario.title}</h1>
@@ -345,6 +356,10 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
           <div className="practice-chat-head"><PersonaFace persona={scenario.persona} /><div><strong>{scenario.persona.name}</strong><small>{scenario.persona.role} · simulación</small></div>{voiceRoom
             ? <div className="practice-voice"><JarvisOrb state={orb} /><small>{orb === 'listening' ? 'Te escucho' : orb === 'thinking' ? 'Pensando' : orb === 'speaking' ? 'Hablando' : 'Voz en espera'}</small></div>
             : <div className="practice-voice is-chat"><MessageSquare size={17} /><small>Chat simulado</small></div>}</div>
+          {voiceRoom && callAvailable && (call.active
+            ? <VoiceCallPanel name={scenario.persona.name} phase={call.phase} mode={call.mode} muted={call.muted} level={call.level} remaining={call.remaining} caption={caption} onMute={call.toggleMute} onHangup={() => void call.end()} />
+            : <button type="button" className="practice-call-start" data-testid="start-call" onClick={() => { stopSpeaking(); void call.start(scenario.id); }} disabled={busy || atLimit}><Mic size={17} />{turns.length > 1 ? 'Reanudar la llamada' : `Llamar a ${scenario.persona.name}`}</button>)}
+          {call.error && <p className="practice-error" role="alert"><CircleAlert size={15} />{call.error}</p>}
           <div className="practice-body" ref={chat} aria-live="polite">
             {turns.map((turn, index) => <Bubble key={`${index}-${turn.role}`} turn={turn} onSpeak={canSpeak && turn.role === 'coach' ? speak : undefined} />)}
             {busy && <div className="practice-turn is-them"><div className="practice-bubble is-typing" role="status" aria-label="El interlocutor está escribiendo"><i /><i /><i /></div></div>}

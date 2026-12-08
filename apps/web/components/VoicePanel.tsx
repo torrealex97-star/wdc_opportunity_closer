@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import VoiceSettingsForm from './VoiceSettingsForm';
 import { LoaderCircle, RefreshCcw } from 'lucide-react';
 import { dateTime, dec, usd } from '../lib/fmt';
 
@@ -26,9 +27,9 @@ export default function VoicePanel({ onSessionLost, goApis }: { onSessionLost: (
   const chosen = data.providers.find(p => p.id === data.chosen);
   return <section aria-label="Voz: topes, proveedores y gasto" data-testid="voice-limits">
     <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }}>
-      {data.switch_on ? 'El interruptor VOICE_ROLEPLAY está encendido.' : 'Apagada: VOICE_ROLEPLAY no está en «on», así que no se ofrece ni se gasta nada.'}{' '}
-      {data.worker_configured ? 'El servicio de voz tiene su token.' : 'Falta VOICE_WORKER_TOKEN (24 caracteres o más): sin él el servicio de voz no puede pedir proveedor ni anotar consumo.'} {data.usage_note}
+      {data.switch_on ? 'La voz continua está encendida.' : 'Apagada: no se ofrece ni se gasta nada hasta que la enciendas aquí abajo.'} {data.usage_note}
     </p>
+    <VoiceSettingsForm onSaved={load} onSessionLost={onSessionLost} />
     <div className="stat-strip">
       <div><strong>{data.daily_minutes_per_student} min</strong><span>máximo por alumna y día</span></div>
       <div><strong>{usd(data.monthly_cap_usd)}</strong><span>tope global al mes (voz)</span></div>

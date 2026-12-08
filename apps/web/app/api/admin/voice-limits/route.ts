@@ -1,8 +1,7 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { VOICE_PROVIDERS } from '../../../../lib/voiceProvider';
-import { dailyVoiceSeconds, globalVoiceUsd } from '../../../../lib/voiceQuota';
-import { voiceSwitchOn } from '../../../../lib/voice';
+import { effectiveVoiceSettings, readVoiceSettings } from '../../../../lib/voiceSettings';
 import { monthSummary } from '../../../../lib/voiceUsage';
 import { currentCascade } from '../../../../lib/voiceEvents';
 import { workerConfigured } from '../../../../lib/voiceWorker';
@@ -16,11 +15,12 @@ export async function GET(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   const auth = await authenticate(request);
   if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
-  const [month, cascade] = await Promise.all([monthSummary(), currentCascade()]);
+  const [month, cascade, settingsRow] = await Promise.all([monthSummary(), currentCascade(), readVoiceSettings()]);
+  const settings = effectiveVoiceSettings(settingsRow);
   const use = new Map((month?.byProvider ?? []).map(u => [u.provider, u]));
   return withCookies(Response.json({
-    switch_on: voiceSwitchOn(), worker_configured: workerConfigured(),
-    daily_minutes_per_student: dailyVoiceSeconds() / 60, monthly_cap_usd: globalVoiceUsd(),
+    switch_on: settings.enabled, worker_configured: workerConfigured(),
+    daily_minutes_per_student: settings.dailySeconds / 60, monthly_cap_usd: settings.monthlyUsd,
     spent_usd_month: month?.spentUsd ?? null, minutes_today: month?.minutesToday ?? null,
     usage_note: month ? 'Gasto y minutos leídos de las sesiones anotadas; el gasto es una estimación en el peor caso del proveedor, no una factura.' : 'No se pudo leer el consumo (¿falta aplicar la migración 20261124_voice_usage.sql?). Se muestra «—», no 0.',
     cascade_readable: cascade.readable, chosen: cascade.chosen,
