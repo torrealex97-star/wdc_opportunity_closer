@@ -8,7 +8,7 @@ export default function VoiceConsentBox({ onChange }: { onChange?: (accepted: bo
   const [accepted, setAccepted] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { fetch('/api/student/voice/consent', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { setAccepted(d ? Boolean(d.accepted) : null); onChange?.(Boolean(d?.accepted)); }).catch(() => setAccepted(null)); }, [onChange]);
+  useEffect(() => { const ctl = new AbortController(); fetch('/api/student/voice/consent', { cache: 'no-store', signal: ctl.signal }).then(r => r.ok ? r.json() : null).then(d => { setAccepted(d ? Boolean(d.accepted) : null); onChange?.(Boolean(d?.accepted)); }).catch(() => { if (!ctl.signal.aborted) setAccepted(null); }); return () => ctl.abort(); }, [onChange]);
   if (accepted === null) return null;
   async function toggle(next: boolean) {
     setBusy(true); setError('');

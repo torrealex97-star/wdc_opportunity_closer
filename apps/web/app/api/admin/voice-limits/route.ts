@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
-import { VOICE_PROVIDERS } from '../../../../lib/voiceProvider';
+import { providersWith } from '../../../../lib/voiceProvider';
 import { effectiveVoiceSettings, readVoiceSettings } from '../../../../lib/voiceSettings';
 import { monthSummary } from '../../../../lib/voiceUsage';
 import { currentCascade } from '../../../../lib/voiceEvents';
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     usage_note: month ? 'Gasto y minutos leídos de las sesiones anotadas; el gasto es una estimación en el peor caso del proveedor, no una factura.' : 'No se pudo leer el consumo (¿falta aplicar la migración 20261124_voice_usage.sql?). Se muestra «—», no 0.',
     cascade_readable: cascade.readable, chosen: cascade.chosen,
     providers: cascade.order.map(e => {
-      const info = VOICE_PROVIDERS.find(p => p.id === e.id)!;
+      const info = providersWith(settings.prices).find(p => p.id === e.id)!;
       return { ...info, state: e.state, reason: e.reason, until: e.until, key: e.key, spent_usd: month ? use.get(e.id)?.costUsd ?? 0 : null, minutes: month ? Math.round((use.get(e.id)?.seconds ?? 0) / 6) / 10 : null };
     }),
     events: cascade.events.slice(0, 10),

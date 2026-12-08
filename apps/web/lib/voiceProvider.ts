@@ -25,8 +25,24 @@ export const VOICE_PROVIDERS: VoiceProviderInfo[] = [
 ];
 
 export const providerById = (id: string) => VOICE_PROVIDERS.find(p => p.id === id);
+
+/** Precios editados en /admin (US$/min). Los de serie son una estimación pública; los del propietario mandan. */
+export type PriceOverride = Partial<Record<VoiceProviderId, { low: number; high: number }>>;
+/** Solo se aceptan proveedores conocidos y rangos 0 < bajo <= alto <= 5 US$/min; lo demás se ignora. */
+export function parsePrices(input: unknown): PriceOverride {
+  const out: PriceOverride = {};
+  if (!input || typeof input !== 'object') return out;
+  for (const p of VOICE_PROVIDERS) {
+    const v = (input as Record<string, { low?: unknown; high?: unknown } | undefined>)[p.id];
+    const low = Number(v?.low), high = Number(v?.high);
+    if (v && Number.isFinite(low) && Number.isFinite(high) && low > 0 && low <= high && high <= 5) out[p.id] = { low, high };
+  }
+  return out;
+}
+export const providersWith = (prices?: PriceOverride | null): VoiceProviderInfo[] =>
+  VOICE_PROVIDERS.map(p => prices?.[p.id] ? { ...p, usdPerMinute: prices[p.id]! } : p);
 /** Coste estimado en el PEOR caso del rango. Los topes se aplican con esto: mejor frenar de más que gastar de más. */
-export const estimateUsd = (id: string, seconds: number): number | null => {
-  const p = providerById(id); if (!p || !Number.isFinite(seconds) || seconds < 0) return null;
+export const estimateUsd = (id: string, seconds: number, prices?: PriceOverride | null): number | null => {
+  const p = providersWith(prices).find(x => x.id === id); if (!p || !Number.isFinite(seconds) || seconds < 0) return null;
   return Math.round((seconds / 60) * p.usdPerMinute.high * 10_000) / 10_000;
 };

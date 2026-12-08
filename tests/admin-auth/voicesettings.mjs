@@ -27,5 +27,14 @@ await step('entrada del panel: valida tipos, rangos y el agent_id (sin espacios 
   assert.equal(parseVoiceSettingsInput({ enabled: 'si' }).ok, false);
   assert.deepEqual(parseVoiceSettingsInput({ elevenlabs_agent_id: '' }), { ok: true, value: { elevenlabs_agent_id: null } });
 });
+await step('precios y voces desde /admin: se validan, y uno inválido rechaza todo el guardado (no se guarda a medias)', () => {
+  const ok = parseVoiceSettingsInput({ prices: { deepgram_agent: { low: 0.04, high: 0.08 } }, default_voice_id: 'voz123ABC', voice_ids: { 'entrevista-closer': 'abcDEF1234' } });
+  assert.equal(ok.ok, true); assert.deepEqual(ok.value.voice_ids, { 'entrevista-closer': 'abcDEF1234' });
+  assert.equal(parseVoiceSettingsInput({ prices: { deepgram_agent: { low: 9, high: 1 } } }).ok, false);
+  assert.equal(parseVoiceSettingsInput({ prices: { inventado: { low: 1, high: 2 } } }).ok, false);
+  assert.equal(parseVoiceSettingsInput({ default_voice_id: 'a b' }).ok, false);
+  assert.equal(parseVoiceSettingsInput({ voice_ids: { 'x': 'sí' } }).ok, false);
+  assert.deepEqual(effectiveVoiceSettings({ voice_ids: { 'entrevista-closer': 'abcDEF1234', malo: '??' } }, {}).voiceIds, { 'entrevista-closer': 'abcDEF1234' });
+});
 console.log(`\n${passed}/${passed + failed} pasos OK`);
 if (failed) process.exit(1);

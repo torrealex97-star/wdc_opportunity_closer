@@ -10,6 +10,8 @@ import { currentCascade, recordVoiceEvent, secretFor } from '../../../../../lib/
 import { signedUrl } from '../../../../../lib/voiceElevenlabs';
 import { elevenOverrides, signTicket, voiceSuffix } from '../../../../../lib/voiceSession';
 import { estimateUsd } from '../../../../../lib/voiceProvider';
+import { classifyOpenSessions, closeSession, openSession, readOpenSessions } from '../../../../../lib/voiceSessions';
+import { recordVoiceUsage } from '../../../../../lib/voiceUsage';
 import { scenarioById } from '../../../../../components/practiceScenarios';
 import { buildPersonaPrompt } from '../../../practice/prompts';
 
@@ -34,8 +36,17 @@ export async function POST(request: NextRequest) {
   const settingsRow = await readVoiceSettings();
   const env = voiceEnv(settingsRow);
   const settings = effectiveVoiceSettings(settingsRow);
+  // Llamadas abiertas: las que pasaron su tope sin cerrarse se cobran al tope; si queda una viva, no se abre otra (una sola llamada por alumna).
+  const open = await readOpenSessions(row.id);
+  if (open === null) return reply({ detail: 'No se pudo comprobar tus llamadas abiertas.', fallback: 'browser' }, 503);
+  const { active, expired } = classifyOpenSessions(open);
+  for (const old of expired) {
+    const closed = await closeSession(old.id, row.id, old.max_seconds);
+    if (closed) await recordVoiceUsage({ studentId: row.id, provider: closed.provider, seconds: closed.max_seconds, prices: settings.prices }, env);
+  }
+  if (active.length > 0) return reply({ detail: 'Ya tienes una llamada abierta. Ciérrala antes de abrir otra.', reason: 'already_open', fallback: 'browser' }, 409);
   const [used, month] = await Promise.all([usedSecondsToday(row.id), monthSummary()]);
-  const gate = voiceGate({ usedSecondsToday: used, spentUsdMonth: month?.spentUsd ?? null, sessionEstimateUsd: estimateUsd('elevenlabs_agents', 60) ?? 0 }, env);
+  const gate = voiceGate({ usedSecondsToday: used, spentUsdMonth: month?.spentUsd ?? null, sessionEstimateUsd: estimateUsd('elevenlabs_agents', 60, settings.prices) ?? 0 }, env);
   if (!gate.allowed) return reply({ detail: 'Has llegado al límite de voz.', reason: gate.reason, fallback: 'browser' }, 429);
 
   // Hoy el cliente de voz habla con ElevenLabs. Si la cascada lo ha pausado o no hay clave/agente, se cae a la voz del navegador.
@@ -56,6 +67,8 @@ export async function POST(request: NextRequest) {
   const role = scenario.kind === 'entrevista' ? 'entrevistador' : 'cliente';
   const prompt = buildPersonaPrompt(scenario, 1, null) + voiceSuffix(role);
   const maxSeconds = Math.min(gate.remainingSeconds, settings.dailySeconds);
-  const ticket = signTicket({ sid: row.id, provider: 'elevenlabs_agents', startedAt: Date.now(), maxSeconds });
-  return reply({ provider: 'elevenlabs_agents', signed_url: url.value, overrides: elevenOverrides({ prompt, firstMessage: scenario.opening }), max_seconds: maxSeconds, ticket });
+  const sessionId = await openSession(row.id, 'elevenlabs_agents', maxSeconds);
+  if (!sessionId) return reply({ detail: 'No se pudo abrir la llamada.', fallback: 'browser' }, 503);
+  const ticket = signTicket({ id: sessionId, sid: row.id, provider: 'elevenlabs_agents', startedAt: Date.now(), maxSeconds });
+  return reply({ provider: 'elevenlabs_agents', signed_url: url.value, overrides: elevenOverrides({ prompt, firstMessage: scenario.opening, voiceId: settings.voiceIds[scenario.id] ?? settings.defaultVoiceId }), max_seconds: maxSeconds, ticket });
 }

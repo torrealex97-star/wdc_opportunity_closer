@@ -38,3 +38,9 @@ La voz queda diseñada de punta a punta y con los candados puestos antes del có
 - **Consumo.** El servidor firma un boleto al abrir y cuenta desde su reloj al cerrar (`/api/student/voice/session/end`); el navegador no declara segundos. Los topes diario y mensual se comprueban al abrir.
 - **Siempre hay una vía.** Si el interruptor está apagado, falta consentimiento, se llegó a un tope, el proveedor está pausado por la cascada o falla la conexión, la sala sigue con el dictado del navegador. Hoy el único proveedor con cliente de llamada es ElevenLabs; Deepgram y OpenAI siguen en la cascada pero sin cliente (pendiente).
 - **Sin verificar en vivo.** El sandbox no llega a `api.elevenlabs.io`: la creación del agente, la URL firmada y el audio están probados con funciones puras y compilación, **no** contra el proveedor. Primera llamada real = prueba de aceptación.
+
+## Actualización 2026-12-09 · gestión solo en /admin y cierre de huecos de la revisión
+
+- **Todo lo de gestión vive en `/admin` → Voz** (solo propietario para escribir): interruptor, minutos por alumna, tope mensual, agente de ElevenLabs, **precios por proveedor** (mandan sobre las estimaciones de serie y ordenan la cascada) y **voz por defecto y por situación**. El portal de alumnas solo ve su casilla de consentimiento y los minutos que le quedan; nunca precios, proveedores, topes globales ni claves.
+- **Llamadas en el servidor** (`voice_sessions`, migración 20261209): el boleto vale una vez, una sola llamada abierta por alumna y las que nunca se cerraron se cobran al tope de su sesión cuando la alumna abre la siguiente.
+- **Limitación conocida.** Con los «cambios por sesión» de ElevenLabs el guion del personaje viaja al navegador (visible en la pestaña Red). Si eso importa, el siguiente paso es el webhook de inicio de conversación de ElevenLabs, que lo pone el servidor.

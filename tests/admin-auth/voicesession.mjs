@@ -6,7 +6,7 @@ const { signTicket, verifyTicket, ticketSeconds, elevenOverrides, classifyProvid
 let passed = 0, failed = 0;
 const step = async (name, fn) => { try { await fn(); passed++; console.log(`PASS  ${name}`); } catch (err) { failed++; console.log(`FAIL  ${name}\n      ${err.message}`); } };
 const t0 = Date.parse('2026-12-08T10:00:00Z');
-const base = { sid: '11111111-1111-4111-8111-111111111111', provider: 'elevenlabs_agents', startedAt: t0, maxSeconds: 300 };
+const base = { id: '22222222-2222-4222-8222-222222222222', sid: '11111111-1111-4111-8111-111111111111', provider: 'elevenlabs_agents', startedAt: t0, maxSeconds: 300 };
 
 await step('el boleto se firma y se verifica; uno manipulado o caducado no vale', () => {
   const token = signTicket(base);
@@ -27,6 +27,8 @@ await step('ajustes por sesión: el prompt del personaje, la primera frase y esp
   const o = elevenOverrides({ prompt: 'Eres Marta.', firstMessage: 'Dígame.' });
   assert.deepEqual(o, { agent: { prompt: { prompt: 'Eres Marta.' }, firstMessage: 'Dígame.', language: 'es' } });
   assert.equal(elevenOverrides({ prompt: 'x', firstMessage: '' }).agent.firstMessage, undefined);
+  assert.deepEqual(elevenOverrides({ prompt: 'x', voiceId: 'abc123XYZ' }).tts, { voiceId: 'abc123XYZ' });
+  assert.equal(elevenOverrides({ prompt: 'x' }).tts, undefined);
 });
 await step('fallos del proveedor: 401/403 clave, 402 y cuota pago, el resto error', () => {
   assert.equal(classifyProviderStatus(401), 'auth');

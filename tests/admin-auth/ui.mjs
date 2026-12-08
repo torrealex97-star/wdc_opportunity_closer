@@ -139,8 +139,8 @@ await step('Voz: sección propia con topes, cascada del más barato al más caro
   const text = await page.getByTestId('voice-limits').innerText();
   assert.match(text, /10 min/); assert.match(text, /máximo por alumna y día/); assert.match(text, /Apagada: no se ofrece ni se gasta nada/);
   await page.getByTestId('voice-settings').waitFor(); assert.equal(await page.getByTestId('voice-settings').getByRole('checkbox').isChecked(), false, 'los ajustes de voz parten apagados'); assert.ok(await page.getByTestId('voice-settings').getByRole('button', { name: 'Crear el agente de voz' }).isVisible());
-  const rows = page.getByTestId('voice-limits').locator('tbody tr'); assert.ok(await rows.count() >= 4, 'los cuatro proveedores');
-  const names = await page.getByTestId('voice-limits').locator('tbody tr th[scope="row"]').allInnerTexts();
+  const rows = page.getByTestId('voice-cascade').locator('tbody tr'); assert.ok(await rows.count() >= 4, 'los cuatro proveedores');
+  const names = await page.getByTestId('voice-cascade').locator('tbody tr th[scope="row"]').allInnerTexts();
   assert.deepEqual(names.slice(0, 4).map(n => n.split('\n')[0].trim()), ['OpenAI Realtime (mini)', 'Deepgram Voice Agent', 'OpenAI Realtime (completo)', 'ElevenLabs Agents'], 'orden por coste');
   assert.equal((await page.getByTestId('voice-limits').getByText('Sin clave').count()), 4, 'sin claves, cada proveedor dice «Sin clave», no «0»');
   assert.match(await page.getByTestId('voice-chosen').innerText(), /Ningún proveedor disponible: guarda una clave en APIs/);

@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { providersWith } from '../../../../lib/voiceProvider';
+import { PRACTICE_SCENARIOS } from '../../../../components/practiceScenarios';
 import { effectiveVoiceSettings, parseVoiceSettingsInput, readVoiceSettings, writeVoiceSettings } from '../../../../lib/voiceSettings';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +22,12 @@ export async function GET(request: NextRequest) {
   if (error) return error;
   const row = await readVoiceSettings();
   const e = effectiveVoiceSettings(row);
-  return reply(auth!, { enabled: e.enabled, monthly_usd: e.monthlyUsd, daily_minutes: e.dailySeconds / 60, elevenlabs_agent_id: e.elevenlabsAgentId, source: e.source });
+  return reply(auth!, {
+    enabled: e.enabled, monthly_usd: e.monthlyUsd, daily_minutes: e.dailySeconds / 60, elevenlabs_agent_id: e.elevenlabsAgentId, source: e.source,
+    prices: providersWith(e.prices).map(p => ({ id: p.id, label: p.label, low: p.usdPerMinute.low, high: p.usdPerMinute.high, custom: Boolean(e.prices[p.id]) })),
+    default_voice_id: e.defaultVoiceId, voice_ids: e.voiceIds,
+    scenarios: PRACTICE_SCENARIOS.filter(s => s.track !== 'setter').map(s => ({ id: s.id, title: s.title, persona: s.persona.name, kind: s.kind })),
+  });
 }
 
 export async function PUT(request: NextRequest) {

@@ -3,14 +3,15 @@ import { withCookies } from '../../../../../../lib/adminAuth';
 import { authenticateStudent } from '../../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../../lib/students';
 import { recordVoiceUsage } from '../../../../../../lib/voiceUsage';
-import { voiceEnv, readVoiceSettings } from '../../../../../../lib/voiceSettings';
+import { closeSession } from '../../../../../../lib/voiceSessions';
+import { effectiveVoiceSettings, voiceEnv, readVoiceSettings } from '../../../../../../lib/voiceSettings';
 import { ticketSeconds, verifyTicket } from '../../../../../../lib/voiceSession';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 // Cierra la conversación y anota el consumo. Los segundos salen del reloj del servidor desde el boleto firmado al abrir: el navegador no
-// declara cuánto ha gastado. El tope diario acota lo anotado aunque el cierre se repita; el cliente lo envía una sola vez.
+// declara cuánto ha gastado. Un cierre repetido no vuelve a cobrar (voice_sessions.closed_at).
 export async function POST(request: NextRequest) {
   const auth = await authenticateStudent(request);
   if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
@@ -22,9 +23,13 @@ export async function POST(request: NextRequest) {
   if (!ticket || ticket.sid !== row.id) return reply({ detail: 'Boleto no válido.' }, 422);
   // `failed` lo declara el navegador: sirve para el mensaje de la alumna, pero NO alimenta la cascada (una alumna no puede pausar el proveedor de todas).
   const seconds = ticketSeconds(ticket);
+  // El boleto vale UNA vez: si la llamada ya estaba cerrada (reintento, doble clic o barrido), no se cobra de nuevo.
+  const closed = await closeSession(ticket.id, row.id, seconds);
+  if (!closed) return reply({ recorded_seconds: 0, already_closed: true });
   if (seconds < 1) return reply({ recorded_seconds: 0 });
-  const env = voiceEnv(await readVoiceSettings());
-  const result = await recordVoiceUsage({ studentId: row.id, provider: ticket.provider, seconds }, env);
+  const settingsRow = await readVoiceSettings();
+  const env = voiceEnv(settingsRow);
+  const result = await recordVoiceUsage({ studentId: row.id, provider: ticket.provider, seconds, prices: effectiveVoiceSettings(settingsRow).prices }, env);
   if (result.ok) { return reply({ recorded_seconds: result.seconds, remaining_seconds: result.remainingSeconds }); }
   return reply({ detail: result.error }, result.kind === 'cap' ? 200 : 503);
 }

@@ -3,6 +3,7 @@ import { serviceRest } from './supabaseAuth';
 import { listConnections, getSecret } from './integrations';
 import { KEY_OF, planCascade, type KeyName, type VoiceEvent, type VoiceEventKind } from './voiceCascade';
 import { providerById } from './voiceProvider';
+import { readVoiceSettings, effectiveVoiceSettings } from './voiceSettings';
 
 // Incidencias de proveedor de voz (tabla `voice_provider_events`) y la decisión de cascada con los datos reales.
 export async function readVoiceEvents(limit = 60): Promise<VoiceEvent[] | null> {
@@ -20,10 +21,11 @@ export async function recordVoiceEvent(provider: string, kind: string, detail?: 
 
 /** Cascada con las claves y las incidencias reales. Si las claves o las incidencias no se pueden leer, no se elige a ciegas: `sin_leer`. */
 export async function currentCascade(now = new Date()) {
-  const [connections, events] = await Promise.all([listConnections().catch(() => null), readVoiceEvents()]);
+  const [connections, events, settingsRow] = await Promise.all([listConnections().catch(() => null), readVoiceEvents(), readVoiceSettings()]);
+  const prices = effectiveVoiceSettings(settingsRow).prices;
   const configured = connections === null || events === null ? null : new Set(connections.map(c => c.provider as string));
   const keyUpdatedAt: Partial<Record<KeyName, string | null>> = {};
   for (const c of connections ?? []) if (c.provider === 'openai' || c.provider === 'deepgram' || c.provider === 'elevenlabs') keyUpdatedAt[c.provider] = c.updated_at;
-  return { ...planCascade({ configured, keyUpdatedAt, events: events ?? [], now }), events: events ?? [], readable: configured !== null };
+  return { ...planCascade({ configured, keyUpdatedAt, events: events ?? [], now, prices }), events: events ?? [], readable: configured !== null };
 }
 export const secretFor = (provider: keyof typeof KEY_OF) => getSecret(KEY_OF[provider]);
