@@ -37,6 +37,9 @@ assert.deepEqual(stale.map(c => c.code), [], 'entradas recogidas que aún dicen 
 //    69 entradas, 28 conectadas. 2026-12-07: −9 fuentes retiradas del motor por cero señal del
 //    producto y 3 fichas ATS marcadas como retiradas con su causa → 20 conectadas. Después, ese mismo
 //    día, −2 (arbeitnow y ProductHackers retiradas por cero cualificadas medido) → 18 conectadas.
+//    2026-12-08: +1, Jobgether vuelve al motor con búsqueda por término español → 19 conectadas; y ese
+//    mismo día −1: openradar se retira con causa medida (54 fichas aceptadas y 0 cualificadas en 4
+//    pasadas seguidas) → 18.
 const connected = catalog.filter(c => cloud.has(c.code));
 assert.equal(connected.length, 18, `entradas conectadas esperadas 18, hay ${connected.length}: ${connected.map(c => c.code).join(', ')}`);
 assert.equal(catalog.length, 69, `el catálogo tiene 69 entradas, hay ${catalog.length}`);

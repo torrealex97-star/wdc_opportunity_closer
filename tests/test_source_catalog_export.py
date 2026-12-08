@@ -29,9 +29,12 @@ def test_panel_catalog_follows_cloud_engine_reality():
     # Retiradas el 2026-12-07 (0 títulos en español, 0 cualificadas en 7 días): la ficha sigue, con su causa.
     for code in ('ats-greenhouse-stripe', 'ats-greenhouse-feverup', 'ats-ashby-qonto'):
         assert rows[code]['validation_status'].startswith('Retirada del motor'), code
-    for code in ('openradar', 'workable', 'smartrecruiters', 'getonbrd-public', 'freehire', 'freelancer', 'jobgether'):
+    for code in ('workable', 'smartrecruiters', 'getonbrd-public', 'freehire', 'freelancer', 'jobgether'):
         assert rows[code]['validation_status'] == 'Conector operativo', code
         assert rows[code]['requires'] == 'none', code
+    # openradar se retiró el 2026-12-08 con causa medida (54 fichas y 0 cualificadas en 4 pasadas
+    # seguidas): la ficha se queda, pero deja de anunciarse como conector operativo.
+    assert rows['openradar']['validation_status'].startswith('Retirada del motor'), 'openradar'
     # Tableros ATS que el motor retiró el 2026-12-07 (0 títulos en español en sus 200 últimas ofertas): la
     # ficha se queda con la causa y pide configuración, para no anunciar una recogida que ya no existe.
     for code in ('ats-greenhouse-stripe', 'ats-greenhouse-feverup', 'ats-ashby-qonto'):

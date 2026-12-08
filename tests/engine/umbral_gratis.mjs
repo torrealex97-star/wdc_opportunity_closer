@@ -1,18 +1,19 @@
 // El umbral del propietario, comprobado de verdad: «más de un 80 % de las fuentes gratuitas dando
-// ofertas, siempre». Hasta hoy el número se leía a mano en `/api/funnel`; este fichero lo convierte en
-// una comprobación que **falla** (exit 1) si baja del umbral, y que corre en el mismo sitio que el resto
-// de tests del motor.
+// ofertas, SIEMPRE». «Siempre» es la ventana de 7 días que manda la regla del repo («una fuente cuenta si
+// dio al menos una oferta cualificada en los últimos 7 días»), no la última pasada: una pasada buena de
+// hace una hora y otra mala de ayer no pueden turnarse para tapar el problema.
 //
 // Qué mide, y con qué denominador:
-//   · `declaradas` = `FREE_SOURCES.length` del propio worker (hoy 30). Es el denominador que pide el
-//     propietario: una fuente caída o sin medir NO sale del denominador, así que un 429 no maquilla el %.
-//   · `dando` = fuentes gratuitas con `cualificadas > 0` en la última pasada medida.
+//   · `declaradas` = `FREE_SOURCES.length` del propio worker (hoy 31). Es el denominador que pide el
+//     propietario: una fuente caída, sin dato o sin pasada en la ventana NO se omite: cuenta como no
+//     cumplida y se nombra en `sin_dato`.
+//   · `dando` = gratuitas con al menos una pasada `completed` y `cualificadas > 0` dentro de la ventana.
 //   · `pct` = dando / declaradas. El borde es estricto: **80,0 % no cumple**, hay que superarlo.
 //
-// Dos modos:
+// Tres modos:
 //   · por defecto, dato REAL: lee `/api/funnel` del motor desplegado (público, sin clave).
-//   · `--fixture=<fichero.json>`: mismo cálculo sobre un embudo guardado. Sirve para demostrar el rojo
-//     sin tocar producción (`{"totales":{"fuentes_gratis":{"total":30,"dando":20}}}`).
+//   · `--fixture=<fichero.json>`: mismo cálculo sobre un embudo guardado (sirve para demostrar el rojo).
+//   · el bloque sintético de abajo prueba la función pura de la ventana sin red.
 //
 // Uso: node tests/engine/umbral_gratis.mjs [--fixture=/tmp/funnel.json]
 
@@ -29,11 +30,12 @@ copyFileSync(workerPath, stage);
 const t = (await import(pathToFileURL(stage).href)).__test;
 
 const OBJETIVO = 80;
+const DIAS = 7;
 const FUNNEL = process.env.WDC_FUNNEL_URL || process.env.ENGINE_URL
   || (workerSource.match(/const ENGINE_URL_DEFAULT = '([^']+)'/) || [])[1]
   || 'https://closer-engine.women-digital-closers.workers.dev';
 
-// La misma cuenta que hace el chequeo, en un solo sitio: la usan los bloques sintéticos y el dato real.
+// La cuenta del chequeo, en un solo sitio: la usan los bloques sintéticos y el dato real.
 function medida({ declaradas, dando }) {
   const pct = declaradas ? Math.round((1000 * dando) / declaradas) / 10 : null;
   return { declaradas, dando, pct, cumple: pct !== null && pct > OBJETIVO };
@@ -43,44 +45,78 @@ function exigir(etiqueta, dato) {
   assert.ok(dato.declaradas > 0, `${etiqueta}: no hay fuentes gratuitas declaradas`);
   assert.ok(
     dato.cumple,
-    `${etiqueta}: ${dato.dando} de ${dato.declaradas} gratuitas dando ofertas (${dato.pct} %) — NO supera el ${OBJETIVO} %`,
+    `${etiqueta}: ${dato.dando} de ${dato.declaradas} gratuitas dando ofertas en ${DIAS} días (${dato.pct} %) — NO supera el ${OBJETIVO} %`,
   );
   console.log(`PASS  ${etiqueta}: ${dato.dando}/${dato.declaradas} = ${dato.pct} % > ${OBJETIVO} %`);
 }
 
 // 1) El catálogo gratuito se declara en el worker: sin eso, el denominador sería inventado.
 assert.ok(Array.isArray(t.FREE_SOURCES) && t.FREE_SOURCES.length > 0, 'el worker declara sus fuentes gratuitas');
-const declaradasWorker = t.FREE_SOURCES.length;
-console.log(`      catálogo gratuito declarado en el worker: ${declaradasWorker} fuentes`);
+const N = t.FREE_SOURCES.length;
+assert.equal(t.FREE_WINDOW_DAYS, DIAS, 'la ventana del motor es la que dice la regla del repo');
+console.log(`      catálogo gratuito declarado: ${N} fuentes · ventana: ${DIAS} días`);
 
-// 2) Los bordes, con la misma función. Si el umbral se aflojara (>= en vez de >), esto se pone rojo.
+// 2) El borde, con la misma función. Si el umbral se aflojara a `>=`, el caso de 80,0 % se pone rojo.
 assert.equal(medida({ declaradas: 30, dando: 30 }).cumple, true, '30/30 = 100 % cumple');
-assert.equal(medida({ declaradas: 30, dando: 27 }).cumple, true, '27/30 = 90 % cumple');
 assert.equal(medida({ declaradas: 30, dando: 25 }).cumple, true, '25/30 = 83,3 % cumple');
 assert.equal(medida({ declaradas: 30, dando: 24 }).cumple, false, '24/30 = 80,0 % NO cumple: el borde es estricto');
 assert.equal(medida({ declaradas: 30, dando: 20 }).cumple, false, '20/30 = 66,7 % no cumple');
-assert.equal(medida({ declaradas: 10, dando: 2 }).cumple, false, '2/10 = 20 % no cumple');
-assert.equal(medida({ declaradas: 30, dando: 27 }).pct, 90, 'el porcentaje se redondea a un decimal');
-console.log('PASS  bordes del umbral: 100 %, 90 %, 83,3 % pasan; 80,0 %, 66,7 % y 20 % fallan');
+assert.equal(medida({ declaradas: 30, dando: 28 }).pct, 93.3, 'el porcentaje se redondea a un decimal');
+console.log('PASS  bordes del umbral: 100 %, 83,3 % y 93,3 % pasan; 80,0 % exacto y 66,7 % fallan');
 
-// 3) Y el motor cuenta lo mismo cuando le llegan las filas de la pasada (no hay dos varas).
+// 3) La ventana, con pasadas sintéticas (sin red): ausencia = no cumplida, nunca omitida.
 {
-  const filas = (dando, total = declaradasWorker) => Array.from({ length: total }, (_, i) => ({
-    code: t.FREE_SOURCES[i].code, status: 'completed', cualificadas: i < dando ? 3 : 0,
-  }));
-  const alto = t.freeSourcesTally(filas(27));
-  assert.equal(alto.dando, 27); assert.equal(alto.total, declaradasWorker);
-  assert.equal(alto.cumple, true, '27/30 dan: el motor también lo aprueba');
-  const bajo = t.freeSourcesTally(filas(20));
-  assert.equal(bajo.cumple, false, '20/30 dan: el motor lo suspende');
-  assert.ok(/no supera el 80 %/.test(String(bajo.warning)), 'y lo dice con su número');
-  // Cobertura corta: 2 de 30 medidas no pueden publicar 100 %.
-  const corto = t.freeSourcesTally(filas(2).slice(0, 2));
-  assert.equal(corto.cumple, null, 'sin cobertura no hay veredicto');
-  console.log('PASS  el motor y el chequeo usan la misma cuenta (incluido el «sin veredicto» sin cobertura)');
+  const ahora = Date.now();
+  const run = (diasAtras, cualificadasPorCodigo) => ({
+    id: `run-${diasAtras}d`, created_at: new Date(ahora - diasAtras * 86400000).toISOString(),
+    sources: JSON.stringify(Object.entries(cualificadasPorCodigo).map(([code, cual]) => ({
+      code, status: cual === null ? 'failed' : 'completed', cualificadas: cual,
+    }))),
+  });
+  const todos = Object.fromEntries(t.FREE_SOURCES.map(s => [s.code, 2]));
+  const primeros = k => Object.fromEntries(t.FREE_SOURCES.slice(0, k).map(s => [s.code, 1]));
+
+  const lleno = t.freeWindowTally([run(1, todos)]);
+  assert.equal(lleno.total, N); assert.equal(lleno.dando, N); assert.equal(lleno.pct, 100);
+  assert.equal(lleno.cumple, true); assert.deepEqual(lleno.sin_dato, []);
+
+  const bordeArriba = Math.floor(0.8 * N) + 1;
+  const arriba = t.freeWindowTally([run(1, primeros(bordeArriba))]);
+  assert.equal(arriba.dando, bordeArriba);
+  assert.ok(arriba.pct > 80, `${bordeArriba}/${N} = ${arriba.pct} % supera el 80 %`);
+  assert.equal(arriba.cumple, true);
+  assert.equal(arriba.sin_dato.length, N - bordeArriba, 'las que no aparecen se nombran en `sin_dato`');
+
+  // Mismo número de dadoras, pero las que faltan NO entran en el denominador si se omitieran: aquí se
+  // comprueba que SÍ entran, porque el porcentaje es el mismo que con ceros explícitos.
+  const conCeros = t.freeWindowTally([run(1, Object.fromEntries(t.FREE_SOURCES.map((s, i) => [s.code, i < bordeArriba ? 1 : 0])))]);
+  assert.equal(conCeros.dando, arriba.dando);
+  assert.equal(conCeros.pct, arriba.pct, 'una fuente sin dato pesa igual que un cero');
+  assert.equal(conCeros.ceros.length, N - bordeArriba);
+
+  const abajo = t.freeWindowTally([run(1, primeros(bordeArriba - 1))]);
+  assert.ok(abajo.pct <= 80, `${bordeArriba - 1}/${N} = ${abajo.pct} % no supera el 80 %`);
+  assert.equal(abajo.cumple, false);
+  assert.match(String(abajo.warning), /7 días|Ventana/i, 'el aviso dice que es la ventana, no la última pasada');
+
+  // Una pasada de hace 8 días no cuenta para la ventana de 7.
+  const vieja = t.freeWindowTally([run(8, todos)]);
+  assert.equal(vieja.dando, 0, 'lo de fuera de la ventana no cuenta');
+  assert.equal(vieja.sin_dato.length, N);
+  assert.equal(vieja.cumple, false);
+
+  // Y una fuente que dio hace 3 días sigue contando aunque su última pasada sea 0.
+  const mixta = t.freeWindowTally([run(3, primeros(1)), run(0, {})]);
+  assert.equal(mixta.dando, 1, 'la ventana mira 7 días, no la última pasada');
+  assert.equal(mixta.cumple, false, `1/${N} no llega al 80 %`);
+
+  // Una caída (`failed`) no cuenta como que dio, aunque traiga `cualificadas: 0`.
+  const caida = t.freeWindowTally([run(1, { [t.FREE_SOURCES[0].code]: null })]);
+  assert.equal(caida.dando, 0);
+  console.log(`PASS  ventana de ${DIAS} días: ausencia = no cumplida, caída ≠ que dio, y lo de fuera no cuenta`);
 }
 
-// 4) El dato REAL (o el fixture que se le pase).
+// 4) El dato REAL (o el fixture que se le pase), sobre la ventana.
 const arg = process.argv.find(a => a.startsWith('--fixture='));
 let funnel = null;
 if (arg) {
@@ -105,13 +141,19 @@ if (arg) {
 
 const gratis = funnel?.totales?.fuentes_gratis;
 assert.ok(gratis && typeof gratis === 'object', 'el embudo publica `totales.fuentes_gratis`');
-const declaradas = Number(gratis.total);
-const dando = Number(gratis.dando);
-assert.equal(declaradas, declaradasWorker,
-  `el embudo mide ${declaradas} gratuitas y el worker declara ${declaradasWorker}: el denominador no coincide`);
-exigir('gratuitas dando ofertas (denominador: todas las declaradas)', medida({ declaradas, dando }));
+const ventana = gratis.ventana_7d;
+assert.ok(ventana && typeof ventana === 'object', 'el embudo publica `fuentes_gratis.ventana_7d` (el «siempre» de la regla)');
+assert.equal(Number(ventana.ventana_dias), DIAS, 'la ventana del embudo son 7 días');
+assert.equal(Number(ventana.total), N, `la ventana mide ${ventana.total} declaradas y el worker declara ${N}`);
+assert.equal(Number(gratis.total), N, 'y la pasada usa el mismo denominador declarado');
 
-// 5) Coherencia con el veredicto del propio embudo: si el motor dice que no cumple, no puede pasar aquí.
-if (gratis.cumple_80 === false) assert.fail(`el embudo declara cumple_80=false (${dando}/${declaradas})`);
+exigir('gratuitas dando ofertas en 7 días (denominador: todas las declaradas)', medida({
+  declaradas: Number(ventana.total), dando: Number(ventana.dando),
+}));
+
+// 5) Coherencia: si el motor ya dice que no cumple, aquí no puede pasar; y lo que no tiene dato se dice.
+if (ventana.cumple === false) assert.fail(`la ventana declara cumple=false (${ventana.dando}/${ventana.total})`);
+const sinDato = ventana.sin_dato || [];
 const pasada = funnel?.totales?.medicion || {};
-console.log(`      pasada medida: ${pasada.run_id || '—'} · ${pasada.created_at || '—'} · medidas ${gratis.medidas}/${declaradas} · ceros: ${(gratis.ceros || []).join(', ') || 'ninguno'}`);
+console.log(`      ventana: ${ventana.desde} → ahora · ceros: ${(ventana.ceros || []).join(', ') || 'ninguno'} · sin dato: ${sinDato.join(', ') || 'ninguno'}`);
+console.log(`      última pasada: ${pasada.run_id || '—'} · ${pasada.created_at || '—'} · medidas ${gratis.medidas}/${gratis.total} · dando ${gratis.dando}/${gratis.total} (${gratis.pct} %)`);

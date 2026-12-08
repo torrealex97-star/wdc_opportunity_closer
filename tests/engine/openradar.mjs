@@ -102,12 +102,13 @@ try {
   globalThis.fetch = realFetch;
 }
 
-// 5) Declarada en el motor con su coste: 3 términos × 3 (dos reintentos del fallo transitorio) = 9
-//    (los términos rotan por día). Subió de 6 el 2026-12-08: dos pasadas seguidas cayeron con timeouts
-//    y a la tercera el endpoint respondía en 777 ms, así que un solo reintento no bastaba.
-const source = SOURCES.find(s => s.code === 'openradar');
-assert.ok(source, 'openradar está en SOURCES');
-assert.equal(source.kind, 'openradar');
-assert.equal(fetchCost(source), 9);
+// 5) RETIRADA del catálogo el 2026-12-08 con causa medida: 4 pasadas seguidas con 54 fichas aceptadas y
+//    0 cualificadas (`no_comercial` 24, `sin_palabra_de_rol` 12, `mando` 10). El extractor se queda y se
+//    sigue probando —el día que el radar publique otra cosa, se vuelve a medir— pero no se gasta cuota:
+//    si vuelve a `SOURCES` sin una medición nueva, esto se pone rojo.
+assert.equal(SOURCES.find(s => s.code === 'openradar'), undefined, 'openradar está retirada de SOURCES (causa en su comentario)');
+// Su coste sigue calculándose (3 términos × 3 con los dos reintentos del fallo transitorio = 9) por si se
+// vuelve a encender; lo que no hay es una entrada que lo gaste.
+assert.equal(fetchCost({ code: 'openradar', kind: 'openradar', terms: true, termsPerRun: 3 }), 9);
 
 console.log('PASS  openradar: campos del OpenAPI, encargo sin salario, ubicación cirílica descartada y caída solo si fallan todos los términos');
