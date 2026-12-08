@@ -72,10 +72,13 @@ BACKEND_ONLY = {
 CLOUD_ADDED = [
     {'code': 'openradar', 'name': 'openradar', 'category': 'Internacional', 'website': 'https://openradar.fun',
      'acquisition_method': 'API pública (OpenAPI 3.1)', 'requires': 'none',
-     'validation_status': 'Retirada del motor (2026-12-08): 54 fichas por pasada y 0 cualificadas en 4 pasadas seguidas',
+     'validation_status': 'Retirada del motor (2026-12-08): 2.586 fichas aceptadas y 21 cualificadas (0,81 %, por debajo del 1 %)',
      'note': 'Vacantes y encargos de boards, RSS y Telegram, con el texto completo y sin clave. Retirada del motor el 2026-12-08 '
-             'con la causa medida: 54 fichas por pasada y 0 cualificadas en cuatro pasadas seguidas (24 no comerciales, '
-             '12 sin palabra de rol, 10 de mando). Es un radar de vacantes generales, no una bolsa de perfiles comerciales.',
+             'con la causa medida en D1: 2.586 fichas aceptadas en 288 pasadas desde el 2026-11-18 y solo 21 cualificadas '
+             '(0,81 %, por debajo del 1 %), con las ocho pasadas del 2026-12-08 a cero. No es cuestión de términos: en la '
+             'última pasada, con setter, prospección y call center, entraron 5 fichas y ninguna pasó el gate de idioma '
+             '(0 con título en español y cuerpo en español); del lado del extractor manda «no comercial» (23 de 45 '
+             'descartes). Es un radar de vacantes generales en inglés, no una bolsa de perfiles comerciales.',
      'upstream_filters': ['Búsqueda por texto', 'Tipo vacante/encargo', 'Remoto o presencial']},
     {'code': 'ats-greenhouse-feverup', 'name': 'Fever · Greenhouse', 'category': 'Empresas',
      'website': 'https://boards-api.greenhouse.io/v1/boards/feverup/jobs', 'acquisition_method': 'ATS público por empresa',

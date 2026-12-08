@@ -1,3 +1,11 @@
+## openradar sigue retirada, ahora con el número que lo decide: 0,81 % cualificadas sobre 2.586 fichas — 2026-12-08
+
+- **Lo que se pidió**: mirar el motivo de descarte de openradar en la última pasada y decidir con datos —ajustar términos o retirarla— con la regla de **≥1.000 fichas y <1 % cualificadas**.
+- **El número que decide** (*verified*, D1 `closer-engine`, `raw_items` + `collection_runs`): **2.586 fichas aceptadas en 288 pasadas desde el 2026-11-18 (19 días) y 21 cualificadas = 0,81 %**, por debajo del 1 %. La cola está a cero: las ocho pasadas del 2026-12-08 (11:04Z–11:50Z) dieron **0 de 54–55** cada una; la última que dio algo fue la de las 10:53Z (1 de 54).
+- **Por qué NO es cuestión de términos** (*verified*, sonda en vivo hoy con `sourceOpenradar`): con `setter`, `prospeccion` y `call center` entró inventario comercial (59 aceptadas de 100), pero en la pasada real esas 5 fichas murieron en el **gate de idioma**: `idioma_ok: 0`, `titulo_es_cuerpo_en: 0`. El radar indexa sobre todo vacantes remotas en inglés; el descarte del extractor lo confirma: **`no_comercial` 23 de 45**, `mando` 11, `sin_palabra_de_rol` 11.
+- **Decisión**: **retirarla con causa** (ya estaba fuera de `const SOURCES` desde el 2026-12-08; ahora la causa escrita lleva el agregado de D1 y el motivo real —idioma, no términos—, en el comentario del worker y en la ficha del panel). No se enciende: volver a medirla exigiría mover ese 0,81 %.
+- **Alcance**: cero cambios en el motor servido (sigue fuera del catálogo); el extractor se queda y sigue probado por `tests/engine/openradar.mjs`, listo para el día que el radar publique otra cosa.
+
 ## El catálogo corregido se sirve de verdad y una ficha operativa ya no puede callarse un cero — 2026-12-08
 
 - **Lo que se pidió**: cerrar el círculo hasta lo **servido**, no hasta el fichero en `main`.

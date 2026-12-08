@@ -1330,12 +1330,17 @@ async function sourceArbeitnow() {
   } }));
 }
 
-// openradar.fun — RETIRADA del catálogo el 2026-12-08 con causa medida, no por corazonada: 4 pasadas
-// seguidas (11:06Z, 11:30Z, 11:41Z y 11:47Z) trajeron 54 fichas aceptadas y **0 cualificadas**, y el motivo
-// de cada descarte lo dice todo (`no_comercial` 24, `sin_palabra_de_rol` 12, `mando` 10): es un radar de
-// vacantes generales, no una bolsa de perfiles comerciales. La búsqueda por términos (`setter`,
-// `prospeccion`, `call center`) ya se probó y no cambia el inventario. El extractor se queda —y sigue
-// probado— para el día que el radar publique otra cosa; encenderla otra vez exige una medición nueva.
+// openradar.fun — RETIRADA del catálogo el 2026-12-08 con causa medida en D1, no por corazonada.
+// El dato que decide (regla del propietario: ≥1.000 fichas y <1 % cualificadas ⇒ retirar): **2.586 fichas
+// aceptadas en 288 pasadas desde el 2026-11-18 (19 días), 21 cualificadas = 0,81 %**, por debajo del 1 %.
+// Y la cola es a cero: las ocho pasadas del 2026-12-08 (11:04Z–11:50Z) dieron 0 de 54–55 cada una.
+// Por qué no es cuestión de términos (la otra opción que había): en la última pasada, con `setter`,
+// `prospeccion` y `call center`, entraron 5 fichas al pipeline y **`idioma_ok: 0`** — `titulo_es_cuerpo_en: 0`:
+// el radar indexa sobre todo vacantes remotas en inglés, así que el gate de idioma mata lo que el de rol deja
+// pasar. Del lado del extractor el descarte dominante es `no_comercial` (23 de 45; `mando` 11,
+// `sin_palabra_de_rol` 11): es un radar de vacantes generales, no una bolsa de perfiles comerciales.
+// El extractor se queda —y sigue probado— para el día que el radar publique otra cosa; encenderla otra vez
+// exige una medición nueva que mueva ese 0,81 %.
 // openradar.fun (2026-11-18): API pública sin clave (OpenAPI 3.1 en /openapi.json) que mezcla vacantes
 // y encargos de boards, RSS y Telegram. `q` busca en título Y texto; `limit` llega a 500. Medido ese día
 // con 10 términos del vocabulario: 317 leads únicos, 75 con perfil comercial y, entre ellos, closers y
