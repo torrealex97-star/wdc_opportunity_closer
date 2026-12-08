@@ -13,7 +13,7 @@ no vuelva a «des-verificar» lo medido en producción:
                          JobToday, Get on Board, ProductHackers, openradar, Fever, Qonto).
   · `CLOUD_RETIRED`      tableros retirados del cloud por cero elegibles en dos mediciones (sesión 176) que
                          el backend todavía lista en su watchlist.
-  · `CLOUD_STOPPED`      fuentes retiradas del motor con la causa medida: la ficha se queda, para que el panel
+  · `CLOUD_WITHDRAWN`    fuentes retiradas del motor con la causa medida: la ficha se queda, para que el panel
                          enseñe por qué no está encendida, pero deja de anunciarse como conector operativo.
   · `CLOUD_CODE`         el código del backend local frente al que cruza el panel (`sourceFamilies.catalogCodeFor`).
 
@@ -91,17 +91,16 @@ CLOUD_RETIRED = {
     'ats-greenhouse-typeform', 'ats-greenhouse-wallapop', 'ats-recruitee-livestorm', 'ats-teamtailor-monestcapital',
 }
 
-# Tres tableros ATS sin conector en el motor: se quedan en el panel con su causa escrita y `requires: input`
-# para que nadie lea una recogida que no existe.
-RETIRADA_ATS_200 = ('Retirada del motor el 2026-12-07: en sus 200 ofertas más recientes, 0 títulos en español y 0 cualificadas '
-                    'en 7 días medidas con los gates de la vista. Se re-añade solo con una medición que enseñe fichas.')
-
-# Retiradas del motor el 2026-12-07, con la causa medida en la pasada real: la ficha se queda en el panel
-# (para que se lea el motivo) pero no se anuncia como operativa. Si alguna vuelve, se borra de aquí.
-CLOUD_STOPPED = {
-    'ats-greenhouse-stripe': {'validation_status': RETIRADA_ATS_200, 'requires': 'input'},
-    'ats-greenhouse-feverup': {'validation_status': RETIRADA_ATS_200, 'requires': 'input'},
-    'ats-ashby-qonto': {'validation_status': RETIRADA_ATS_200, 'requires': 'input'},
+# Retiradas del motor el 2026-12-07 por el objetivo del propietario (≥ 80 % de las gratis dando ofertas): 0 títulos en
+# español en sus 200 más recientes y 0 cualificadas en 7 días. La ficha sigue en el catálogo, con su causa, y `requires:
+# input` para que nadie lea una recogida que no existe. Las dos que se retiraron por la misma medición tienen su propia
+# frase, con el número que las descartó. Si alguna vuelve, se borra de aquí y se regenera.
+WITHDRAWN_NOTE = ('Retirada del motor el 2026-12-07: en sus 200 ofertas más recientes, 0 títulos en español y 0 cualificadas en 7 días '
+                  'medidas con los gates de la vista. Se re-añade solo con una medición que enseñe fichas.')
+CLOUD_WITHDRAWN = {
+    'ats-greenhouse-stripe': {'validation_status': WITHDRAWN_NOTE, 'requires': 'input'},
+    'ats-greenhouse-feverup': {'validation_status': WITHDRAWN_NOTE, 'requires': 'input'},
+    'ats-ashby-qonto': {'validation_status': WITHDRAWN_NOTE, 'requires': 'input'},
     'arbeitnow': {
         'validation_status': 'Retirada del motor (2026-12-07): su API ignora «search» y en sus 300 fichas hay 1 en español',
         'note': 'Bolsa alemana en inglés: 300 fichas por pasada y 0 cualificadas medidas. Retirada del motor el 2026-12-07; no se enciende sin una medición que enseñe fichas en español.',
@@ -137,12 +136,13 @@ def build():
             by_code[code].update(facts)
     for row in CLOUD_ADDED:
         if row['code'] not in by_code:
-            catalog.append({k: row.get(k) for k in FIELDS})
-    # Al final, sobre las filas ya colocadas: las retiradas se quedan con su causa (también las que solo
-    # existen en CLOUD_ADDED, que se añaden al final de la lista).
-    for row in catalog:
-        if row['code'] in CLOUD_STOPPED:
-            row.update(CLOUD_STOPPED[row['code']])
+            by_code[row['code']] = {k: row.get(k) for k in FIELDS}
+            catalog.append(by_code[row['code']])
+    # Al final, sobre las filas ya colocadas (también las que solo existen en CLOUD_ADDED): las retiradas se
+    # quedan con su causa escrita.
+    for code, facts in CLOUD_WITHDRAWN.items():
+        if code in by_code:
+            by_code[code].update(facts)
     return catalog
 
 

@@ -2,6 +2,19 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-07 · ciclo 9 (tarea programada, Anexo B; lunes)
+
+Real = *verified* (base, solo lectura salvo `source_incidents`). El intérprete de comandos falló («sin veredicto del clasificador»): el cambio de código se editó sin poder ejecutar la suite en esta sesión; el test lo valida el CI.
+
+**1. KPIs (24 h).** Nuevas 72 · de perfil 55 · **aprobadas de perfil 37** (ayer 20) · Apify **0,00 USD**.
+**2. Embudo (nuevas → perfil → aprobadas):** Google Jobs 33 → 30 → 23 (10 sin descripción) · JSearch 22 → 22 → 12 · Jooble 17 → 3 → 2 · **Apify 0** (22 de 22 ejecuciones fallidas; el error pasó a «no se pudo leer el esquema de entrada»: la API de Apify no responde con la cuenta actual).
+**3. B1/B4 medida del experimento de Jooble «agendador de citas»:** 78 nuevas, 6 de perfil (7,7 %), 2 aprobadas (criterio < 10 %) → **sale de `collectors.ts`** (vuelta atrás: volver a añadirlo). Referencia 7 días: «televenta» 18 de perfil sobre 44; «venta telefónica» 8 de 57 (0 aprobadas); «appointment setter» (ya fuera) 1 de 40.
+**4. Pérdida principal (Google Jobs, 8 retiradas leídas):** `score_bajo` (5), `comercial_sin_claridad` (2), `caducada` (1): los filtros actúan como deben; sin fallo nuevo que corregir.
+
+**5. Enrichment de descripciones (orden del dueño).** `descriptionEnrich.ts` ahora enriquece borradores, cola humana (`needs_review`) y publicadas sin descripción (antes solo borradores con score ≥ 40 y un único intento). Reintenta a las 24 h hasta 3 intentos (`detail_attempts`, `detail_reason` en `raw`); los enlaces de Google Jobs (sin ficha) se declaran `enlace_de_buscador` y no se piden; una `needs_review` por `sin_descripcion` que recibe texto vuelve a `draft` para que la revisión automática la juzgue; el PATCH lleva el estado en el filtro (reclamo atómico). Población medida (14 días, descripción < 40): 20 en cola humana, 94 publicadas vivas, 347 retiradas vivas (no se tocan). Pendiente: redirecciones de Talent (hosts agregadores fuera de la lista y sin seguir redirecciones). Vuelta atrás: revertir el commit.
+
+**No hecho hoy:** fuente gratuita nueva, candidata de pago, huecos de mercado y recall de 10 ofertas del lunes (no se pudo ejecutar sin Bash a tiempo y Apify sigue sin cuota); las cuatro líneas de mejora de la app (salud de fuentes, descripciones con Scrapling, ScrapeGraphAI, funciones de alumnas).
+
 ## 2026-12-06 · ciclo 8d (orden: «usa todo lo que puedas de Scrapling, ScrapeGraphAI y Agent Reach»)
 
 - **Scrapling aplicado:** `scripts/scrapling_collect.py` (listado → fichas → JSON-LD `JobPosting`, rol/fecha/caducidad/idioma, estado por sitio), workflow manual `scrapling-collect.yml` (sin cron hasta verificar) y 10 pruebas. Los sitios no están verificados contra las webs reales (proxy de la sesión): primera ejecución manual con `dry_run=1`.

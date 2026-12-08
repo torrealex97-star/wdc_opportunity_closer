@@ -97,15 +97,15 @@ console.log('PASS  reserva: las etapas previas no se comen el tiempo de Apify, y
 
 // 2) APIs oficiales: con poco tiempo se corta, se guarda lo recogido y se declara; sin tiempo ni empieza
 upserts.length = 0; jooCalls = 0;
-const cut = await C.collectProvider('jooble', 'test', Date.now() + 1500); // ≈ 7 consultas × 400 ms = 2800 ms > 1500 − 3000 de margen
+const cut = await C.collectProvider('jooble', 'test', Date.now() + 1500); // ≈ una consulta por término × 400 ms > 1500 − 3000 de margen
 assert.equal(cut.truncated, true); assert.equal(cut.ok, false, 'con <3 s de margen desde el principio ni empieza');
 upserts.length = 0; jooCalls = 0;
-const part = await C.collectProvider('jooble', 'test', Date.now() + 5200); // margen mínimo 3 s: caben 5-6 consultas
-assert.equal(part.ok, true); assert.equal(part.truncated, true, 'declara el corte'); assert.ok(jooCalls >= 3 && jooCalls < 7, `consultas hechas: ${jooCalls}`);
+const part = await C.collectProvider('jooble', 'test', Date.now() + 4800); // margen mínimo 3 s: 1,8 s ≈ 4 consultas de 400 ms
+assert.equal(part.ok, true); assert.equal(part.truncated, true, 'declara el corte'); assert.ok(jooCalls >= 3 && jooCalls < C.QUERIES.length, `consultas hechas: ${jooCalls}`);
 assert.equal(upserts.length, jooCalls, 'se guarda todo lo recogido antes del corte');
 upserts.length = 0; jooCalls = 0;
 const full = await C.collectProvider('jooble', 'test', Date.now() + 30_000);
-assert.equal(full.ok, true); assert.equal(full.truncated, undefined); assert.equal(jooCalls, 7);
+assert.equal(full.ok, true); assert.equal(full.truncated, undefined); assert.equal(jooCalls, C.QUERIES.length);
 const all = await C.collectAll('test', undefined, Date.now() + 1000);
 assert.ok(all.every(o => o.truncated === true && /Sin tiempo/.test(o.error)), 'con <3 s, ningún proveedor empieza');
 console.log('PASS  APIs: corte declarado, lo recogido se guarda, sin tiempo no empieza, sin deadline = comportamiento de siempre');
@@ -158,7 +158,7 @@ delete process.env.JOOBLE_API_BASE;
 const es = await C.collectProvider('jooble', 'test', Date.now() + 30_000);
 globalThis.fetch = realFetch;
 process.env.JOOBLE_API_BASE = `http://127.0.0.1:${jooble.address().port}`;
-assert.equal(es.ok, true, `recogida: ${es.error}`); assert.equal(seen.length, 7);
+assert.equal(es.ok, true, `recogida: ${es.error}`); assert.equal(seen.length, C.QUERIES.length);
 assert.ok(seen.every(u => u.startsWith('https://es.jooble.org/api/')), `dominio por defecto: ${seen[0]}`);
 console.log('PASS  Jooble: por defecto pega a es.jooble.org (clave por país)');
 for (const s of [rest, jooble, pages]) s.closeAllConnections?.(), s.close();
