@@ -120,7 +120,10 @@ assert.equal(t.SOURCES.length, 30, 'el catálogo del motor tiene 30 fuentes: si 
 // mismo día se retiran `arbeitnow` y `ats-teamtailor-producthackers` (1 fetch cada una, a cero medido) → 141.
 // 2026-12-08: himalayas pasa de 2 a 3 peticiones por término (429 en ráfaga: ahora pacea 2,5 s y reintenta
 // dos veces) y openradar de 2 a 3 (timeouts de dos pasadas seguidas) → 141 + 4 + 3 = 148.
-assert.equal(TOTAL_COST, 148, 'coste medido del barrido completo: 148 subrequests de fetch');
+// Mismo día, Jobgether vuelve con búsqueda por término español: 3 términos × 2 páginas + 8 detalles (su
+// API no publica descripción y sin cuerpo el gate de idioma no puede verificar nada) → 162; y ese mismo
+// día se retira openradar con causa medida (3 términos × 3 = 9) → 153.
+assert.equal(TOTAL_COST, 153, 'coste medido del barrido completo: 153 subrequests de fetch');
 for (const source of t.SOURCES) {
   // Tope 32 desde el plan B de FreeHire: sus fuentes declaran también las tres páginas de datos por
   // término (las que se piden cuando la API responde 429 por la IP compartida del Worker).
@@ -228,7 +231,7 @@ for (const source of t.SOURCES) {
   assert.equal(free.status, 200);
   assert.equal(free.body.subrequests.ceiling, 50);
   assert.equal(free.body.subrequests.budget, FREE_BUDGET);
-  assert.equal(free.body.subrequests.sources, 30, 'las 30 fuentes del catálogo gratis tras retirar las dos que no podían dar');
+  assert.equal(free.body.subrequests.sources, 30, 'las 30 fuentes del catálogo gratuito');
   assert.equal(free.body.subrequests.free_sources, 30, 'y las 30 se declaran gratuitas: ninguna lleva `paid: true`');
   assert.equal(free.body.subrequests.paid_sources, 0, 'el motor no ejecuta fuentes de pago');
   assert.equal(free.body.subrequests.fetch_cost, TOTAL_COST);

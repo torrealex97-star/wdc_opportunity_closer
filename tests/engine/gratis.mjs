@@ -33,8 +33,12 @@ assert.equal(t.isFreeSource({ code: 'x', paid: true }), false, 'solo `paid: true
 assert.ok(Array.isArray(t.FREE_SOURCES), 'el catálogo gratuito es una lista');
 assert.ok(Array.isArray(t.PAID_SOURCES), 'y el de pago también, aunque hoy esté vacío');
 assert.equal(t.PAID_SOURCES.length, 0, 'hoy ninguna fuente del motor es de pago: no hay actores de Apify aquí');
-assert.equal(t.FREE_SOURCES.length, t.SOURCES.length, 'las 30 fuentes del catálogo son gratuitas');
-assert.equal(t.FREE_SOURCES.length, 30, 'catálogo tras retirar las dos que no podían dar (2026-12-07)');
+assert.equal(t.FREE_SOURCES.length, t.SOURCES.length, 'todas las fuentes del catálogo son gratuitas');
+// 30 tras retirar las dos que no podían dar (2026-12-07) + Jobgether, que vuelve el 2026-12-08 con
+// búsqueda por término español (su feed sin `keyword` era el que daba cero) − openradar, retirada ese
+// mismo día con causa medida (54 fichas y 0 cualificadas en 4 pasadas seguidas).
+assert.equal(t.FREE_SOURCES.length, 30, 'catálogo gratuito declarado hoy');
+const N = t.FREE_SOURCES.length;
 
 // 2) El punto de entrada: `?scope=free` ejecuta el subconjunto, sin tocar el defecto.
 assert.deepEqual(t.sourcesForScope('free').map(s => s.code), t.FREE_SOURCES.map(s => s.code), 'scope=free es exactamente el catálogo gratuito');
@@ -48,37 +52,42 @@ for (const gone of ['arbeitnow', 'ats-teamtailor-producthackers']) {
     `${gone} conserva su nota de retirada: no se borra en silencio`);
 }
 
-// 4) El porcentaje sobre el catálogo declarado: 30 gratuitas, todas dando → 100 %.
+// 4) El porcentaje sobre el catálogo declarado: todas dando → 100 %.
 const completas = (n, cual) => t.FREE_SOURCES.slice(0, n).map(s => ({ code: s.code, status: 'completed', cualificadas: cual }));
 {
-  const v = t.freeSourcesTally(completas(30, 2));
-  assert.equal(v.total, 30, 'el total es el catálogo gratuito, no las filas que llegaron');
-  assert.equal(v.medidas, 30);
-  assert.equal(v.dando, 30);
+  const v = t.freeSourcesTally(completas(N, 2));
+  assert.equal(v.total, N, 'el total es el catálogo gratuito, no las filas que llegaron');
+  assert.equal(v.medidas, N);
+  assert.equal(v.dando, N);
   assert.equal(v.pct, 100);
   assert.equal(v.cumple, true);
   assert.deepEqual(v.ceros, [], 'sin ceros');
 }
 
-// 5) 29 de 30 = 96,7 % cumple; 24 de 30 = 80,0 % exacto NO (el requisito es «más de un 80 %»).
+// 5) El borde: el primer entero de «más del 80 %» cumple y el de justo debajo, no. Con 30 declaradas
+//    eso es 25/31 = 80,6 % (cumple) frente a 24/31 = 77,4 % (no cumple).
 {
-  const uno = [...completas(29, 1), { code: t.FREE_SOURCES[29].code, status: 'completed', cualificadas: 0 }];
+  const arriba = Math.floor(0.8 * N) + 1;
+  const uno = [...completas(arriba, 1), ...t.FREE_SOURCES.slice(arriba).map(s => ({ code: s.code, status: 'completed', cualificadas: 0 }))];
   const v = t.freeSourcesTally(uno);
-  assert.equal(v.pct, 96.7);
+  assert.equal(v.dando, arriba);
+  assert.equal(v.pct, Math.round((1000 * arriba) / N) / 10);
+  assert.ok(v.pct > 80, `${arriba}/${N} = ${v.pct} % supera el 80 %`);
   assert.equal(v.cumple, true);
-  assert.deepEqual(v.ceros, [t.FREE_SOURCES[29].code], 'el cero se nombra para poder diagnosticarlo');
-  const borde = t.freeSourcesTally([...completas(24, 1), ...t.FREE_SOURCES.slice(24).map(s => ({ code: s.code, status: 'completed', cualificadas: 0 }))]);
-  assert.equal(borde.pct, 80);
-  assert.equal(borde.cumple, false, '80,0 % no es «más de un 80 %»');
-  assert.equal(borde.ceros.length, 6);
+  assert.deepEqual(v.ceros, t.FREE_SOURCES.slice(arriba).map(s => s.code), 'cada cero se nombra para poder diagnosticarlo');
+  const borde = t.freeSourcesTally([...completas(arriba - 1, 1), ...t.FREE_SOURCES.slice(arriba - 1).map(s => ({ code: s.code, status: 'completed', cualificadas: 0 }))]);
+  assert.equal(borde.dando, arriba - 1);
+  assert.ok(borde.pct <= 80, `${arriba - 1}/${N} = ${borde.pct} % no supera el 80 %`);
+  assert.equal(borde.cumple, false, 'un punto por debajo del borde no es «más de un 80 %»');
+  assert.equal(borde.ceros.length, N - arriba + 1);
 }
 
-// 6) Una pasada de fondo (2 de 30) no puede declarar cumplimiento: la cobertura manda.
+// 6) Una pasada de fondo (2 de 31) no puede declarar cumplimiento: la cobertura manda.
 {
   const v = t.freeSourcesTally(completas(2, 3));
   assert.equal(v.medidas, 2);
-  assert.equal(v.total, 30);
-  assert.equal(v.cobertura, 6.7);
+  assert.equal(v.total, N);
+  assert.equal(v.cobertura, Math.round((1000 * 2) / N) / 10);
   assert.equal(v.pct, 100);
   assert.equal(v.cumple, null, 'sin cobertura no hay veredicto del 80 %');
   assert.match(v.warning, /cobertura/i);
@@ -90,7 +99,7 @@ const completas = (n, cual) => t.FREE_SOURCES.slice(0, n).map(s => ({ code: s.co
   assert.equal(v.medidas, 20);
   assert.equal(v.dando, 20);
   assert.deepEqual(v.ceros, [], 'una caída no se diagnostica como «cero»');
-  assert.equal(v.cumple, null, '20 de 30 medidas = 66,7 % de cobertura');
+  assert.equal(v.cumple, null, `20 de ${N} medidas: cobertura corta, sin veredicto`);
 }
 
 console.log('gratis.mjs: OK');

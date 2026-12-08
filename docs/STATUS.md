@@ -1,3 +1,44 @@
+## El 80 % se mide en la ventana de 7 días: 30/30 gratuitas dando (100 %), pasada fresca 29/30 (96,7 %) y las que no daban ahora dan — 2026-12-08
+
+- **Lo que se pidió**: que «siempre más del 80 %» se mida como dice la regla del repo —**ventana de 7 días**, denominador = **todas** las gratuitas declaradas— y que ninguna fuente declarada mienta sobre su estado.
+- **El dato nuevo del embudo** (*tested*, worker **`504db239-3224-438b-863f-484696ad00d1`**): `freeWindowTally()` (función pura, exportada en `__test`) lee `collection_runs` de los últimos **7 días** y publica `totales.fuentes_gratis.ventana_7d` = `{ventana_dias, desde, total, dando, pct, objetivo, cumple, sin_dato, ceros, warning}`. Una fuente sin dato en la ventana va a `sin_dato` y **cuenta como no cumplida**: nunca se omite.
+- **El chequeo** (`tests/engine/umbral_gratis.mjs`): evalúa esa ventana con el denominador declarado (`FREE_SOURCES.length`), borde estricto (**80,0 % exacto NO cumple**), y falla si `ventana_7d` no supera el 80 %, si su denominador no coincide con el catálogo o si el embudo se contradice. Bloque sintético sin red: ausencia = no cumplida, caída ≠ que dio, lo de fuera de la ventana no cuenta.
+- **Ventana de 7 días, dato real** (*verified*, `/api/funnel` 2026-12-08T11:57Z):
+
+  | gratuitas declaradas | dando en 7 días | porcentaje | ceros | sin dato |
+  |---|---|---|---|---|
+  | **30** | **30** | **100,0 %** | ninguno | ninguno |
+
+  `cumple: true`, `ventana_dias: 7`, `desde: 2026-12-01T11:57:40.703Z`.
+- **Pasada fresca** (*verified*, `run-471d4921-d7b2-4f70-bf19-6ce02a05febf`, `workflow_dispatch` 48054501210, 2026-12-08T11:55Z): **30 declaradas · 30 medidas (cobertura 100 %) · 29 dando = 96,7 %**. Cero único: `freelancer-closer`, con causa escrita (encargos de Freelancer.com, no empleos con cargo comercial).
+- **Qué gratuitas pasaron de «no daban» a «sí dan»** (*verified*, primera y última pasada de la ventana en D1; «antes» = `failed` o 0 cualificadas en la primera medición de la ventana):
+
+  | fuente | antes | ahora | pasadas en cero en la ventana |
+  |---|---|---|---|
+  | `freehire` | caída (0 en 90 de 117 mediciones) | **157** | 90 de 117 |
+  | `freehire-latam` | caída | **28** | 90 de 117 |
+  | `freehire-closer` | caída | **69** | 90 de 117 |
+  | `freehire-latam-closer` | caída | **75** | 90 de 117 |
+  | `himalayas-closer` | caída (HTTP 429) | **12** | 93 de 117 |
+  | `jobtoday-comercial-telefonico` | caída | **23** | 18 de 48 |
+  | `jobtoday-inmediato-ventas` | caída | **27** | 18 de 48 |
+  | `jobgether` | **0** en sus dos primeras pasadas | **8** | 92 de 94 |
+
+  Ocho fuentes, ninguna por retirada: siete venían de caídas reales (reintentos ya arreglados) y `jobgether` es una reconexión con rendimiento medido.
+- **Jobgether, reconectada y dando (tres fallos encadenados, con la causa a la vista)**: (1) su API **no publica descripción** (`/api/v1/jobs/<id>` 404; el listado solo trae id, título, empresa, url, ubicación, remoto, contrato, experiencia, funciones y fecha) y sin cuerpo el gate de idioma no puede verificar nada → **116 fichas aceptadas y 0 `idioma_ok`**; (2) el cuerpo **sí está** en la página de la oferta, así que el conector pide el detalle de las **8 más recientes con título en español** (presupuesto fijo, `detailBudget`) y lo extrae del HTML: **8 pedidas, 8 con cuerpo**; (3) el cuerpo se guardaba en `payload.description` pero `descriptionOf` lo lee de `raw`, y las 116 fichas ya estaban en el catálogo con una huella de contenido que no distinguía «sin cuerpo» de «con cuerpo»: se corrigió a `raw.description` y la huella de Jobgether incluye ahora si la ficha lleva cuerpo (`hashBody`), así que se reingieren y se evalúan. Resultado medido: **8 cualificadas** (antes 0).
+- **openradar, retirada con causa medida** (no por corazonada): **4 pasadas seguidas a cero** (11:06Z, 11:30Z, 11:41Z, 11:47Z) con **54 fichas aceptadas y 0 cualificadas**; los motivos lo explican (`no_comercial` 24, `sin_palabra_de_rol` 12, `mando` 10). Es un radar de vacantes generales, no una bolsa de perfiles comerciales; la búsqueda por términos (`setter`, `prospeccion`, `call center`) ya estaba puesta. El extractor se queda y sigue probado (`tests/engine/openradar.mjs`) para el día que el radar publique otra cosa; su ficha queda en `sourceCatalog.json` como **retirada con causa**.
+- **freelancer-closer, cero con causa y sin retirar**: 8 encargos aceptados y 0 cualificadas (la bolsa publica encargos, no empleos con cargo comercial). La causa está en el comentario del `SOURCES` y en el `note` del catálogo; no se retira sin criterio del propietario.
+- **Una retirada no es una mejora, y queda separado**: retirar reduce el denominador, no sube la cifra de fuentes que dan. openradar baja el catálogo de 31 a 30; **no** aparece en la tabla de «antes no daba y ahora sí». El porcentaje sube por Jobgether (8 cualificadas), no por la retirada.
+- **Rojo forzado** (*tested*, no afirmado):
+
+  ```
+  VERDE (dato real)  PASS  gratuitas dando ofertas en 7 días: 30/30 = 100 % > 80 %   exit=0
+  ROJO  (fixture)    AssertionError: 24 de 30 gratuitas dando ofertas en 7 días (80 %) — NO supera el 80 %
+                     exit=1   node tests/engine/umbral_gratis.mjs --fixture=/tmp/funnel-rojo.json
+  ```
+- **Coste declarado**: 153 subrequests de 1.000 (Jobgether 3 términos × 2 páginas + 8 detalles = 14; openradar −9 al retirarse). `tests/engine/subrequests.mjs` lo fija.
+- **Límites honestos**: (1) la ventana marca `dando` si la fuente cualificó **al menos una vez** en 7 días; `freelancer-closer` entra por una única cualificada dentro de la ventana y hoy vuelve a 0 con causa — el número de la última pasada (29/30) está al lado para que no se lea de más; (2) Jobgether rinde **8 por pasada** porque el detalle se paga con presupuesto fijo: subir ese presupuesto sube el coste declarado; (3) el chequeo depende de que `/api/funnel` responda: si no contesta en 3 intentos, falla con la causa.
+
 ## El 80 % deja de mirarse a mano: 30/30 gratuitas medidas, 29 dando (96,7 %) y un chequeo que falla si baja — 2026-12-08
 
 - **Lo que se pidió**: que «siempre más del 80 %» no dependa de una pasada ni de una lectura manual: medir de verdad las dos gratuitas que se caían, y que el repo falle si el porcentaje baja.

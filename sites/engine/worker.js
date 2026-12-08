@@ -24,6 +24,10 @@ const BACKGROUND_MIN_GAP_MS = 10 * 60 * 1000;
 // Objetivo del propietario (2026-12-07): MÁS del 80 % de las fuentes gratis dando ofertas cualificadas.
 // Vive aquí arriba porque la superficie de pruebas lo exporta y un `const` posterior quedaría en TDZ.
 const FUENTES_OBJETIVO_PCT = 80;
+// La regla del repo: una fuente «da» si dio al menos una oferta cualificada en los últimos 7 días. El
+// umbral del propietario se mide sobre ESA ventana, no sobre la última pasada (que puede ser de hace una
+// hora o de ayer y no dice nada del «siempre»).
+const FREE_WINDOW_DAYS = 7;
 // Cobertura mínima para que el porcentaje tenga veredicto. Las pasadas de fondo miden 2 fuentes y
 // aplazan el resto a propósito (`WAIT_UNTIL_MAX_SOURCES`), así que con 2 de 31 el «100 %» no dice
 // nada: medido en producción el 2026-12-07T22:37Z, el embudo publicó 2/2 = 100 % y ocultó que 29
@@ -63,6 +67,31 @@ const SEARCH_BANKS = { closer: CLOSER_TERMS, sdr: SDR_TERMS, cold_caller: COLD_T
 // 6 en Colombia («Ejecutivo de ventas»); `setter` 20/20/20; `closer` 6/17/11—. Los cuatro términos son
 // los que pidió el propietario; un `fetch` por término, el coste no cambia por añadir `ventas`.
 const WORKABLE_TERMS_ES = ['comercial', 'ventas', 'closer', 'setter'];
+// Jobgether: su feed SIN filtro es genérico y en inglés (por eso se retiró el 2026-12-07: el conector
+// pedía `/api/v1/jobs?limit=100`, sin `keyword`, y de ahí no salía una sola ficha en español). Medido en
+// vivo el 2026-12-08 con estos términos: 241 ofertas únicas en 6 búsquedas × 2 páginas, **237 con título
+// en español** («Closer de Ventas», «Setter B2B», «Ejecutivo de ventas», «Teleoperadores» en Perú,
+// Colombia, España). Seis términos rotan de tres en tres por día.
+const JOBGETHER_TERMS_ES = ['ventas', 'comercial', 'closer', 'setter', 'asesor comercial', 'teleoperador'];
+// Su API **no publica descripción** (verificado el 2026-12-08: `/api/v1/jobs/<id>` 404, y el listado solo
+// trae id/title/company/url/location/remote/contractType/experience/jobFunctions/postedAt). Sin cuerpo, el
+// gate de idioma no puede verificar nada: la primera pasada con la fuente conectada dio 116 fichas
+// aceptadas y **0** `idioma_ok`. El cuerpo sí está en la página de la oferta, así que se pide el detalle de
+// las que tienen título en español (las únicas que pueden cambiar de veredicto), con presupuesto acotado
+// —mismo criterio que Freelancer—. 8 detalles por pasada.
+const JOBGETHER_DETAIL_BUDGET = 8;
+// El cuerpo viene escapado dentro del HTML de la página (la ficha la pinta el cliente): se busca el bloque
+// de texto más largo entre comillas con saltos `\n`, que es la descripción real, no el chrome de la web.
+function jobgetherDescription(html) {
+  let best = '';
+  for (const m of String(html || '').matchAll(/"((?:[^"\\]|\\.){600,})"/g)) {
+    const raw = m[1];
+    if (!raw.includes('\\n')) continue;
+    const text = raw.replace(/\\n/g, ' ').replace(/\\"/g, '"').replace(/<[^>]*>/g, ' ').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim();
+    if (text.length > best.length && /ventas|comercial|cliente|equipo|experiencia/i.test(text)) best = text;
+  }
+  return best.slice(0, 20000);
+}
 // Freelancer: la lista devuelve `preview_description` vacío en la mayoría del inventario, pero el
 // detalle público sí trae el encargo completo. Solo se paga por las que pueden cambiar de veredicto
 // (título español): medido el 2026-12-07, los 2 títulos en español de las 85 fichas vivas devuelven
@@ -191,6 +220,11 @@ function fetchCost(source) {
   if (source.kind === 'workable') return (source.termsPerRun || 2) * 3;
   if (source.kind === 'smartrecruiters') return 2 + srDetailBudget(source);
   if (source.kind === 'freelancer') return (source.termsPerRun || 2) + freelancerDetailBudget(source);
+  // Jobgether: término propio en español × 2 páginas (dedupe por `id`). Sin reintento declarado: un 429
+  // se anota y el planificador reanuda la fuente en la pasada siguiente (no gasta el presupuesto dos veces).
+  if (source.kind === 'jobgether') return (source.termsPerRun || 3) * 2 + (source.detailBudget ?? JOBGETHER_DETAIL_BUDGET);
+  // openradar (RETIRADA del catálogo el 2026-12-08, ver el comentario de `sourceOpenradar`): su coste se
+  // queda calculado porque el extractor sigue probado por `tests/engine/openradar.mjs`, pero no se gasta.
   // openradar reintenta DOS veces un fallo transitorio (2026-12-05 y 2026-12-08: los tres términos del
   // día murieron con «The operation was aborted due to timeout», y al rato una petición suelta respondía
   // en menos de un segundo): tres peticiones por término.
@@ -421,6 +455,11 @@ const SOURCES = [
   // SIN CLAVE: verificado hoy, 200 y proyectos reales (`result.projects`), con presupuesto por rango.
   // Son ENCARGOS, no empleos con nómina: se ingieren con `salary: null` (el presupuesto va en `raw`,
   // nunca disfrazado de salario) y `raw.engagement: 'freelance'`. Los términos rotan por día.
+  // CERO CON CAUSA (medido el 2026-12-08 en las pasadas de 10:53Z y 11:06Z): 8 encargos aceptados y 0
+  // cualificadas. No es un conector roto: Freelancer.com publica ENCARGOS (presupuesto de proyecto), no
+  // empleos con cargo comercial, así que el gate de rol no tiene de dónde sacar una ficha. Se queda
+  // declarada —el propietario no ha pedido retirarla— y cuenta como no dadora en el 80 %. No se retira
+  // sin su criterio; retirarla tampoco sería una mejora, solo un denominador más pequeño.
   { code: 'freelancer-closer', name: 'Freelancer.com · closer (encargos)', kind: 'freelancer', terms: true, termsPerRun: 2 },
   // Añadidas 2026-11-08 tras sondear los 108 portales del operador (triage completo en STATUS 133).
   // Todas: 1 fetch, JSON/RSS legible y filtro de rol delante. Jobicy va por `marketing` porque
@@ -428,7 +467,6 @@ const SOURCES = [
   { code: 'jobicy-marketing', name: 'Jobicy · marketing', kind: 'jobicy', industry: 'marketing' },
   // openradar.fun (2026-11-18): sin clave, OpenAPI 3.1, vacantes y encargos de boards/RSS/Telegram con
   // el texto completo. 3 términos por pasada (rotan por día): es búsqueda por texto, 1 petición por término.
-  { code: 'openradar', name: 'openradar', kind: 'openradar', terms: true, termsPerRun: 3 },
   // Workable (2026-11-20): la bolsa pública de su ATS, con búsqueda global por término y país y **sin
   // clave**. Medición en vivo de ese día: «closer» 4 ofertas en España (entre ellas «Account Executive
   // - High Ticket Closer» de Huzzle), «comercial» 14 (Teleperformance Spain, EALDE Business School);
@@ -477,6 +515,13 @@ const SOURCES = [
   // `ats-greenhouse-feverup`, `ats-ashby-qonto`, `ats-greenhouse-stripe`, `virtualvocations`,
   // `jobgether`, `remotive-sales`, `workingnomads`, `jobspresso`, `workable-latam`.
   { code: 'remotojob', name: 'RemotoJOB', kind: 'rss', slug: 'https://remotojob.com/feed/' },
+  // Jobgether VUELVE el 2026-12-08 con búsqueda por término español. Estuvo retirada desde el 2026-12-07
+  // porque el conector pedía el feed genérico (`?limit=100`, sin `keyword`), que es inglés; con `keyword`
+  // hay inventario comercial en español (medido: 237 de 241 títulos en español). 3 términos × 2 páginas.
+  // `hashBody`: su API no trae descripción, así que la huella de contenido incluye si la ficha LLEVA cuerpo.
+  // Sin eso, las 116 fichas que entraron sin cuerpo en la primera pasada (2026-12-08, 11:30Z) cuentan como
+  // «duplicado» y nunca se vuelven a evaluar con el cuerpo que sí se extrae de la página de la oferta.
+  { code: 'jobgether', name: 'Jobgether · ventas', kind: 'jobgether', terms: true, termsPerRun: 3, termsList: JOBGETHER_TERMS_ES, hashBody: true },
   // Dos gratuitas del catálogo que el panel daba por «fuera del cloud» y sí responden (2026-11-12):
   // We Work Remotely (RSS de ventas, 200) y RemoteOK (API por tags, 200). Son en inglés: aportan volumen
   // y algún rol comercial, pero pasan por el mismo gate de idioma.
@@ -1080,24 +1125,72 @@ const RSS_FIELD = {
 // API con token o feeds que devuelven artículos de blog en vez de ofertas (SkipTheDrive).
 // Todas pasan por el mismo filtro de rol (`isProfileCandidate`): lo descartado se cuenta.
 async function sourceJobgether(source = {}) {
-  // JSON compacto con paginación (`jobs`, `pagination`). Verificado 2026-11-08.
-  const data = JSON.parse(await fetchText('https://jobgether.com/api/v1/jobs?limit=100', 15000, { retry: 1 }));
-  const out = [];
-  for (const j of (data.jobs || [])) {
-    if (!j?.title) continue;
-    const company = typeof j.company === 'string' ? j.company : (j.company?.name ?? null);
-    const payload = {
-      title: j.title, company,
-      location: [j.location, j.remote ? 'remoto' : null].filter(Boolean).join(' · ') || null,
-      url: j.url ?? null, salary: null,
-      posted_at: j.postedAt ? new Date(j.postedAt).toISOString() : null,
-      raw: j,
-    };
-    if (!payload.url) { countFiltered(source.code, 'sin_url'); continue; }
-    const discard = discardReason(payload);
-    if (discard) { countFiltered(source.code, discard); continue; }
-    out.push({ external_id: String(j.id ?? j.url), payload });
+  // JSON compacto con paginación (`jobs`, `pagination{page,limit,hasMore}`). Verificado 2026-11-08 y
+  // el 2026-12-08: `keyword` filtra de verdad (el feed sin `keyword` es genérico y en inglés), y sin él
+  // esta fuente no tiene sentido para el producto. Se piden los términos propios en español, dos páginas
+  // por término (25 por página) y se deduplica por `id`, que es el mismo en todas las búsquedas.
+  const terms = Array.isArray(source.termsList) && source.termsList.length
+    ? fixedTerms(source.termsList, source.termsPerRun || 3)
+    : pickTerms(source.termsPerRun || 3);
+  const seen = new Set(); const out = []; const errors = [];
+  for (const term of terms) {
+    for (let page = 1; page <= 2; page++) {
+      try {
+        const data = JSON.parse(await fetchText(`https://jobgether.com/api/v1/jobs?keyword=${encodeURIComponent(term)}&limit=25&page=${page}`, 15000));
+        for (const j of (data.jobs || [])) {
+          if (!j?.title) continue;
+          const external = String(j.id ?? j.url ?? '');
+          if (!external || seen.has(external)) continue;
+          const company = typeof j.company === 'string' ? j.company : (j.company?.name ?? null);
+          const payload = {
+            title: j.title, company,
+            location: [j.location, j.remote ? 'remoto' : null].filter(Boolean).join(' · ') || null,
+            url: j.url ?? null, salary: null,
+            posted_at: j.postedAt ? new Date(j.postedAt).toISOString() : null,
+            raw: { ...j, search_term: term },
+          };
+          if (!payload.url) { countFiltered(source.code, 'sin_url'); continue; }
+          const discard = discardReason(payload);
+          if (discard) { countFiltered(source.code, discard); continue; }
+          seen.add(external);
+          out.push({ external_id: external, payload });
+        }
+        if (!data.pagination?.hasMore) break;
+      } catch (error) {
+        // Un término caído no esconde los demás; si caen TODOS, la fuente se declara caída con la causa.
+        errors.push(`${term}#${page}: ${String(error?.message || error).slice(0, 80)}`);
+        break;
+      }
+    }
   }
+  if (errors.length && !out.length) throw new Error(`ningún término respondió (${errors[0]})`);
+  // El cuerpo se pide solo a las fichas con título en español: son las únicas que pueden pasar el gate y
+  // se paga un presupuesto fijo por pasada (`detailBudget`), no una petición por ficha.
+  const budget = source.detailBudget ?? JOBGETHER_DETAIL_BUDGET;
+  // Se pide el cuerpo a las MÁS RECIENTES con título en español: la superficie descarta a los 10 días, así
+  // que el presupuesto de detalle se gasta donde puede servir (medido el 2026-12-08: con las 8 primeras del
+  // orden del feed, 6 pasaron el idioma y 0 la frescura; el orden del feed no es el de fecha).
+  const pool = out
+    .filter(o => spanishTitleGate(o.payload.title) && !o.payload.raw?.description)
+    .sort((a, b) => (Date.parse(b.payload.posted_at ?? 0) || 0) - (Date.parse(a.payload.posted_at ?? 0) || 0));
+  const conTituloEs = pool.slice(0, budget);
+  let pedidos = 0; let conCuerpo = 0; let fallo = null;
+  for (const candidate of conTituloEs) {
+    pedidos += 1;
+    try {
+      const html = await fetchText(candidate.payload.url, 20000);
+      const body = jobgetherDescription(html);
+      // `descriptionOf` lee el cuerpo de `raw` (no de `payload.description`): si solo se pusiera en el segundo,
+      // el gate seguiría viendo un anuncio sin texto y la fuente daría 0 con 8 cuerpos ya descargados.
+      if (body) { candidate.payload.raw = { ...candidate.payload.raw, description: body }; candidate.payload.description = body; conCuerpo += 1; }
+      else if (!fallo) fallo = `sin cuerpo extraíble (${html.length} B)`;
+    } catch (error) {
+      if (!fallo) fallo = String(error?.message ?? error).slice(0, 120);
+    }
+  }
+  // Se publica en la fila de la fuente (`note`): sin esto, «0 idioma_ok» no distingue «la fuente no trae
+  // cuerpo» de «la petición del detalle falló», y no se puede decidir con datos.
+  if (pedidos) setNote('jobgether', `Detalle del cuerpo: ${pedidos} pedidas, ${conCuerpo} con cuerpo${fallo ? `; primer fallo: ${fallo}` : ''}`);
   return out.slice(0, MAX_ITEMS_PER_SOURCE);
 }
 
@@ -1186,6 +1279,12 @@ async function sourceArbeitnow() {
   } }));
 }
 
+// openradar.fun — RETIRADA del catálogo el 2026-12-08 con causa medida, no por corazonada: 4 pasadas
+// seguidas (11:06Z, 11:30Z, 11:41Z y 11:47Z) trajeron 54 fichas aceptadas y **0 cualificadas**, y el motivo
+// de cada descarte lo dice todo (`no_comercial` 24, `sin_palabra_de_rol` 12, `mando` 10): es un radar de
+// vacantes generales, no una bolsa de perfiles comerciales. La búsqueda por términos (`setter`,
+// `prospeccion`, `call center`) ya se probó y no cambia el inventario. El extractor se queda —y sigue
+// probado— para el día que el radar publique otra cosa; encenderla otra vez exige una medición nueva.
 // openradar.fun (2026-11-18): API pública sin clave (OpenAPI 3.1 en /openapi.json) que mezcla vacantes
 // y encargos de boards, RSS y Telegram. `q` busca en título Y texto; `limit` llega a 500. Medido ese día
 // con 10 términos del vocabulario: 317 leads únicos, 75 con perfil comercial y, entre ellos, closers y
@@ -1426,7 +1525,7 @@ async function sourceJobspresso(source) {
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
 export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
-  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, pickMeasuredRun, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, pickMeasuredRun, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -3227,7 +3326,13 @@ async function ingestBatch(db, source, candidates, known, tally = null) {
     const p = candidate.payload;
     // Sin título o enlace no hay oferta verificable y no se escribe nada; aun así se cuenta (rechazado),
     // que es justo el descarte que antes ocurría en silencio.
-    const contentHash = p?.title && p?.url ? await sha256(JSON.stringify({ t: p.title, c: p.company, u: p.url })) : null;
+    // `hashBody` (solo fuentes cuyo API no publica descripción): la huella distingue «sin cuerpo» de «con
+    // cuerpo», para que una ficha que ahora sí trae texto se re-evalúe en vez de quedarse de duplicada.
+    const contentHash = p?.title && p?.url
+      ? await sha256(JSON.stringify(source?.hashBody
+        ? { t: p.title, c: p.company, u: p.url, d: p.description ? 1 : 0 }
+        : { t: p.title, c: p.company, u: p.url }))
+      : null;
     const step = ingestStep(p, candidate.external_id, contentHash, known, captured);
     if (tally) countIngest(tally, step, step === 'rechazado' ? rejectReason(p) : null);
     if (step === 'rechazado' || step === 'duplicado') continue;
@@ -12716,6 +12821,49 @@ function sourcesThreshold(sources = [], objetivo = FUENTES_OBJETIVO_PCT, cobertu
 // denominador: una pasada de fondo que midió 2 fuentes no puede publicar «100 %» (mismo error que el
 // guardián general ya corrige en 2026-12-07). `ceros` nombra las que terminaron sin una sola ficha
 // cualificada —son las que hay que diagnosticar una a una, nunca las caídas ni las no medidas—.
+//
+// La versión de 7 DÍAS (`freeWindowTally`): recorre las pasadas dentro de la ventana y pregunta, por cada
+// fuente declarada, si alguna vez dio. Una fuente sin dato en la ventana **no se omite**: pesa como no
+// cumplida y se nombra en `sin_dato`, porque el propietario pidió que el denominador sean todas las
+// declaradas. `dando` solo cuenta fuentes con una pasada `completed` y `cualificadas > 0`.
+function freeWindowTally(rows = [], { days = FREE_WINDOW_DAYS, objetivo = FUENTES_OBJETIVO_PCT, ahora = Date.now() } = {}) {
+  const desde = ahora - days * 86400000;
+  const porCodigo = new Map();
+  for (const row of rows || []) {
+    const t = Date.parse(row?.created_at ?? '');
+    if (!Number.isFinite(t) || t < desde) continue;
+    let parsed = [];
+    try { parsed = JSON.parse(row.sources) || []; } catch { parsed = []; }
+    for (const item of parsed) {
+      if (!item?.code) continue;
+      const cur = porCodigo.get(item.code) ?? { dado: false, corridas: 0, ultimo: null, mejor: 0 };
+      cur.corridas += 1;
+      if (!cur.ultimo || t > Date.parse(cur.ultimo)) cur.ultimo = row.created_at;
+      if (item.status === 'completed' && Number(item.cualificadas) > 0) {
+        cur.dado = true;
+        cur.mejor = Math.max(cur.mejor, Number(item.cualificadas) || 0);
+      }
+      porCodigo.set(item.code, cur);
+    }
+  }
+  const filas = FREE_SOURCES.map(s => {
+    const d = porCodigo.get(s.code);
+    return { code: s.code, dado: Boolean(d?.dado), corridas: d?.corridas ?? 0, ultimo: d?.ultimo ?? null, mejor: d?.mejor ?? 0, sin_dato: !d };
+  });
+  const total = filas.length;
+  const dando = filas.filter(f => f.dado).length;
+  const pct = total ? Math.round((1000 * dando) / total) / 10 : null;
+  const sinDato = filas.filter(f => f.sin_dato).map(f => f.code);
+  const ceros = filas.filter(f => !f.dado && !f.sin_dato).map(f => f.code);
+  return {
+    ventana_dias: days, desde: new Date(desde).toISOString(), total, dando, pct, objetivo,
+    cumple: pct !== null && pct > objetivo,
+    sin_dato: sinDato, ceros,
+    warning: pct !== null && !(pct > objetivo)
+      ? `Ventana de ${days} días: ${dando}/${total} gratuitas dando ofertas (${pct} %) no supera el ${objetivo} %`
+      : null,
+  };
+}
 function freeSourcesTally(rows = [], objetivo = FUENTES_OBJETIVO_PCT, coberturaMin = FUENTES_COBERTURA_MIN_PCT) {
   const byCode = new Map((rows || []).filter(r => r?.code).map(r => [r.code, r]));
   const declared = FREE_SOURCES.map(s => byCode.get(s.code) ?? { code: s.code, status: 'missing', cualificadas: null });
@@ -13239,6 +13387,11 @@ async function funnelPayload(env) {
   // objetivo («más de un 80 % de las gratuitas dando»). `ceros` son las que terminaron sin una sola ficha
   // cualificada: esas se diagnostican una a una, y una caída no aparece aquí.
   const gratis = freeSourcesTally(sources.map(s => ({ code: s.code, status: s.run_status, cualificadas: s.cualificadas })));
+  // La cifra del «siempre»: ventana de 7 días sobre el catálogo declarado. Se lee de `collection_runs`
+  // (una consulta barata, con el corte por fecha en SQL) y se calcula con la misma regla que el test.
+  const windowRows = await db.prepare('SELECT id, created_at, sources FROM collection_runs WHERE org_id=? AND created_at >= ? ORDER BY created_at DESC LIMIT 150')
+    .bind(ORG, new Date(Date.now() - FREE_WINDOW_DAYS * 86400000).toISOString()).all();
+  const ventana = freeWindowTally(windowRows?.results ?? []);
   return {
     engine: 'closer-ia-ops-engine', org: ORG,
     generated_at: now(),
@@ -13260,6 +13413,8 @@ async function funnelPayload(env) {
       fuentes_gratis: {
         total: gratis.total, medidas: gratis.medidas, dando: gratis.dando, ceros: gratis.ceros,
         pct: gratis.pct, cumple_80: gratis.cumple, cobertura_pct: gratis.cobertura, alerta: gratis.warning,
+        // El «siempre» del propietario: mismas declaradas como denominador, pero sobre 7 días.
+        ventana_7d: ventana,
       },
       // Qué pasada sostiene la cifra: sin esto, «96,8 %» no dice de cuándo es ni sobre cuántas.
       medicion: postRun ? { run_id: postRun.id, created_at: postRun.created_at ?? null, medidas: umbral.medidas, total: umbral.total, cobertura_pct: umbral.cobertura } : null,

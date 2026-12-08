@@ -35,7 +35,9 @@ ATS_NOTE = 'Tablero ATS público de la empresa, según la watchlist. La oferta s
 CLOUD_OPERATIONAL = {
     'freehire': {'acquisition_method': 'API v1 + ruta de datos', 'validation_status': 'Conector operativo'},
     'freelancer': {'requires': 'none', 'acquisition_method': 'API pública de proyectos', 'validation_status': 'Conector operativo',
-                   'note': 'Encargos, no empleos: presupuesto del proyecto, sin salario. Se recoge por la API pública, sin clave.',
+                   'note': 'Encargos, no empleos: presupuesto del proyecto, sin salario. Se recoge por la API pública, sin clave. '
+                           'Cero con causa (medido el 2026-12-08): 8 encargos aceptados y 0 cualificadas en la ventana — no es un fallo del '
+                           'conector, es que la bolsa no publica empleos con cargo comercial. No se retira sin criterio del propietario.',
                    'upstream_filters': []},
     'jobgether': {'requires': 'none', 'acquisition_method': 'Feed público', 'validation_status': 'Conector operativo',
                   'note': 'Remoto con filtro por país: se recoge del feed público del motor, sin clave.', 'upstream_filters': []},
@@ -59,8 +61,13 @@ BACKEND_ONLY = {
 # Fuentes que el cloud recoge y el backend local no tiene: se añaden con su ficha completa.
 CLOUD_ADDED = [
     {'code': 'openradar', 'name': 'openradar', 'category': 'Internacional', 'website': 'https://openradar.fun',
-     'acquisition_method': 'API pública (OpenAPI 3.1)', 'validation_status': 'Conector operativo', 'requires': 'none',
-     'note': 'Vacantes y encargos de boards, RSS y Telegram, con el texto completo y sin clave. `q` busca en título y texto; 3 términos por pasada, rotando por día. Medido el 2026-11-18: closers y setters en español entre los resultados.',
+     'acquisition_method': 'API pública (OpenAPI 3.1)', 'requires': 'none',
+     'validation_status': 'Retirada del motor (2026-12-08): 54 fichas por pasada y 0 cualificadas en 4 pasadas seguidas',
+     'note': 'Vacantes y encargos de boards, RSS y Telegram, con el texto completo y sin clave. Se retiró del motor el 2026-12-08 '
+             'con la causa medida: 54 fichas aceptadas y 0 cualificadas en cuatro pasadas consecutivas, con los descartes explicados '
+             '(24 no comerciales, 12 sin palabra de rol, 10 de mando). Es un radar de vacantes generales, no una bolsa de perfiles '
+             'comerciales; la búsqueda por términos ya estaba puesta y no cambia el inventario. Retirar no mejora el porcentaje: '
+             'baja el denominador, no sube la cifra de fuentes que dan ofertas.',
      'upstream_filters': ['Búsqueda por texto', 'Tipo vacante/encargo', 'Remoto o presencial']},
     {'code': 'ats-greenhouse-feverup', 'name': 'Fever · Greenhouse', 'category': 'Empresas',
      'website': 'https://boards-api.greenhouse.io/v1/boards/feverup/jobs', 'acquisition_method': 'ATS público por empresa',
