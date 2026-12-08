@@ -1,3 +1,20 @@
+## Coste declarado por resultado en Jobgether y Get on Board, y la ventana sin duplicar la regla — 2026-12-08
+
+- **Lo que se pidió**: añadir Jobgether (`/api/v1/jobs` con abanico de términos en español, dedupe por id) y Get on Board por categoría Sales, «cada uno con su coste por resultado declarado».
+- **Los dos conectores ya estaban conectados y midiendo**; lo que faltaba era el coste declarado y que el abanico de Jobgether fuese el pedido: ahora es **ventas, comercial, closer, setter, asesor, teleoperador** (`asesor` cubre «asesor comercial»; medido el 2026-12-08: `asesor` → 50 únicas / 50 con título español, `asesor comercial` → 50 / 50, así que se queda el corto). Get on Board pide la **categoría `sales`** de la API v0: 2 páginas × 50.
+- **Coste por resultado, calculado y publicado** (*tested*): `declaredCost()` = `fetchCost` ÷ capacidad declarada (páginas × tamaño de página + 1 por detalle) y se publica por fuente en `/api/status` → `subrequests.coste_por_oferta`:
+
+  | conector | peticiones/pasada | huecos | subrequests por oferta |
+  |---|---|---|---|
+  | Jobgether (3 términos × 2 páginas × 25 + 8 detalles) | 14 | 158 | **0,089** |
+  | Get on Board (`sales`, 2 × 50) | 2 | 100 | **0,020** |
+
+  No se escribe a mano: `tests/engine/subrequests.mjs` fija las dos cifras y exige `null` (no 0) cuando una fuente no declara capacidad.
+- **Pasada fresca con el abanico nuevo** (*verified*, `workflow_dispatch` 48060819493, worker `81f8be92`): `jobgether` **86 fichas → 8 cualificadas** (términos `setter`, `asesor`, `teleoperador`; sin nota de diagnóstico, porque las 8 fichas con título español trajeron cuerpo) y `getonbrd` **89 fichas → 20 cualificadas**.
+- **Limpieza incluida en el mismo commit**: la ventana de 7 días ya no reimplementa el 80 % (usa `sourcesThreshold`), deja de calcular tres agregados que no publicaba, el cuerpo de Jobgether vive solo en `raw.description` (la segunda copia fue el fallo que dio 0 con cuerpos descargados) y la nota «Detalle del cuerpo» solo se escribe cuando el detalle falla. Neto: −8 líneas en `worker.js`.
+- **Tests y CI** (*tested*): `tests/engine` **41/41**, export **3/3**, app (`sourcekinds`, `source-routes`, `companypages`) OK; CI `quality` **success** sobre `abeaa5a` (`verify` + `web-admin`).
+- **Límites honestos**: (1) el coste es por **hueco de oferta** que la pasada puede traer, no por oferta cualificada — cuálificadas y huecos no son lo mismo; (2) en la pasada de cron de las 12:33Z `workable-es` y `workable-latam` cayeron con **HTTP 429** («ningún término respondió»), así que esa pasada midió 28/30 (27 dando, 96,4 %): es el límite por IP de Workable, ya paceado, no un cambio de este incremento — la ventana de 7 días sigue en **30/30 = 100 %**; (3) Jobgether rinde 8 por pasada por el presupuesto de detalle.
+
 ## El 80 % se mide en la ventana de 7 días: 30/30 gratuitas dando (100 %), pasada fresca 29/30 (96,7 %) y las que no daban ahora dan — 2026-12-08
 
 - **Lo que se pidió**: que «siempre más del 80 %» se mida como dice la regla del repo —**ventana de 7 días**, denominador = **todas** las gratuitas declaradas— y que ninguna fuente declarada mienta sobre su estado.
