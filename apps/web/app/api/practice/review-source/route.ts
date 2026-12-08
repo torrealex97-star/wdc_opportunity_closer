@@ -231,13 +231,13 @@ export async function POST(request: NextRequest) {
       if (!(file instanceof File)) return Response.json({ detail: 'Falta el archivo de audio.' }, { status: 422, headers: noStore });
       const transcribed = await transcribe(file);
       if (!transcribed.ok) return Response.json({ detail: transcribed.detail }, { status: 422, headers: noStore });
-      if (!hasModelKey()) return providerFailure('missing_key', 'La separación de hablantes');
+      if (!(await hasModelKey())) return providerFailure('missing_key', 'La separación de hablantes');
       const labeled = await labelSpeakers(transcribed.text);
       if (!labeled.ok) return Response.json({ detail: labeled.detail }, { status: 422, headers: noStore });
       return Response.json({ transcript: labeled.transcript, source: 'audio' }, { headers: noStore });
     }
     const body = await request.json().catch(() => ({})) as { url?: unknown; text?: unknown };
-    if (!hasModelKey()) return providerFailure('missing_key', 'La revisión de llamadas');
+    if (!(await hasModelKey())) return providerFailure('missing_key', 'La revisión de llamadas');
     let raw: string;
     let source: 'texto' | 'enlace';
     if (typeof body.url === 'string' && body.url.trim()) {

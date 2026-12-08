@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   const auth = await authenticateStudent(request);
   if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
-  if (!hasModelKey()) return providerFailure('missing_key', FEATURE);
+  if (!(await hasModelKey())) return providerFailure('missing_key', FEATURE);
 
   let body: { questions?: unknown; include_profile?: unknown; application_id?: unknown };
   try { body = await request.json(); } catch { return Response.json({ detail: 'Cuerpo no válido' }, { status: 422 }); }

@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
   if (body.mode === 'review') {
     const parsed = parseCallTranscript(body.transcript);
     if (!parsed.ok) return Response.json({ detail: parsed.detail }, { status: 422 });
-    if (!hasModelKey()) return providerFailure('missing_key', 'La evaluación de llamadas');
+    if (!(await hasModelKey())) return providerFailure('missing_key', 'La evaluación de llamadas');
     const criteria = await loadPracticeConfig();
     if (budget.spend(`ip:${clientIp(request.headers)}`, IP_DAILY_TURNS) === null || budget.spend('global', DAILY_TURNS) === null) {
       return Response.json({ detail: 'La evaluación de llamadas ha llegado a su límite de hoy. Vuelve mañana.' }, { status: 429 });
@@ -132,7 +132,7 @@ export async function POST(request: NextRequest) {
     return setCookies?.length ? withCookies(response, setCookies) : response;
   };
 
-  if (!hasModelKey()) return providerFailure('missing_key', 'La sala de práctica');
+  if (!(await hasModelKey())) return providerFailure('missing_key', 'La sala de práctica');
   // Los criterios son los del panel (o los de las skills si aún no se ha guardado nada).
   const criteria = await loadPracticeConfig();
   const ip = clientIp(request.headers);

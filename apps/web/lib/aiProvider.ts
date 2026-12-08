@@ -22,10 +22,19 @@ export type ModelCall = {
   schema?: { name: string; schema: unknown };
 };
 
-export const hasModelKey = () => Boolean(process.env.GROQ_API_KEY);
+// La clave: la variable de entorno manda; si falta, vale la guardada (cifrada) en Integraciones. Así la sala
+// funciona con la clave que el dueño ya pegó en el panel, sin exigir también la variable en el despliegue.
+type KeyReader = () => Promise<string | null>;
+const savedKey: KeyReader = async () => (await import('./integrations')).getSecret('groq');
+export async function modelKey(read: KeyReader = savedKey): Promise<string | null> {
+  const env = process.env.GROQ_API_KEY;
+  if (env) return env;
+  try { return (await read()) || null; } catch { return null; }
+}
+export const hasModelKey = async (read?: KeyReader) => Boolean(await modelKey(read));
 
 export async function callModel({ model, messages, temperature, maxTokens, schema }: ModelCall): Promise<{ ok: true; content: string } | { ok: false; error: ProviderFailure }> {
-  const key = process.env.GROQ_API_KEY;
+  const key = await modelKey();
   if (!key) return { ok: false, error: 'missing_key' };
   try {
     const response = await fetch(`${BASE}/chat/completions`, {

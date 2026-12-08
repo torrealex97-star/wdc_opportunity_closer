@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   const prepared = prepare(body.question, context);
   if (!prepared.ok) return Response.json({ detail: prepared.detail, in_programme: false }, { status: 422 });
 
-  if (!hasModelKey()) return providerFailure('missing_key', FEATURE);
+  if (!(await hasModelKey())) return providerFailure('missing_key', FEATURE);
   const perStudent = auth.ok;
   const who = perStudent ? `student:${auth.student.user_id}` : `ip:${clientIp(request.headers)}`;
   const cap = perStudent ? STUDENT_DAILY_CALLS : IP_DAILY_CALLS;
