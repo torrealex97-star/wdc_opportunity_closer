@@ -64,8 +64,23 @@ try {
     const rows = await t.sourceFreelancer({ code: 'freelancer-closer', termsPerRun: 1 });
     assert.equal(t.countQualified(rows), 1, 'con cuerpo español la oferta pasa los gates');
   }
+  // 4) Jobicy: su API SÍ trae `jobDescription` y el extractor no lo mapeaba, así que el gate nunca veía
+  //    cuerpo y la fuente solo podía aprobar por título. Medido el 2026-12-08: 10 fichas, 0 con cuerpo.
+  {
+    globalThis.fetch = async () => new Response(JSON.stringify({ jobs: [{
+      id: 778899, jobTitle: 'Comercial de ventas', companyName: 'Acme', jobGeo: 'Anywhere',
+      url: 'https://jobicy.com/jobs/778899-comercial', pubDate: new Date().toISOString(),
+      jobDescription: '<p>Buscamos comercial para cerrar ventas con clientes en español; experiencia en prospección.</p>',
+      jobExcerpt: 'Buscamos comercial para cerrar ventas…',
+    }] }), { status: 200 });
+    const rows = await t.sourceJobicy({ code: 'jobicy-marketing' });
+    assert.equal(rows.length, 1);
+    assert.match(t.descriptionOf(rows[0].payload), /cerrar ventas/i, 'descriptionOf ve el jobDescription de Jobicy');
+    assert.equal(rows[0].payload.raw.description, rows[0].payload.raw.jobDescription, 'el cuerpo se mapea explícito en raw.description');
+    assert.ok(t.spanishBodyGate(t.descriptionOf(rows[0].payload)), 'y el gate lo acepta: es cuerpo en español');
+  }
 } finally {
   globalThis.fetch = realFetch;
 }
 
-console.log('cuerpos: 3 bloques OK');
+console.log('cuerpos: 4 bloques OK');

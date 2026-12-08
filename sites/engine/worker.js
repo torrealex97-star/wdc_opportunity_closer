@@ -1321,11 +1321,16 @@ async function sourceJobicy(source = {}) {
   const out = [];
   for (const j of (data.jobs || [])) {
     if (!j?.jobTitle || !j.url) continue;
+    // El cuerpo SÍ viene en la API (`jobDescription`, verificado 2026-12-08: 6.587 caracteres) y el
+    // extractor lo tiraba: `raw: j` no dejaba `raw.description`, que es lo único que lee `descriptionOf`.
+    // Por eso el gate de idioma solo podía aprobar por título y la fuente daba 0 con 10 fichas medidas
+    // (10 fichas, 0 con cuerpo, 0 `idioma_ok` en la pasada del 2026-12-08T17:19Z).
+    const body = j.jobDescription || j.jobExcerpt || null;
     const payload = {
       title: j.jobTitle, company: j.companyName ?? null,
       location: j.jobGeo ?? null, url: j.url, salary: null,
       posted_at: j.pubDate ? new Date(j.pubDate).toISOString() : null,
-      raw: j,
+      raw: body ? { ...j, description: body } : j,
     };
     if (!payload.url) { countFiltered(source.code, 'sin_url'); continue; }
     const discard = discardReason(payload);
