@@ -659,8 +659,11 @@ const SOURCES = [
 //     `/empleos/javascript`, pero **cada tarjeta enlaza a `linkedin.com/jobs/view`**: leerlo sería scraping de
 //     LinkedIn, que sus términos prohíben.
 //   · El feed no son ofertas o no las sirve en el HTML (5): `tecnoempleo` (200, pero el listado se pinta por JS
-//     —«Comercial (21)» es un filtro— y sus tres rutas RSS dan 404), `marketinghire` (`/feed/` = blog de 12
-//     artículos, `/jobs` 404), `skipthedrive` (blog; `/jobs/` 404), `remoteworkhub` (`/rss/` = guías),
+//     —«Comercial (21)» es un filtro— y sus tres rutas RSS dan 404), `marketinghire` (`/feed/` = 12 artículos de
+//     blog y `?post_type=job_listing` devuelve los MISMOS 12; su tablero real es `jobs.marketinghire.com`, sin
+//     feed —`/rss` = 403 de «Momentive Careers»— y sus seis fichas del sitemap son direcciones de marketing en
+//     Downey (CA), Charlotte (NC) y Lemont (IL): inglés y EE. UU., cero señal en español), `skipthedrive`
+//     (blog; `/jobs/` 404), `remoteworkhub` (`/rss/` = guías),
 //     `remoters` (`/feed/` = blog).
 //   · Cerradas al motor por Cloudflare (5) —403 «Just a moment…» en todas sus rutas—: `onlymarketingjobs`,
 //     `jobrack`, `themuse`, `workana`, `jobleads`. `pangian` ni eso: `/feed/` devuelve un lander de 114 B.
