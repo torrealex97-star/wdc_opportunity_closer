@@ -153,6 +153,8 @@ exigir('gratuitas dando ofertas en 7 días (denominador: todas las declaradas)',
 
 // 5) Coherencia: si el motor ya dice que no cumple, aquí no puede pasar; y lo que no tiene dato se dice.
 if (ventana.cumple === false) assert.fail(`la ventana declara cumple=false (${ventana.dando}/${ventana.total})`);
+const sinDato = ventana.sin_dato || [];
+const pasada = funnel?.totales?.medicion || {};
 
 // 6) La COBERTURA de la pasada medida, al 100 % (2026-12-08). El propietario no pidió solo que el
 //    porcentaje pase del 80 %: pidió que la pasada mida TODAS las gratuitas declaradas. La pasada de
@@ -162,8 +164,6 @@ assert.ok(pasada?.run_id, 'el embudo publica qué pasada sostiene la cifra (`tot
 assert.equal(Number(pasada.total), N, `la pasada medida declara ${pasada.total} fuentes y el worker ${N}`);
 assert.equal(Number(pasada.medidas), N,
   `la pasada medida cubrió ${pasada.medidas} de ${pasada.total} gratuitas: la cobertura tiene que ser del 100 % (una fuente que cae se reintenta en la misma pasada)`);
-const sinDato = ventana.sin_dato || [];
-const pasada = funnel?.totales?.medicion || {};
 console.log(`      ventana: ${ventana.desde} → ahora · ceros: ${(ventana.ceros || []).join(', ') || 'ninguno'} · sin dato: ${sinDato.join(', ') || 'ninguno'}`);
 console.log(`      última pasada: ${pasada.run_id || '—'} · ${pasada.created_at || '—'} · medidas ${gratis.medidas}/${gratis.total} · dando ${gratis.dando}/${gratis.total} (${gratis.pct} %)`);
 console.log(`      cobertura de la pasada: ${pasada.medidas}/${pasada.total} (100 % exigido)`);
