@@ -40,8 +40,8 @@ export default function Page() {
     <h2>5. Práctica por voz</h2>
     <ul>
       <li><strong>Dictado y lectura en voz alta:</strong> los ofrece tu navegador; ver la política de privacidad.</li>
-      <li><strong>Voz continua con inteligencia artificial</strong> (cuando se active): necesitas un consentimiento propio y retirable, separado de estos términos. Hay un <strong>límite de 10 minutos al día</strong> por persona; al llegar la sesión se corta y se te avisa.</li>
-      <li>No grabes ni compartas conversaciones de otras personas sin su permiso. Una voz de IA puede equivocarse o sonar distinta de un cliente real. <strong>Hoy la voz continua no está activa.</strong></li>
+      <li><strong>Llamada de voz continua con inteligencia artificial:</strong> al acceder a la plataforma se te pide una casilla propia para aceptarla (puedes seguir sin ella, practicando por escrito o con el dictado). Si la aceptas, tu voz se envía en directo a un proveedor de voz que la convierte en texto y genera la respuesta hablada; no guardamos tu audio y sí el texto de la conversación y la nota para darte feedback, que puedes borrar desde tu perfil. Hay un <strong>límite de 10 minutos al día</strong> por persona; al llegar la sesión se corta y se te avisa. Puedes retirar el consentimiento cuando quieras desde tu perfil o en la propia sala, sin penalización.</li>
+      <li>No grabes ni compartas conversaciones de otras personas sin su permiso. Una voz de IA puede equivocarse o sonar distinta de un cliente real. La llamada de voz solo está disponible cuando el equipo la activa.</li>
     </ul>
 
     <h2>6. Candidaturas</h2>

@@ -13,6 +13,7 @@ import type { OrbState } from './JarvisOrb';
 import { useVoiceInput } from './useVoiceInput';
 import { useVoiceCall } from './useVoiceCall';
 import VoiceCallPanel from './VoiceCallPanel';
+import VoiceConsentBox from './VoiceConsentBox';
 import { isEcho } from '../lib/voiceEcho';
 import { analyzeSignals } from '../lib/practiceSignals';
 import { MIN_AXIS_SAMPLES, nextPractice, type NextPracticeChoice } from '../lib/nextPractice';
@@ -174,6 +175,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   const usedVoice = useRef(false);
   // Llamada continua: lo que se dice se añade a la conversación (así el feedback final funciona igual que con texto).
   const [callAvailable, setCallAvailable] = useState(false);
+  const [needsConsent, setNeedsConsent] = useState(false);
   const [caption, setCaption] = useState('');
   const call = useVoiceCall({
     onLine: line => { usedVoice.current = true; setCaption(line.content); setTurns(current => line.role === 'coach' && current[current.length - 1]?.role === 'coach' && current[current.length - 1].content.trim() === line.content ? current : [...current, line]); },
@@ -192,7 +194,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       if (Array.isArray(stored)) setHistory(stored.filter((item): item is Stored => Boolean(item?.id && item?.title)));
     } catch { /* almacenamiento no disponible: la práctica sigue funcionando sin historial */ }
     setCanSpeak(typeof window !== 'undefined' && 'speechSynthesis' in window);
-    fetch('/api/student/voice', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => setCallAvailable(Boolean(d?.enabled))).catch(() => setCallAvailable(false));
+    fetch('/api/student/voice', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { setCallAvailable(Boolean(d?.enabled)); setNeedsConsent(d?.reason === 'no_consent'); }).catch(() => setCallAvailable(false));
   }, []);
   // Candidaturas del tablero para practicar una oferta concreta. Sin sesión no hay panel: la sala
   // genérica sigue funcionando igual. El permiso del formulario base lo decide el servidor también.
@@ -356,6 +358,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
           <div className="practice-chat-head"><PersonaFace persona={scenario.persona} /><div><strong>{scenario.persona.name}</strong><small>{scenario.persona.role} · simulación</small></div>{voiceRoom
             ? <div className="practice-voice"><JarvisOrb state={orb} /><small>{orb === 'listening' ? 'Te escucho' : orb === 'thinking' ? 'Pensando' : orb === 'speaking' ? 'Hablando' : 'Voz en espera'}</small></div>
             : <div className="practice-voice is-chat"><MessageSquare size={17} /><small>Chat simulado</small></div>}</div>
+          {voiceRoom && needsConsent && <VoiceConsentBox onChange={accepted => { if (accepted) { setNeedsConsent(false); setCallAvailable(true); } }} />}
           {voiceRoom && callAvailable && (call.active
             ? <VoiceCallPanel name={scenario.persona.name} phase={call.phase} mode={call.mode} muted={call.muted} level={call.level} remaining={call.remaining} caption={caption} onMute={call.toggleMute} onHangup={() => void call.end()} />
             : <button type="button" className="practice-call-start" data-testid="start-call" onClick={() => { stopSpeaking(); void call.start(scenario.id); }} disabled={busy || atLimit}><Mic size={17} />{turns.length > 1 ? 'Reanudar la llamada' : `Llamar a ${scenario.persona.name}`}</button>)}
