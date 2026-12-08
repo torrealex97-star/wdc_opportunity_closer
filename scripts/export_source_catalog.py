@@ -36,17 +36,21 @@ CLOUD_OPERATIONAL = {
     'freehire': {'acquisition_method': 'API v1 + ruta de datos', 'validation_status': 'Conector operativo'},
     'freelancer': {'requires': 'none', 'acquisition_method': 'API pública de proyectos', 'validation_status': 'Conector operativo',
                    'note': 'Encargos, no empleos: presupuesto del proyecto, sin salario. Se recoge por la API pública, sin clave. '
-                           'Cero con causa (medido el 2026-12-08): 8 encargos aceptados y 0 cualificadas en la ventana — no es un fallo del '
-                           'conector, es que la bolsa no publica empleos con cargo comercial. No se retira sin criterio del propietario.',
+                           'Cero con causa (medido el 2026-12-08): 8 encargos aceptados y 0 cualificadas; la bolsa no publica empleos '
+                           'con cargo comercial. No se retira sin criterio del propietario.',
                    'upstream_filters': []},
-    'jobgether': {'requires': 'none', 'acquisition_method': 'Feed público', 'validation_status': 'Conector operativo',
-                  'note': 'Remoto con filtro por país: se recoge del feed público del motor, sin clave.', 'upstream_filters': []},
+    'jobgether': {'requires': 'none', 'acquisition_method': 'API pública /api/v1/jobs por término', 'validation_status': 'Conector operativo',
+                  'note': 'Abanico de seis términos en español (ventas, comercial, closer, setter, asesor, teleoperador), tres por pasada '
+                          'y dedupe por id. Su listado no trae descripción: el cuerpo se pide a la ficha (8 por pasada). Coste declarado: '
+                          '14 subrequests por pasada para 158 huecos → 0,089 subrequests por oferta.',
+                  'upstream_filters': []},
     'jobtoday-comercial': {'acquisition_method': 'Listado embebido (NEXT_DATA)', 'validation_status': 'Conector operativo', 'upstream_filters': []},
     'jobtoday-ventas': {'acquisition_method': 'Listado embebido (NEXT_DATA)', 'validation_status': 'Conector operativo', 'upstream_filters': []},
     'getonbrd-public': {'name': 'Get on Board', 'category': 'LATAM', 'website': 'https://www.getonbrd.com',
-                        'requires': 'none', 'acquisition_method': 'API por categoría', 'validation_status': 'Conector operativo',
-                        'upstream_filters': ['Categoría ventas'],
-                        'note': 'API/feed público. Cobertura española variable; atribución y enlace original conservados.'},
+                        'requires': 'none', 'acquisition_method': 'API v0 por categoría (sales)', 'validation_status': 'Conector operativo',
+                        'upstream_filters': ['Categoría Sales'],
+                        'note': 'API pública v0, categoría `sales`: 2 páginas × 50 ofertas por pasada, coste declarado 2 subrequests → 0,020 por '
+                                'hueco. Cobertura española variable; atribución y enlace original conservados.'},
     'ats-teamtailor-producthackers': {'name': 'ProductHackers · Teamtailor'},
 }
 
@@ -63,11 +67,9 @@ CLOUD_ADDED = [
     {'code': 'openradar', 'name': 'openradar', 'category': 'Internacional', 'website': 'https://openradar.fun',
      'acquisition_method': 'API pública (OpenAPI 3.1)', 'requires': 'none',
      'validation_status': 'Retirada del motor (2026-12-08): 54 fichas por pasada y 0 cualificadas en 4 pasadas seguidas',
-     'note': 'Vacantes y encargos de boards, RSS y Telegram, con el texto completo y sin clave. Se retiró del motor el 2026-12-08 '
-             'con la causa medida: 54 fichas aceptadas y 0 cualificadas en cuatro pasadas consecutivas, con los descartes explicados '
-             '(24 no comerciales, 12 sin palabra de rol, 10 de mando). Es un radar de vacantes generales, no una bolsa de perfiles '
-             'comerciales; la búsqueda por términos ya estaba puesta y no cambia el inventario. Retirar no mejora el porcentaje: '
-             'baja el denominador, no sube la cifra de fuentes que dan ofertas.',
+     'note': 'Vacantes y encargos de boards, RSS y Telegram, con el texto completo y sin clave. Retirada del motor el 2026-12-08 '
+             'con la causa medida: 54 fichas por pasada y 0 cualificadas en cuatro pasadas seguidas (24 no comerciales, '
+             '12 sin palabra de rol, 10 de mando). Es un radar de vacantes generales, no una bolsa de perfiles comerciales.',
      'upstream_filters': ['Búsqueda por texto', 'Tipo vacante/encargo', 'Remoto o presencial']},
     {'code': 'ats-greenhouse-feverup', 'name': 'Fever · Greenhouse', 'category': 'Empresas',
      'website': 'https://boards-api.greenhouse.io/v1/boards/feverup/jobs', 'acquisition_method': 'ATS público por empresa',

@@ -124,6 +124,17 @@ assert.equal(t.SOURCES.length, 30, 'el catálogo del motor tiene 30 fuentes: si 
 // API no publica descripción y sin cuerpo el gate de idioma no puede verificar nada) → 162; y ese mismo
 // día se retira openradar con causa medida (3 términos × 3 = 9) → 153.
 assert.equal(TOTAL_COST, 153, 'coste medido del barrido completo: 153 subrequests de fetch');
+
+// 8) Coste declarado POR RESULTADO de los dos conectores que declaran capacidad (Jobgether y Get on
+//    Board, categoría sales). Se calcula, no se escribe a mano: si mañana cambia un término o una página,
+//    el número se mueve solo y esta prueba lo obliga a decirlo.
+//      Jobgether: 3 términos × 2 páginas × 25 + 8 detalles = 158 huecos · 14 peticiones → 0,089
+//      Get on Board: 2 páginas × 50 = 100 huecos · 2 peticiones → 0,020
+const jobCost = t.declaredCost(t.SOURCES.find(s => s.code === 'jobgether'));
+assert.deepEqual(jobCost, { peticiones: 14, ofertas_max: 158, subrequests_por_oferta: 0.089 }, 'Jobgether: 14 peticiones para 158 huecos');
+const gobCost = t.declaredCost(t.SOURCES.find(s => s.code === 'getonbrd'));
+assert.deepEqual(gobCost, { peticiones: 2, ofertas_max: 100, subrequests_por_oferta: 0.02 }, 'Get on Board: 2 peticiones para 100 huecos de la categoría sales');
+assert.equal(t.declaredCost({ kind: 'rss' }).subrequests_por_oferta, null, 'sin capacidad declarada no se inventa un coste por oferta');
 for (const source of t.SOURCES) {
   // Tope 32 desde el plan B de FreeHire: sus fuentes declaran también las tres páginas de datos por
   // término (las que se piden cuando la API responde 429 por la IP compartida del Worker).

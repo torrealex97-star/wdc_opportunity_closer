@@ -9,8 +9,8 @@
 //     una pasada de fondo que mide 2 fuentes no puede publicar «100 %»;
 //   · el borde es estricto (80,0 % exacto NO cumple) y sin cobertura no hay veredicto, igual que el
 //     guardián general;
-//   · las dos fuentes retiradas hoy (arbeitnow y ProductHackers) siguen documentadas: no se borran en
-//     silencio, y su causa quedó medida contra la fuente real.
+//   · las tres fuentes retiradas (arbeitnow, ProductHackers y openradar) siguen documentadas: no se
+//     borran en silencio, y su causa quedó medida contra la fuente real.
 // Sin red ni Cloudflare: función pura sobre `__test`.
 // Uso: node --experimental-strip-types tests/engine/gratis.mjs
 import assert from 'node:assert/strict';
@@ -45,8 +45,8 @@ assert.deepEqual(t.sourcesForScope('free').map(s => s.code), t.FREE_SOURCES.map(
 assert.equal(t.sourcesForScope().length, t.SOURCES.length, 'sin scope se ejecuta todo (el cron no cambia)');
 assert.equal(t.sourcesForScope('otra-cosa').length, t.SOURCES.length, 'un scope desconocido no recorta nada');
 
-// 3) Las retiradas de hoy: fuera del catálogo y con la causa escrita al lado.
-for (const gone of ['arbeitnow', 'ats-teamtailor-producthackers']) {
+// 3) Las retiradas: fuera del catálogo y con la causa escrita al lado.
+for (const gone of ['arbeitnow', 'ats-teamtailor-producthackers', 'openradar']) {
   assert.ok(!t.SOURCES.some(s => s.code === gone), `${gone} ya no se ejecuta`);
   assert.match(source, new RegExp(`Retirad[^\\n]{0,200}${gone}|${gone}[^\\n]{0,200}Retirad`, 'i'),
     `${gone} conserva su nota de retirada: no se borra en silencio`);
@@ -64,8 +64,8 @@ const completas = (n, cual) => t.FREE_SOURCES.slice(0, n).map(s => ({ code: s.co
   assert.deepEqual(v.ceros, [], 'sin ceros');
 }
 
-// 5) El borde: el primer entero de «más del 80 %» cumple y el de justo debajo, no. Con 30 declaradas
-//    eso es 25/31 = 80,6 % (cumple) frente a 24/31 = 77,4 % (no cumple).
+// 5) El borde: el primer entero de «más del 80 %» cumple y el de justo debajo, no. Con las declaradas de
+//    hoy (30) eso es 25/30 = 83,3 % (cumple) frente a 24/30 = 80,0 % (no cumple).
 {
   const arriba = Math.floor(0.8 * N) + 1;
   const uno = [...completas(arriba, 1), ...t.FREE_SOURCES.slice(arriba).map(s => ({ code: s.code, status: 'completed', cualificadas: 0 }))];
@@ -82,7 +82,7 @@ const completas = (n, cual) => t.FREE_SOURCES.slice(0, n).map(s => ({ code: s.co
   assert.equal(borde.ceros.length, N - arriba + 1);
 }
 
-// 6) Una pasada de fondo (2 de 31) no puede declarar cumplimiento: la cobertura manda.
+// 6) Una pasada de fondo (2 de las declaradas) no puede declarar cumplimiento: la cobertura manda.
 {
   const v = t.freeSourcesTally(completas(2, 3));
   assert.equal(v.medidas, 2);

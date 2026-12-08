@@ -72,7 +72,14 @@ const WORKABLE_TERMS_ES = ['comercial', 'ventas', 'closer', 'setter'];
 // vivo el 2026-12-08 con estos términos: 241 ofertas únicas en 6 búsquedas × 2 páginas, **237 con título
 // en español** («Closer de Ventas», «Setter B2B», «Ejecutivo de ventas», «Teleoperadores» en Perú,
 // Colombia, España). Seis términos rotan de tres en tres por día.
-const JOBGETHER_TERMS_ES = ['ventas', 'comercial', 'closer', 'setter', 'asesor comercial', 'teleoperador'];
+// El abanico que pidió el propietario: ventas, comercial, closer, setter, asesor, teleoperador. `asesor`
+// cubre «asesor comercial» (es subcadena) y mide lo mismo: el 2026-12-08, `asesor` → 50 únicas / 50 con
+// título en español, `asesor comercial` → 50 / 50. Se queda el corto, que además alcanza «Asesor de ventas».
+const JOBGETHER_TERMS_ES = ['ventas', 'comercial', 'closer', 'setter', 'asesor', 'teleoperador'];
+// Ofertas por petición de cada uno de los dos conectores: es la capacidad con la que se declara su coste
+// por resultado (`declaredCost`), y la que se pide en la URL.
+const JOBGETHER_PAGE_SIZE = 25;
+const GETONBRD_PAGE_SIZE = 50;
 // Su API **no publica descripción** (verificado el 2026-12-08: `/api/v1/jobs/<id>` 404, y el listado solo
 // trae id/title/company/url/location/remote/contractType/experience/jobFunctions/postedAt). Sin cuerpo, el
 // gate de idioma no puede verificar nada: la primera pasada con la fuente conectada dio 116 fichas
@@ -223,6 +230,7 @@ function fetchCost(source) {
   // Jobgether: término propio en español × 2 páginas (dedupe por `id`). Sin reintento declarado: un 429
   // se anota y el planificador reanuda la fuente en la pasada siguiente (no gasta el presupuesto dos veces).
   if (source.kind === 'jobgether') return (source.termsPerRun || 3) * 2 + (source.detailBudget ?? JOBGETHER_DETAIL_BUDGET);
+
   // openradar (RETIRADA del catálogo el 2026-12-08, ver el comentario de `sourceOpenradar`): su coste se
   // queda calculado porque el extractor sigue probado por `tests/engine/openradar.mjs`, pero no se gasta.
   // openradar reintenta DOS veces un fallo transitorio (2026-12-05 y 2026-12-08: los tres términos del
@@ -240,6 +248,25 @@ function fetchCost(source) {
   }
   if (source.terms) return source.termsPerRun || 3;
   return 1;
+}
+
+// Capacidad declarada de una pasada (cuántos huecos de oferta puede traer) para las fuentes que sí la
+// tienen escrita: páginas × tamaño de página, más un hueco por detalle pedido (cada detalle es UNA oferta).
+const SOURCE_CAPACITY = {
+  jobgether: s => (s.termsPerRun || 3) * 2 * JOBGETHER_PAGE_SIZE + (s.detailBudget ?? JOBGETHER_DETAIL_BUDGET),
+  getonbrd: () => 2 * GETONBRD_PAGE_SIZE,
+};
+// Coste declarado POR RESULTADO: subrequests de una pasada ÷ huecos de oferta que puede traer. Se calcula
+// de `fetchCost` y de lo que la fuente pide de verdad, no se escribe a mano: un número fijo se queda viejo
+// el día que cambia un término, y entonces el coste que el panel enseña es mentira.
+function declaredCost(source) {
+  const ofertasMax = SOURCE_CAPACITY[source?.kind]?.(source) ?? null;
+  const peticiones = fetchCost(source);
+  return {
+    peticiones,
+    ofertas_max: ofertasMax,
+    subrequests_por_oferta: ofertasMax ? Math.round((1000 * peticiones) / ofertasMax) / 1000 : null,
+  };
 }
 
 // Presupuesto de subrequests POR INVOCACIÓN. El techo es del Worker y lo COMPARTEN los `fetch` de
@@ -798,7 +825,7 @@ async function sourceGetOnBoard() {
   // 13 fuentes × varias páginas en la misma invocación agotó la cuota el primer run real.
   const all = [];
   for (let page = 1; page <= 2; page++) {
-    const data = JSON.parse(await fetchText(`https://www.getonbrd.com/api/v0/categories/sales/jobs?per_page=50&page=${page}`));
+    const data = JSON.parse(await fetchText(`https://www.getonbrd.com/api/v0/categories/sales/jobs?per_page=${GETONBRD_PAGE_SIZE}&page=${page}`));
     const rows = data.data || [];
     for (const row of rows) {
       const a = row.attributes ?? {};
@@ -1136,7 +1163,7 @@ async function sourceJobgether(source = {}) {
   for (const term of terms) {
     for (let page = 1; page <= 2; page++) {
       try {
-        const data = JSON.parse(await fetchText(`https://jobgether.com/api/v1/jobs?keyword=${encodeURIComponent(term)}&limit=25&page=${page}`, 15000));
+        const data = JSON.parse(await fetchText(`https://jobgether.com/api/v1/jobs?keyword=${encodeURIComponent(term)}&limit=${JOBGETHER_PAGE_SIZE}&page=${page}`, 15000));
         for (const j of (data.jobs || [])) {
           if (!j?.title) continue;
           const external = String(j.id ?? j.url ?? '');
@@ -1180,17 +1207,18 @@ async function sourceJobgether(source = {}) {
     try {
       const html = await fetchText(candidate.payload.url, 20000);
       const body = jobgetherDescription(html);
-      // `descriptionOf` lee el cuerpo de `raw` (no de `payload.description`): si solo se pusiera en el segundo,
-      // el gate seguiría viendo un anuncio sin texto y la fuente daría 0 con 8 cuerpos ya descargados.
-      if (body) { candidate.payload.raw = { ...candidate.payload.raw, description: body }; candidate.payload.description = body; conCuerpo += 1; }
+      // El cuerpo va SOLO a `raw.description`, que es de donde lo lee `descriptionOf` (y de donde sale la
+      // huella de contenido). Una segunda copia en `payload.description` fue justo lo que hizo que el gate
+      // viera «sin cuerpo» teniéndolo: una sola fuente de verdad.
+      if (body) { candidate.payload.raw = { ...candidate.payload.raw, description: body }; conCuerpo += 1; }
       else if (!fallo) fallo = `sin cuerpo extraíble (${html.length} B)`;
     } catch (error) {
       if (!fallo) fallo = String(error?.message ?? error).slice(0, 120);
     }
   }
-  // Se publica en la fila de la fuente (`note`): sin esto, «0 idioma_ok» no distingue «la fuente no trae
-  // cuerpo» de «la petición del detalle falló», y no se puede decidir con datos.
-  if (pedidos) setNote('jobgether', `Detalle del cuerpo: ${pedidos} pedidas, ${conCuerpo} con cuerpo${fallo ? `; primer fallo: ${fallo}` : ''}`);
+  // La nota solo aparece cuando el detalle NO cumplió: en una pasada normal no ensucia la fila del panel,
+  // y el día que falle el dato sigue estando («8 pedidas, 3 con cuerpo; primer fallo: …»).
+  if (pedidos && conCuerpo < pedidos) setNote('jobgether', `Detalle del cuerpo: ${pedidos} pedidas, ${conCuerpo} con cuerpo${fallo ? `; primer fallo: ${fallo}` : ''}`);
   return out.slice(0, MAX_ITEMS_PER_SOURCE);
 }
 
@@ -1524,7 +1552,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
   sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, pickMeasuredRun, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
@@ -3330,7 +3358,7 @@ async function ingestBatch(db, source, candidates, known, tally = null) {
     // cuerpo», para que una ficha que ahora sí trae texto se re-evalúe en vez de quedarse de duplicada.
     const contentHash = p?.title && p?.url
       ? await sha256(JSON.stringify(source?.hashBody
-        ? { t: p.title, c: p.company, u: p.url, d: p.description ? 1 : 0 }
+        ? { t: p.title, c: p.company, u: p.url, d: p.raw?.description ? 1 : 0 }
         : { t: p.title, c: p.company, u: p.url }))
       : null;
     const step = ingestStep(p, candidate.external_id, contentHash, known, captured);
@@ -12828,7 +12856,9 @@ function sourcesThreshold(sources = [], objetivo = FUENTES_OBJETIVO_PCT, cobertu
 // declaradas. `dando` solo cuenta fuentes con una pasada `completed` y `cualificadas > 0`.
 function freeWindowTally(rows = [], { days = FREE_WINDOW_DAYS, objetivo = FUENTES_OBJETIVO_PCT, ahora = Date.now() } = {}) {
   const desde = ahora - days * 86400000;
-  const porCodigo = new Map();
+  // Dos conjuntos y nada más: quién apareció en la ventana y quién dio. Lo demás (corridas, último,
+  // mejor) se calculaba y no se publicaba.
+  const vistas = new Set(); const dieron = new Set();
   for (const row of rows || []) {
     const t = Date.parse(row?.created_at ?? '');
     if (!Number.isFinite(t) || t < desde) continue;
@@ -12836,31 +12866,22 @@ function freeWindowTally(rows = [], { days = FREE_WINDOW_DAYS, objetivo = FUENTE
     try { parsed = JSON.parse(row.sources) || []; } catch { parsed = []; }
     for (const item of parsed) {
       if (!item?.code) continue;
-      const cur = porCodigo.get(item.code) ?? { dado: false, corridas: 0, ultimo: null, mejor: 0 };
-      cur.corridas += 1;
-      if (!cur.ultimo || t > Date.parse(cur.ultimo)) cur.ultimo = row.created_at;
-      if (item.status === 'completed' && Number(item.cualificadas) > 0) {
-        cur.dado = true;
-        cur.mejor = Math.max(cur.mejor, Number(item.cualificadas) || 0);
-      }
-      porCodigo.set(item.code, cur);
+      vistas.add(item.code);
+      if (item.status === 'completed' && Number(item.cualificadas) > 0) dieron.add(item.code);
     }
   }
-  const filas = FREE_SOURCES.map(s => {
-    const d = porCodigo.get(s.code);
-    return { code: s.code, dado: Boolean(d?.dado), corridas: d?.corridas ?? 0, ultimo: d?.ultimo ?? null, mejor: d?.mejor ?? 0, sin_dato: !d };
-  });
-  const total = filas.length;
-  const dando = filas.filter(f => f.dado).length;
-  const pct = total ? Math.round((1000 * dando) / total) / 10 : null;
-  const sinDato = filas.filter(f => f.sin_dato).map(f => f.code);
-  const ceros = filas.filter(f => !f.dado && !f.sin_dato).map(f => f.code);
+  // El porcentaje, el borde estricto y el redondeo salen de `sourcesThreshold`: la regla del 80 % vive en
+  // un solo sitio. Aquí cada declarada entra con veredicto (dio o no dio), así que la ventana siempre
+  // tiene cobertura completa: no hay «sin datos» que pueda maquillar el número.
+  const base = sourcesThreshold(FREE_SOURCES.map(s => ({ code: s.code, status: 'completed', cualificadas: dieron.has(s.code) ? 1 : 0 })), objetivo);
   return {
-    ventana_dias: days, desde: new Date(desde).toISOString(), total, dando, pct, objetivo,
-    cumple: pct !== null && pct > objetivo,
-    sin_dato: sinDato, ceros,
-    warning: pct !== null && !(pct > objetivo)
-      ? `Ventana de ${days} días: ${dando}/${total} gratuitas dando ofertas (${pct} %) no supera el ${objetivo} %`
+    ventana_dias: days, desde: new Date(desde).toISOString(),
+    ...base,
+    sin_dato: FREE_SOURCES.filter(s => !vistas.has(s.code)).map(s => s.code),
+    ceros: FREE_SOURCES.filter(s => vistas.has(s.code) && !dieron.has(s.code)).map(s => s.code),
+    // La ventana se nombra a sí misma: «Umbral de fuentes» sin más se leería como la última pasada.
+    warning: base.cumple === false
+      ? `Ventana de ${days} días: ${base.dando}/${base.total} gratuitas dando ofertas (${base.pct} %) no supera el ${objetivo} %`
       : null,
   };
 }
@@ -13487,6 +13508,9 @@ async function handleStatus(env) {
       free_sources: FREE_SOURCES.length,
       paid_sources: PAID_SOURCES.length,
       fetch_cost: SOURCES.reduce((n, s) => n + fetchCost(s), 0),
+      // Y por fuente, cuando la fuente declara capacidad: peticiones de la pasada ÷ huecos de oferta. Es
+      // el «coste por resultado» con el que se comparan conectores sin contar ofertas cosechadas.
+      coste_por_oferta: Object.fromEntries(SOURCES.filter(s => SOURCE_CAPACITY[s.kind]).map(s => [s.code, declaredCost(s)])),
       deferred: runSources.filter(s => s?.status === 'deferred').map(s => s.code),
     },
     // Cada fuente publica su paso crudo → catálogo. Una fuente que no corrió (aplazada, caída) o un
