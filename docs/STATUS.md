@@ -1,3 +1,20 @@
+## Workable deja de caer con 429, la caché del embudo se puede saltar y la pasada mide 30/30 (29 dando, 96,7 %) — 2026-12-08
+
+- **Las dos fragilidades que quedaban, cerradas** (*tested* + *verified*, worker **`97217751-e706-4c83-a249-f0f71bcfe294`**):
+  · **`workable-es` / `workable-latam` con HTTP 429.** El hueco por dominio (1,5 s) no bastaba porque las dos fuentes pegan al MISMO host y cada una abría su ráfaga. Ahora hay **cerrojo compartido**: un 429 en una cierra el dominio para la siguiente (`WORKABLE_COOLDOWN_MS` 15 s), el hueco pasa a **4 s**, el `Retry-After` se respeta hasta 15 s (antes 6) y el reintento espera 3 s. Coste declarado **sin cambios** (3 peticiones por término: 2 reintentos, los mismos de antes).
+  · **Caché de borde de 60 s de `/api/funnel`.** La clave no llevaba la query, así que el `?cb=` del chequeo de CI no hacía nada y tras un deploy se podía leer el cuerpo anterior (pasó: sirvió el run de 11:06Z sin `ventana_7d`). Ahora `?cb=`, `?fresh` o `Cache-Control: no-cache` **saltan la lectura** y la respuesta sale `no-store`; la medición nueva sí se guarda para los demás.
+- **Pasada fresca** (*verified*, `run-964d1e0e-f9da-486e-b4c4-b9d57b8a79f4`, workflow_dispatch 48065380416):
+
+  | gratuitas declaradas | medidas | dando | porcentaje | ceros |
+  |---|---|---|---|---|
+  | **30** | **30** (cobertura 100 %) | **29** | **96,7 %** | `freelancer-closer` |
+
+  Workable ya **no** aparece caída: `workable-es` **completed, 1 cualificada** y `workable-latam` **completed, 2** (en la pasada de 12:33Z las dos salían `failed` con «ningún término respondió (…HTTP 429)»).
+- **Ventana de 7 días sin caché** (*verified*, con `?cb=`): **30/30 = 100 %**, `cumple: true`, `generado` a las 13:02Z.
+- **Cero que queda, con causa**: `freelancer-closer` — 8 encargos aceptados y 0 cualificadas; Freelancer.com publica encargos, no empleos con cargo comercial. Sigue en el catálogo por decisión del propietario.
+- **Tests y CI** (*tested*): `tests/engine` **42/42** (nuevo `frescura.mjs`: el `cb` salta la caché y un 429 de Workable cierra el dominio a la fuente siguiente), export 3/3 y app OK; el job de recogida con su paso «Comprobar el 80 %» salió **success**.
+- **Límites**: el cerrojo de 15 s cubre la ventana de 429 observada, no una penalización más larga de Workable; si un día la impone, el paso lo dirá con «ningún término respondió» y la fuente no se contará como medida (no baja el porcentaje).
+
 ## Coste declarado por resultado en Jobgether y Get on Board, y la ventana sin duplicar la regla — 2026-12-08
 
 - **Lo que se pidió**: añadir Jobgether (`/api/v1/jobs` con abanico de términos en español, dedupe por id) y Get on Board por categoría Sales, «cada uno con su coste por resultado declarado».

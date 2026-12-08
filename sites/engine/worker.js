@@ -195,7 +195,16 @@ const FREEHIRE_DATA_PAGES = 3;
 // Ritmo GLOBAL de Workable: `workable-es` y `workable-latam` corren seguidas y la segunda pedía en el
 // mismo instante que la primera. El 2026-12-06 las dos cayeron con HTTP **429** en su primer término
 // (`sdr@Spain` y `sdr@Mexico`) mientras la misma API respondía 200 desde otra IP: es límite por IP.
-const WORKABLE_GLOBAL_SPACING_MS = 1500;
+const WORKABLE_GLOBAL_SPACING_MS = 4000;
+// Y un cerrojo COMPARTIDO para el 429: si uno de los dos conectores lo recibe, el otro no arranca hasta
+// que pase el enfriamiento. Con el hueco por dominio solamente, la segunda fuente empezaba a pedir en
+// cuanto tocaba su turno aunque el límite por IP siguiera abierto (medido el 2026-12-08, 12:33Z: las dos
+// cayeron en su primer término con «HTTP 429»).
+const WORKABLE_COOLDOWN_MS = 15000;
+let workableCooldownUntil = 0;
+// `Retry-After` de Workable llega a pedir más de lo que duró la ráfaga entera; con 6 s de tope se
+// reintentaba antes de que abriera. 15 s cubre la ventana observada sin comerse la pasada.
+const WORKABLE_RETRY_AFTER_MAX_MS = 15000;
 
 // Puerta de ritmo por DOMINIO. Las fuentes de un mismo proveedor van seguidas en la misma pasada y una
 // ráfaga se come su límite por IP (FreeHire y Workable, las dos con 429 medidos); el reloj vive en el
@@ -209,7 +218,18 @@ function domainGate(spacingMs) {
   };
 }
 const freehireGate = domainGate(FREEHIRE_GLOBAL_SPACING_MS);
-const workableGate = domainGate(WORKABLE_GLOBAL_SPACING_MS);
+const workableSpacing = domainGate(WORKABLE_GLOBAL_SPACING_MS);
+// La puerta de Workable = hueco por dominio + enfriamiento compartido. Un solo sitio para las dos fuentes.
+async function workableGate() {
+  await workableSpacing();
+  const wait = workableCooldownUntil - Date.now();
+  if (wait > 0) await sleep(wait);
+}
+function workableCool(error) {
+  if (/\b429\b|rate.?limit/i.test(String(error?.message ?? error))) workableCooldownUntil = Date.now() + WORKABLE_COOLDOWN_MS;
+}
+const workableCooldownLeft = () => Math.max(0, workableCooldownUntil - Date.now());
+const resetWorkableCooldown = () => { workableCooldownUntil = 0; };
 
 // Presupuesto de detalles de SmartRecruiters (`detailBudget`): una sola definición para el extractor y
 // para `fetchCost`. Si divergen, el planificador reserva peticiones que no existen o se queda corto y la
@@ -1395,7 +1415,7 @@ async function sourceWorkable(source = {}) {
       await workableGate();
       const data = JSON.parse(await fetchText(
         `https://jobs.workable.com/api/v1/jobs?query=${encodeURIComponent(term)}&location=${encodeURIComponent(country)}`,
-        20000, { retry: 2, backoffMs: 2000, retryAfterMaxMs: 6000 }));
+        20000, { retry: 2, backoffMs: 3000, retryAfterMaxMs: WORKABLE_RETRY_AFTER_MAX_MS }));
       for (const j of (data.jobs || [])) {
         if (!j?.title) continue;
         if (!j.url) { countFiltered(source.code, 'sin_url'); continue; }
@@ -1421,7 +1441,11 @@ async function sourceWorkable(source = {}) {
         if (discard) { countFiltered(source.code, discard); continue; }
         all.push({ external_id: external, payload });
       }
-    } catch (error) { errors.push(`${term}@${country}: ${String(error.message || error).slice(0, 80)}`); }
+    } catch (error) {
+      // Un 429 aquí no es solo de este término: cierra el dominio para la SIGUIENTE fuente también.
+      workableCool(error);
+      errors.push(`${term}@${country}: ${String(error.message || error).slice(0, 80)}`);
+    }
   }
   if (errors.length && !all.length) throw new Error(`ningún término respondió (${errors[0]})`);
   return all.slice(0, MAX_ITEMS_PER_SOURCE);
@@ -1552,7 +1576,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { parseRetryAfter, noteOf, resetSourceNotes, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
+export const __test = { parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
   sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, pickMeasuredRun, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
@@ -13303,15 +13327,35 @@ async function d1BusyRetry(read, { attempts = 3, waitMs = 200 } = {}) {
 // de multiplicarla (medido el 2026-12-06: una ráfaga de 6 dio 1 x 200 y 5 x `overloaded`).
 let funnelInFlight = null;
 
-async function handleFunnel(env) {
+// Bypass deliberado de la caché de borde: `?cb=` (lo que usa el chequeo de CI justo después de un
+// deploy), `?fresh` o `Cache-Control: no-cache`. Sin esto, el chequeo podía leer la medición de hace un
+// minuto —la de antes del deploy— y el `cb` no servía de nada porque la clave de caché no lleva query.
+function wantsFreshFunnel(request) {
+  if (!request) return false;
+  try {
+    const url = new URL(request.url);
+    return url.searchParams.has('cb') || url.searchParams.has('fresh')
+      || /no-cache|no-store/i.test(request.headers.get('cache-control') ?? '');
+  } catch { return false; }
+}
+
+async function handleFunnel(env, request) {
   // Caché de borde de 60 s: sin ella, tres peticiones seguidas agotaban el presupuesto de D1 de la
   // ventana de 10 s (medido el 2026-12-06: 3 x 200 y 5 x `D1 DB is overloaded`). Se guarda la
   // medición y **no** el fallo, para que el reintento pueda medir.
+  const fresh = wantsFreshFunnel(request);
   const cache = typeof caches !== 'undefined' ? (caches.default ?? null) : null;
-  const hit = cache ? await cache.match(new Request(FUNNEL_KEY_URL)) : null;
-  if (hit) return hit;
+  if (!fresh && cache) {
+    const hit = await cache.match(new Request(FUNNEL_KEY_URL));
+    if (hit) return hit;
+  }
   if (!funnelInFlight) funnelInFlight = measureFunnel(env, cache).finally(() => { funnelInFlight = null; });
-  return (await funnelInFlight).clone();
+  const response = (await funnelInFlight).clone();
+  if (!fresh) return response;
+  // La medición nueva SÍ se guarda (arriba, `measureFunnel`), para que los demás no se queden con la vieja;
+  // lo que no se hace es servirla a quien pidió `cb`. Sale `no-store` también para el borde.
+  return new Response(response.body, { status: response.status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 }
 
 async function measureFunnel(env, cache) {
@@ -13696,7 +13740,7 @@ async function route(request, env, ctx) {
     if (url.pathname === '/api/status') return handleStatus(env);
     // Exportación para mover la base a otra cuenta (solo ADMIN_TOKEN, solo lectura).
     if (url.pathname === '/api/export') return handleExport(request, env);
-    if (url.pathname === '/api/funnel') return handleFunnel(env);
+    if (url.pathname === '/api/funnel') return handleFunnel(env, request);
     if (url.pathname === '/api/audit') return handleAudit(request, env);
     if (url.pathname === '/api/collect' && request.method === 'POST') {
       if (!env.COLLECT_TOKEN || !tokenMatches(request.headers.get('X-Collect-Token'), env.COLLECT_TOKEN)) {
