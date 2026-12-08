@@ -667,6 +667,18 @@ async function sha256(text) {
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Huella de contenido de una ficha, ANTES de hashear: la forma depende de la fuente.
+//   · normal: título + empresa + enlace.
+//   · `hashBody` (Jobgether): además si la ficha LLEVA cuerpo. Sin eso, una oferta que entra sin cuerpo
+//     (su API no publica descripción) y vuelve con cuerpo daba la misma huella y `ingestStep` la veía
+//     `duplicado`: el cuerpo recién pedido no se re-evaluaba nunca y la fuente se quedaba en 0 cualificadas.
+// Es una función pura y exportada para poder probarla sin D1 ni red (`tests/engine/jobgether.mjs`).
+function contentHashPayload(source, payload) {
+  return source?.hashBody
+    ? { t: payload.title, c: payload.company, u: payload.url, d: payload.raw?.description ? 1 : 0 }
+    : { t: payload.title, c: payload.company, u: payload.url };
+}
+
 function stableId(prefix, text) {
   // id determinista: la misma oferta externa mapea siempre al mismo job (sin reescribir evidencia)
   return `${prefix}-` + text.split('').reduce((a, c) => (Math.imul(31, a) + c.charCodeAt(0)) | 0, 7).toString(36).replace('-', '0');
@@ -1615,7 +1627,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
+export const __test = { isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
   sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
@@ -3504,11 +3516,7 @@ async function ingestBatch(db, source, candidates, known, tally = null) {
     // que es justo el descarte que antes ocurría en silencio.
     // `hashBody` (solo fuentes cuyo API no publica descripción): la huella distingue «sin cuerpo» de «con
     // cuerpo», para que una ficha que ahora sí trae texto se re-evalúe en vez de quedarse de duplicada.
-    const contentHash = p?.title && p?.url
-      ? await sha256(JSON.stringify(source?.hashBody
-        ? { t: p.title, c: p.company, u: p.url, d: p.raw?.description ? 1 : 0 }
-        : { t: p.title, c: p.company, u: p.url }))
-      : null;
+    const contentHash = p?.title && p?.url ? await sha256(JSON.stringify(contentHashPayload(source, p))) : null;
     const step = ingestStep(p, candidate.external_id, contentHash, known, captured);
     if (tally) countIngest(tally, step, step === 'rechazado' ? rejectReason(p) : null);
     if (step === 'rechazado' || step === 'duplicado') continue;
