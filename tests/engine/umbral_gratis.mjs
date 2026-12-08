@@ -174,6 +174,18 @@ assert.equal(Number(pasada.medidas), N,
   `la pasada medida cubrió ${pasada.medidas} de ${pasada.total} gratuitas: la cobertura tiene que ser del 100 % (una fuente que cae se reintenta en la misma pasada) — sin medir: ${faltanTexto || 'ninguna'}`);
 assert.deepEqual(faltan, [], 'una pasada completa no deja fuentes sin medir');
 
+// 5b) La ÚLTIMA PASADA, aunque la ventana de 7 días esté sana (2026-12-08). La ventana dice «alguna vez
+//     en 7 días»; una pasada que mide el catálogo entero y deja 20 de 30 (66,7 %) tiene que ponerse roja
+//     AQUÍ, en el job, sin abrir el JSON. Antes de esto la ventana del 100 % tapaba la pasada mala.
+if (gratis.completa === true) {
+  const pctPasada = Number(gratis.pct);
+  if (!(pctPasada > OBJETIVO)) {
+    const ceros = (gratis.ceros || []).join(', ') || 'sin declarar';
+    assert.fail(`la última pasada ${pasada.run_id} da ${gratis.dando}/${gratis.total} gratuitas (${gratis.pct} %) y NO supera el ${OBJETIVO} % — a cero: ${ceros}`);
+  }
+  console.log(`PASS  última pasada completa: ${gratis.dando}/${gratis.total} = ${gratis.pct} % > ${OBJETIVO} %`);
+}
+
 // 6) La ventana de 7 días (la regla del repo) y su coherencia: si el motor dice que no cumple, aquí no
 //    puede pasar; y lo que no tiene dato se dice.
 exigir('gratuitas dando ofertas en 7 días (denominador: todas las declaradas)', medida({

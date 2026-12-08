@@ -43,6 +43,31 @@ jobs:
             -H "X-Collect-Token: $COLLECT_TOKEN" "${ENGINE_URL%/}/api/collect" || echo 000)
           echo "HTTP $code"; head -c 1500 out.json || true
           [ "$code" = "200" ]
+      # La pasada dice su propio veredicto ANTES de leer el embudo: si deja gratuitas a cero, la
+      # anotación aparece en la ejecución y el job queda rojo en el mismo sitio donde se mira la salud
+      # del motor (sin abrir ningún JSON).
+      - name: El umbral de la pasada, visible en la ejecución
+        continue-on-error: true
+        run: |
+          node --input-type=module - <<'EOF'
+          import { readFileSync } from 'node:fs';
+          let out = {};
+          try { out = JSON.parse(readFileSync('out.json', 'utf8')); } catch {}
+          const f = out.fuentes;
+          if (!f) {
+            console.log('la pasada no devolvió el veredicto de fuentes: sin dato, no se inventa');
+            process.exit(0);
+          }
+          console.log(`pasada ${out.run_id ?? '—'}: ${f.dando}/${f.medidas} medidas (${f.pct} %) · completa: ${f.completa}`);
+          if (f.cumple === false) {
+            console.log(`::error::${f.warning ?? 'la pasada no supera el 80 % de gratuitas dando ofertas'}`);
+            process.exit(1);
+          }
+          if (!f.completa) {
+            const sin = (f.sin_medir ?? []).map(e => `${e.code}${e.causa ? ` (${String(e.causa).slice(0, 120)})` : ''}`).join('; ');
+            console.log(`::warning::cobertura ${f.cobertura} % — sin medir: ${sin || 'sin causa declarada'}`);
+          }
+          EOF
       # El umbral del propietario deja de mirarse a mano: si menos del 80 % de las gratuitas declaradas
       # dan ofertas, este job se pone rojo en la misma ejecución que recoge. Usa el dato real del embudo.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
