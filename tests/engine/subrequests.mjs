@@ -123,15 +123,17 @@ assert.equal(t.SOURCES.length, 30, 'el catálogo del motor tiene 30 fuentes: si 
 // Mismo día, Jobgether vuelve con búsqueda por término español: 3 términos × 2 páginas + 8 detalles (su
 // API no publica descripción y sin cuerpo el gate de idioma no puede verificar nada) → 162; y ese mismo
 // día se retira openradar con causa medida (3 términos × 3 = 9) → 153.
-assert.equal(TOTAL_COST, 153, 'coste medido del barrido completo: 153 subrequests de fetch');
+// 2026-12-08 (segunda medición): Jobgether pasa a buscar los SEIS términos del propietario en cada pasada
+// —con 3 huecos rotando por día, dos pasadas del mismo día repetían los mismos tres— → 153 + 3×2 = 159.
+assert.equal(TOTAL_COST, 159, 'coste medido del barrido completo: 159 subrequests de fetch');
 
 // 8) Coste declarado POR RESULTADO de los dos conectores que declaran capacidad (Jobgether y Get on
 //    Board, categoría sales). Se calcula, no se escribe a mano: si mañana cambia un término o una página,
 //    el número se mueve solo y esta prueba lo obliga a decirlo.
-//      Jobgether: 3 términos × 2 páginas × 25 + 8 detalles = 158 huecos · 14 peticiones → 0,089
+//      Jobgether: 6 términos × 2 páginas × 25 + 8 detalles = 308 huecos · 20 peticiones → 0,065
 //      Get on Board: 2 páginas × 50 = 100 huecos · 2 peticiones → 0,020
 const jobCost = t.declaredCost(t.SOURCES.find(s => s.code === 'jobgether'));
-assert.deepEqual(jobCost, { peticiones: 14, ofertas_max: 158, subrequests_por_oferta: 0.089 }, 'Jobgether: 14 peticiones para 158 huecos');
+assert.deepEqual(jobCost, { peticiones: 20, ofertas_max: 308, subrequests_por_oferta: 0.065 }, 'Jobgether: 20 peticiones para 308 huecos (seis términos)');
 const gobCost = t.declaredCost(t.SOURCES.find(s => s.code === 'getonbrd'));
 assert.deepEqual(gobCost, { peticiones: 2, ofertas_max: 100, subrequests_por_oferta: 0.02 }, 'Get on Board: 2 peticiones para 100 huecos de la categoría sales');
 assert.equal(t.declaredCost({ kind: 'rss' }).subrequests_por_oferta, null, 'sin capacidad declarada no se inventa un coste por oferta');

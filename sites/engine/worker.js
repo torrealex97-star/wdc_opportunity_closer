@@ -564,11 +564,14 @@ const SOURCES = [
   { code: 'remotojob', name: 'RemotoJOB', kind: 'rss', slug: 'https://remotojob.com/feed/' },
   // Jobgether VUELVE el 2026-12-08 con búsqueda por término español. Estuvo retirada desde el 2026-12-07
   // porque el conector pedía el feed genérico (`?limit=100`, sin `keyword`), que es inglés; con `keyword`
-  // hay inventario comercial en español (medido: 237 de 241 títulos en español). 3 términos × 2 páginas.
+  // hay inventario comercial en español (medido: 237 de 241 títulos en español).
+  // Los SEIS términos del propietario en cada pasada (2026-12-08): con 3 huecos, `fixedTerms` rota por
+  // día, así que dos pasadas del mismo día buscan los mismos tres y los otros tres no se buscan nunca
+  // ese día. 6 términos × 2 páginas = 12 peticiones + 8 de detalle = 20 subrequests (antes 14).
   // `hashBody`: su API no trae descripción, así que la huella de contenido incluye si la ficha LLEVA cuerpo.
   // Sin eso, las 116 fichas que entraron sin cuerpo en la primera pasada (2026-12-08, 11:30Z) cuentan como
   // «duplicado» y nunca se vuelven a evaluar con el cuerpo que sí se extrae de la página de la oferta.
-  { code: 'jobgether', name: 'Jobgether · ventas', kind: 'jobgether', terms: true, termsPerRun: 3, termsList: JOBGETHER_TERMS_ES, hashBody: true },
+  { code: 'jobgether', name: 'Jobgether · ventas', kind: 'jobgether', terms: true, termsPerRun: 6, termsList: JOBGETHER_TERMS_ES, hashBody: true },
   // Dos gratuitas del catálogo que el panel daba por «fuera del cloud» y sí responden (2026-11-12):
   // We Work Remotely (RSS de ventas, 200) y RemoteOK (API por tags, 200). Son en inglés: aportan volumen
   // y algún rol comercial, pero pasan por el mismo gate de idioma.

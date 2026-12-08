@@ -15,9 +15,9 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    # 8 min: la pasada completa de 40 fuentes pasó de 150 s (medido 2026-12-07 abajo) y el job moría
-    # antes de que el motor cerrara; el tope del job tiene que quedar por encima del tope del curl.
-    timeout-minutes: 8
+    # 12 min: la pasada completa pasó de 150 s (2026-12-07) a 260 s+ (2026-12-08, con los seis términos de
+    # Jobgether y los reintentos de Workable) y el job tiene que quedar por encima del tope del curl.
+    timeout-minutes: 12
     steps:
       # El repo tiene que estar en el runner: sin checkout, el paso del umbral no encuentra el test
       # (`Cannot find module … tests/engine/umbral_gratis.mjs`, visto en el run 48046039979).
@@ -31,11 +31,12 @@ jobs:
             echo "::warning::Faltan los secretos ENGINE_URL y/o COLLECT_TOKEN: no se lanza la recogida."
             exit 0
           fi
-          # 260 s, no 150: medido el 2026-12-07 el programado de las 08:34 murió con
-          # «curl: (28) Operation timed out after 150002 milliseconds with 0 bytes received» (HTTP 000)
-          # y el run quedó `running` con la fase de openradar: el motor seguía recogiendo cuando el
-          # cliente lo abandonó. Abandonar la petición no cierra el run; solo lo cierra el motor.
-          code=$(curl -sS -o out.json -w '%{http_code}' --max-time 260 -X POST \
+          # 520 s, no 260: medido el 2026-12-08 la pasada se quedó en `running` con la fase
+          # «fuente:workable-latam» y el heartbeat congelado en el instante del corte del cliente
+          # (curl: (28) after 260002 ms): esta vez el motor NO siguió sin cliente. La lección es la
+          # misma por los dos caminos — el cliente tiene que vivir más que la pasada —, así que el tope
+          # del curl (520 s) queda dentro del tope del job (12 min) y por encima de la pasada más larga.
+          code=$(curl -sS -o out.json -w '%{http_code}' --max-time 520 -X POST \
             -H "X-Collect-Token: $COLLECT_TOKEN" "${ENGINE_URL%/}/api/collect" || echo 000)
           echo "HTTP $code"; head -c 1500 out.json || true
           [ "$code" = "200" ]
