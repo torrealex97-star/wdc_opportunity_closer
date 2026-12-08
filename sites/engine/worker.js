@@ -201,6 +201,11 @@ const FREEHIRE_DATA_PAGES = 3;
 // mismo instante que la primera. El 2026-12-06 las dos cayeron con HTTP **429** en su primer término
 // (`sdr@Spain` y `sdr@Mexico`) mientras la misma API respondía 200 desde otra IP: es límite por IP.
 const WORKABLE_GLOBAL_SPACING_MS = 4000;
+// Y un hueco EXTRA entre los TÉRMINOS del mismo conector (2026-12-08). La puerta del dominio separa
+// peticiones entre fuentes, pero los dos términos iban casi seguidos y el límite por IP seguía abriendo
+// con 429 en la primera búsqueda del siguiente conector. 2,5 s más por término: dos términos suman ~5 s
+// a la pasada y el reintento extra (abajo) tiene margen para que el límite se cierre.
+const WORKABLE_TERM_GAP_MS = 2500;
 // Y un cerrojo COMPARTIDO para el 429: si uno de los dos conectores lo recibe, el otro no arranca hasta
 // que pase el enfriamiento. Con el hueco por dominio solamente, la segunda fuente empezaba a pedir en
 // cuanto tocaba su turno aunque el límite por IP siguiera abierto (medido el 2026-12-08, 12:33Z: las dos
@@ -250,8 +255,9 @@ function fetchCost(source) {
   // Workable reintenta cada búsqueda; SmartRecruiters reintenta la búsqueda y NO los detalles (un detalle
   // caído se cuenta y la oferta se omite: reintentarlo costaría más que perderla en esta pasada, y el
   // planificador ya reanuda la fuente en la siguiente).
-  // Workable pacea el dominio y reintenta dos veces por término: tres peticiones por término.
-  if (source.kind === 'workable') return (source.termsPerRun || 2) * 3;
+  // Workable pacea el dominio (4 s por petición + 2,5 s entre términos) y reintenta TRES veces por
+  // término desde el 2026-12-08 (antes dos): cuatro peticiones por término en el peor caso.
+  if (source.kind === 'workable') return (source.termsPerRun || 2) * 4;
   if (source.kind === 'smartrecruiters') return 2 + srDetailBudget(source);
   if (source.kind === 'freelancer') return (source.termsPerRun || 2) + freelancerDetailBudget(source);
   // Jobgether: término propio en español × 2 páginas (dedupe por `id`). Sin reintento declarado: un 429
@@ -1498,7 +1504,9 @@ async function sourceWorkable(source = {}) {
       await workableGate();
       const data = JSON.parse(await fetchText(
         `https://jobs.workable.com/api/v1/jobs?query=${encodeURIComponent(term)}&location=${encodeURIComponent(country)}`,
-        20000, { retry: 2, backoffMs: 3000, retryAfterMaxMs: WORKABLE_RETRY_AFTER_MAX_MS }));
+        // Tres reintentos desde el 2026-12-08 (antes dos): con el límite por IP de Workable, dos se
+        // agotaban antes de que la ventana se cerrara y la fuente caía con 429 en su primer término.
+        20000, { retry: 3, backoffMs: 3000, retryAfterMaxMs: WORKABLE_RETRY_AFTER_MAX_MS }));
       for (const j of (data.jobs || [])) {
         if (!j?.title) continue;
         if (!j.url) { countFiltered(source.code, 'sin_url'); continue; }
@@ -1529,6 +1537,8 @@ async function sourceWorkable(source = {}) {
       workableCool(error);
       errors.push(`${term}@${country}: ${String(error.message || error).slice(0, 80)}`);
     }
+    // Hueco explícito entre términos (no solo entre fuentes): el ritmo del dominio no bastaba.
+    if (i < terms.length - 1) await sleep(WORKABLE_TERM_GAP_MS);
   }
   if (errors.length && !all.length) throw new Error(`ningún término respondió (${errors[0]})`);
   return all.slice(0, MAX_ITEMS_PER_SOURCE);

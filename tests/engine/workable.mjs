@@ -122,8 +122,9 @@ assert.equal(es.kind, 'workable');
 assert.deepEqual(es.locations, ['Spain']);
 // `workable-latam` se retiró el 2026-12-07: 55 de 57 ofertas en inglés y 0 cualificadas en 7 días,
 // medido con los gates reales. El conector sigue aceptando países; simplemente no hay fuente LATAM.
-// 2026-12-06: el dominio pacea (1,5 s) y reintenta dos veces por término → 2 términos × 3 intentos.
-assert.equal(fetchCost(es), 6, '2 términos × 3 intentos posibles');
+// 2026-12-06: el dominio pacea y reintenta; 2026-12-08: tres reintentos por término (+1) y 2,5 s entre
+// términos → 2 términos × 4 intentos posibles. El coste declarado sube de 6 a 8 por conector.
+assert.equal(fetchCost(es), 8, '2 términos × 4 intentos posibles');
 
 // 6) Lo declarado cubre el peor caso: si todo responde 429, no se gasta más de lo presupuestado.
 {

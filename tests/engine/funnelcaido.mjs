@@ -177,6 +177,24 @@ function fakeCache() {
   } finally { cache.restore(); }
 }
 
+// 3b) `?cb` = el chequeo de CI justo después de un deploy: no puede leer un cuerpo cacheado de antes.
+//     Con la caché de borde llena, una lectura normal la usa; la que lleva `cb` vuelve a medir y sale
+//     `Cache-Control: no-store` (ni la sirve el borde ni la guarda).
+{
+  const cache = fakeCache();
+  try {
+    const db = meteredDb();
+    const normal = await get('/api/funnel', db);
+    assert.equal(normal.status, 200);
+    assert.ok(cache.store.size >= 1, 'la lectura normal sí deja la medición en la caché de 60 s');
+    const before = db.calls;
+    const fresh = await get(`/api/funnel?cb=${Date.now()}`, db);
+    assert.equal(fresh.status, 200);
+    assert.equal(fresh.headers.get('Cache-Control'), 'no-store', 'con `cb` la respuesta no se cachea');
+    assert.ok(db.calls > before, 'con `cb` se mide de nuevo: no se lee el cuerpo guardado');
+  } finally { cache.restore(); }
+}
+
 // 4) El fallo NO se cachea: el reintento tiene que poder medir.
 {
   const cache = fakeCache();
