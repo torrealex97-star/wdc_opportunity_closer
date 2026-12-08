@@ -127,6 +127,29 @@ inventado para conseguir esas claves sería peor que no tenerlo.
 
 Se evaluó una lista de ~108 sitios propuesta por WDC (con muchos duplicados y sitios ya integrados). Triaje con verificación en vivo: tres fuentes nuevas con feed público gratuito entraron como conectores; Remote Work Hub se descarta como conector (su /rss solo publica artículos del blog, no ofertas) y GitHub Jobs, Stack Overflow Jobs y AngelList están cerrados. Jobgether, Tecnoempleo, Chumijobs, Glassdoor, Monster, Dice, FlexJobs, Jobrack y OnlyMarketingJobs están vivos pero sin feed público utilizable (Cloudflare o HTML); quedan como rutas Apify opt-in en el catálogo, sin scraping general en el motor.
 
+## Sonda de las candidatas «por verificar» — 2026-12-08
+
+El triaje de los 108 portales (2026-09-23) dejó catorce endpoints en «por verificar» sin una medición nueva. Se sondearon uno a uno con `curl` real el 2026-12-08: código HTTP, redirecciones, tamaño y **una fila de oferta sacada del cuerpo**. **Ninguna se conectó** (decisión del propietario) y **ninguna está en `SOURCES`**: el catálogo del motor sigue con 30 fuentes gratuitas y 0 de pago, así que el denominador del 80 % nunca las contó. El rastro de por qué no operan vive junto al registro (`sites/engine/worker.js`, bloque «candidatas «por verificar»») y en esta tabla.
+
+| Candidata | Endpoint sondeado | HTTP | Lo que devuelve de verdad | Veredicto |
+|---|---|---|---|---|
+| **Landing.jobs** | `landing.jobs/api/v1/jobs` | 200 JSON | 50 filas; «Senior Java Software Developer» → `/at/inscale/…` | **Viva, sin valor**: API pública pero tech EU en inglés |
+| **Freelancermap** | `freelancermap.de/projektboerse.html` | 200 HTML | «Senior Datenbankadministrator / DBA (m/w/d) — IBM Db2 LUW, PostgreSQL, MS SQL» | **Viva, sin valor**: solo HTML, mercado alemán; `/rss.xml` 404 y `/api/v1/projects` 401 |
+| **Chumijobs** | `chumijobs.com` → **301 → `chumi-it.com`** | 200 HTML `es` | 26 ofertas en `/empleos/javascript` («Engineering Manager - Core Payments», Argentina) | **Viva, no conectable**: cada tarjeta enlaza a `linkedin.com/jobs/view` → scraping de LinkedIn, prohibido |
+| **Tecnoempleo** | `/ofertas-trabajo/` | 200 HTML | **0 ofertas**: el listado se pinta por JS («Comercial (21)» es un filtro); `/rss.php` y `/rss/ofertas.xml` 404 | **Sin datos** server-side |
+| **MarketingHire** | `marketinghire.com/feed/` | 200 | 12 ítems de blog («How Executive Recruiters Get Paid…»); `/jobs` 404 | **Sin datos**: el feed no son ofertas |
+| **SkipTheDrive** | `/`, `/job-category/remote-part-time-jobs/` | 200 HTML | 0 ofertas (guías y «Train AI Models»); `/jobs/` 404 | **Sin datos**: hub de blog |
+| **Remote Work Hub** | `/rss/` | 200 | 10 ítems: «What Is Remote Work? The Ultimate Guide» | **Sin datos**: blog |
+| **Remoters** | `/feed/` | 200 | Blog («Job Hunting Tips…») | **Sin datos**: blog |
+| **Pangian** | `/feed/` | 200 pero **114 B** | Lander vacío | **Muerta** |
+| **OnlyMarketingJobs** | `/feed/`, `/jobsrss`, `/` | **403** | «Just a moment…» | **Cerrada** (Cloudflare) |
+| **Jobrack** | `/feed/`, `/rss` | **403** | «Just a moment…» | **Cerrada** (Cloudflare) |
+| **The Muse** | `/api/public/jobs?page=1` | **403** | «Just a moment…» | **Cerrada** (Cloudflare) |
+| **Workana** | `/jobs?language=es` | **403** | «Just a moment…» | **Cerrada** (Cloudflare) |
+| **Jobleads** | `jobleads.com/es/rss`, `jobleads.es/rss` | **403** | «Just a moment…» | **Cerrada** (Cloudflare) |
+
+Resumen: **3 vivas sin valor (o no conectables), 5 sin ofertas, 6 cerradas**. Ninguna entra al motor sin una medición nueva que enseñe fichas del perfil.
+
 ## Conectar una fuente
 
 1. Fuentes → Conectar o Añadir fuente. Puedes crear varias conexiones para un portal, país o comunidad.

@@ -646,6 +646,26 @@ const SOURCES = [
   // subrequest que necesita la cola ATS.
 ];
 
+// ------ candidatas «por verificar»: sondeadas de verdad el 2026-12-08 y NINGUNA entra al catálogo ------
+// El triaje de los 108 portales (2026-11-08) dejó catorce endpoints en «por verificar» y nadie volvió a mirarlos.
+// El 2026-12-08 se sondearon uno a uno con curl real (código HTTP, redirecciones, tamaño y UNA fila de oferta
+// sacada del cuerpo). Ninguna de las catorce estuvo jamás en `SOURCES`, así que el denominador del 80 % nunca
+// las contó; este bloque está para que nadie las encienda como «gratis en producción» sin una medición nueva
+// que enseñe fichas del perfil. Lo medido, y por qué quedan fuera:
+//   · Vivías pero sin valor para el producto (3): `landing.jobs` — API pública 200, 50 filas, la primera «Senior
+//     Java Software Developer», tech EU en inglés; `freelancermap` — HTML 200 con proyectos reales («Senior
+//     Datenbankadministrator / DBA … PostgreSQL, MS SQL»), alemán, `/rss.xml` 404 y `/api/v1/projects` 401;
+//     `chumi-it.com` (ex chumijobs.com, 301 al dominio nuevo) — 200, `<html lang="es">`, 26 ofertas reales en
+//     `/empleos/javascript`, pero **cada tarjeta enlaza a `linkedin.com/jobs/view`**: leerlo sería scraping de
+//     LinkedIn, que sus términos prohíben.
+//   · El feed no son ofertas o no las sirve en el HTML (5): `tecnoempleo` (200, pero el listado se pinta por JS
+//     —«Comercial (21)» es un filtro— y sus tres rutas RSS dan 404), `marketinghire` (`/feed/` = blog de 12
+//     artículos, `/jobs` 404), `skipthedrive` (blog; `/jobs/` 404), `remoteworkhub` (`/rss/` = guías),
+//     `remoters` (`/feed/` = blog).
+//   · Cerradas al motor por Cloudflare (5) —403 «Just a moment…» en todas sus rutas—: `onlymarketingjobs`,
+//     `jobrack`, `themuse`, `workana`, `jobleads`. `pangian` ni eso: `/feed/` devuelve un lander de 114 B.
+// Tabla completa con HTTP y fila real en docs/SOURCES.md § «Sonda de las candidatas «por verificar»».
+
 // ------ fuentes gratuitas: la regla canónica ------
 // «Gratuita» no es una impresión ni un comentario: es una fuente que **no declara `paid: true`**. Hoy las
 // 30 lo son (JobToday, RSS, ATS públicos, FreeHire, GetOnBoard, openradar, Freelancer, Workable,
