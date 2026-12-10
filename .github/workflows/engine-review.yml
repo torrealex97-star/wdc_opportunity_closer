@@ -1,0 +1,53 @@
+name: Engine review
+# La revisión diaria del motor, sin depender de que alguien tenga una sesión abierta: pide `/api/funnel`
+# una vez, comprueba el objetivo del propietario («más del 80 % de las gratuitas dando ofertas, siempre»)
+# y deja el dictamen en el resumen de la ejecución. Si no se cumple, el job queda en rojo.
+#
+# No recoge, no escribe en la base y no manda mensajes: una lectura. La recogida sigue en
+# `engine-collect.yml` (cada 6 h, con el guardián que pone el job en rojo antes de este).
+#
+# 07:23 UTC = 08:23 en Madrid en invierno. En verano corre a las 09:23 de Madrid: el dueño pidió «cada
+# día», no una hora exacta, y mover el cron dos veces al año rompe más de lo que arregla.
+#
+# Secreto del repositorio: ENGINE_URL (https://<motor>). Sin él, el job se pone en rojo a propósito: una
+# revisión que no se ejecuta en silencio es justo lo que este cron existe para evitar.
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: engine-review
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Revisar el embudo del motor
+        env:
+          ENGINE_URL: ${{ secrets.ENGINE_URL }}
+        run: |
+          if [ -z "$ENGINE_URL" ]; then
+            echo "::error::Falta el secreto ENGINE_URL: la revisión diaria no puede medir."
+            exit 1
+          fi
+          node scripts/engine-review.mjs --json
+      - name: Guardar el dictamen en la ejecución
+        if: always()
+        run: |
+          # El resumen ya lo escribió el paso anterior (`GITHUB_STEP_SUMMARY`); esto deja además el
+          # JSON crudo como artefacto para comparar días sin volver a pedirlo.
+          ls -l "$GITHUB_STEP_SUMMARY" || true
+          cp "$GITHUB_STEP_SUMMARY" revision-motor.md 2>/dev/null || echo "sin resumen" > revision-motor.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: revision-motor
+          path: revision-motor.md
+          retention-days: 14

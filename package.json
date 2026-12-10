@@ -19,6 +19,7 @@
     "training:template": "node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs scripts/training-import.mjs --template docs/templates/training",
     "vocab:audit": "node scripts/vocabulary-audit.mjs",
     "funnel:audit": "node scripts/funnel-audit.mjs",
+    "review:engine": "node scripts/engine-review.mjs",
     "withdraw:preview": "node scripts/withdraw-preview.mjs",
     "test:voice": "node spikes/voice/tests/voice.mjs",
     "design": "node scripts/check-design.mjs",

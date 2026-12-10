@@ -200,6 +200,8 @@ alumnas. **REGLA SUPREMA: no te limites a buscar ofertas; haz que todo el sistem
 
 ## Anexo — Anclaje operativo WDC (obligatorio; manda en permisos, gasto y evidencia)
 
+**Revisión diaria del motor, automática (2026-12-10):** el objetivo «más del 80 % de las gratuitas dando ofertas, siempre» ya no depende de una sesión: `.github/workflows/engine-review.yml` corre cada día (07:23 UTC) y ejecuta `scripts/engine-review.mjs` (`npm run review:engine`), que lee `GET /api/funnel` una vez y deja el dictamen en el **resumen de la ejecución** (`Actions → Engine review → Summary`) más el Markdown como artefacto de 14 días. Comprueba: copia vieja (`stale` con causa), edad de la pasada (tope 26 h), cobertura completa con las que faltaron y su causa, el umbral estricto (> 80 %, no 80,0) y la ventana de 7 días. Si algo falla, el job queda en rojo. El resto de B1–B8 sigue siendo de esta sesión (Supabase, Apify, Tavily): esa medida no la sustituye este cron.
+
 **Fase 0 — herramientas.** La tarea se dispara en la sesión que tiene el repositorio, push y conectores. Comprueba que Supabase
 (proyecto `jzchuizybyubtkownhlw`, solo lectura salvo lo autorizado abajo) y Tavily están **cargados en la sesión** (ToolSearch), no solo
 conectados, y que puedes hacer push. Si falta Supabase: informe con «—» y la causa, y para. El motor gratuito (`closer-engine…/api/funnel`)
