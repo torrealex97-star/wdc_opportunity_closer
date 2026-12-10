@@ -37,14 +37,10 @@ jobs:
             echo "::error::Falta el secreto ENGINE_URL: la revisión diaria no puede medir."
             exit 1
           fi
-          node scripts/engine-review.mjs --json
-      - name: Guardar el dictamen en la ejecución
-        if: always()
-        run: |
-          # El resumen ya lo escribió el paso anterior (`GITHUB_STEP_SUMMARY`); esto deja además el
-          # JSON crudo como artefacto para comparar días sin volver a pedirlo.
-          ls -l "$GITHUB_STEP_SUMMARY" || true
-          cp "$GITHUB_STEP_SUMMARY" revision-motor.md 2>/dev/null || echo "sin resumen" > revision-motor.md
+          # `--out` deja el mismo informe en un fichero propio: copiar `GITHUB_STEP_SUMMARY` daba un
+          # artefacto de 0 bytes (medido en el run 48533233161), y el artefacto es lo que se compara
+          # entre días. El resumen de la ejecución se sigue llenando desde el propio script.
+          node scripts/engine-review.mjs --json --out=revision-motor.md
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
