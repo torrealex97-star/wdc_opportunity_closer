@@ -1,0 +1,35 @@
+name: Engine watchdog
+# Alarma de la recogida del motor (2026-12-10). El cron `schedule` de GitHub no cumple lo que dice: medido,
+# el workflow de recogida corrió 1 vez el 12-09 y 1 vez el 12-10 en vez de cada 6 h. La garantía del
+# disparo está en el Worker (Cloudflare Cron Triggers, `crons = ["23 */6 * * *"]` en wrangler.toml); este
+# job es el que avisa si aun así la pasada no llega: mira la edad de la última pasada medida y, si pasa de
+# 6 h, pide una al motor; si sigue por encima de 8 h, termina en ROJO con `::error::` y la cifra.
+# Secretos: ENGINE_URL y COLLECT_TOKEN (los mismos del workflow de recogida).
+on:
+  schedule:
+    - cron: '7 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: engine-watchdog
+  cancel-in-progress: false
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: La última pasada, medida y con alarma si está vieja
+        env:
+          ENGINE_URL: ${{ secrets.ENGINE_URL }}
+          COLLECT_TOKEN: ${{ secrets.COLLECT_TOKEN }}
+        run: |
+          if [ -z "$ENGINE_URL" ]; then
+            echo "::error::Falta el secreto ENGINE_URL: el vigilante no puede medir."
+            exit 1
+          fi
+          node --experimental-strip-types scripts/engine-watchdog.mjs --json
