@@ -273,9 +273,11 @@ function fetchCost(source) {
   // Himalayas reintenta DOS veces por término y pacea (429 documentado el 2026-12-06, 2026-12-08 y
   // 2026-12-10: los 4 términos en ráfaga se comen el límite por IP de egreso): tres por término. El
   // coste NO sube al alargar la espera: la pausa es de reloj, no de peticiones (ver HIMALAYAS_TERM_GAP_MS).
-  // +1: el feed público (`/jobs/rss`) es la ruta de rescate cuando el API contesta por cuota. Se declara
-  // en el peor caso porque `fetchCost` es lo que se aparta antes de medir (2026-12-10).
-  if (source.kind === 'himalayas') return (source.termsPerRun || 4) * 3 + 1;
+  // +2: el feed público (`/jobs/rss`, con su reintento) y el listado completo (`/jobs/api`, 30 páginas)
+  // son las rutas de rescate cuando el API contesta por cuota; el listado va primero porque es el que
+  // trae fichas del perfil. Se declara en el peor caso porque `fetchCost` es lo que se aparta antes de
+  // medir (2026-12-10). El presupuesto del plan (966) da de sobra: el barrido declarado pasa de 164 a 195.
+  if (source.kind === 'himalayas') return (source.termsPerRun || 4) * 3 + 2 + HIMALAYAS_SCAN_PAGES;
   if (source.kind === 'freehire') {
     const searches = source.terms ? (source.termsPerRun || 3) : (source.region === 'latam' ? 1 : 3);
     // +FREEHIRE_DATA_PAGES por término: las páginas de datos que se piden si la API responde 429 (el
@@ -885,8 +887,66 @@ const HIMALAYAS_RETRY_AFTER_MAX_MS = 30000;
 // puerta cerrada—, (2) si existe `HIMALAYAS_API_KEY` se manda en `Authorization` y (3) con el API en
 // cuarentena se mide con el feed, declarando la ruta en la nota de la pasada.
 const HIMALAYAS_QUARANTINE_MS = 5 * 60 * 1000;
+// Ruta de rescate 2 — el LISTADO COMPLETO (`/jobs/api`). Medido desde el egreso del Worker el
+// 2026-12-10 con la sonda (ruta `all`): **200 con `cf-cache-status: HIT`** mientras el buscador
+// (`/jobs/api/search`) seguía en 429 con el mismo `Retry-After`. Es el mismo API público, 20 fichas por
+// página, ordenadas por fecha y con `description` completa, `locationRestrictions` y `parentCategories`.
+// Con eso la fuente SÍ puede dar ofertas cualificadas sin clave: el 2026-12-10, 800 fichas recientes
+// (40 páginas) pasadas por las mismas puertas dieron 81 aceptadas y **5 cualificadas** en español
+// (México, Perú, Argentina). Se leen 30 páginas (600 fichas, ~0,3 días de publicaciones) con tope de
+// reloj: lo que falte se retoma en la pasada siguiente, sin alargar el run.
+const HIMALAYAS_SCAN_PAGES = 30;
+const HIMALAYAS_SCAN_CLOCK_MS = 25000;
+const HIMALAYAS_SCAN_URL = 'https://himalayas.app/jobs/api';
 // La clave la fija `runCollection` desde el secreto del Worker: los extractores no reciben `env`.
 let himalayasApiKey = null;
+
+// Lee el listado público y se queda con lo que pasa las MISMAS puertas de perfil que el resto de rutas.
+// Los términos del conector NO se usan como filtro duro: medido el 2026-12-10, las fichas que de verdad
+// cualifican («Ejecutivo comercial», «Asesor de ventas») no contienen los términos ingleses del
+// vocabulario, así que filtrar por ellos borraría justo lo bueno. El perfil lo juzga `discardReason`.
+async function himalayasListScan({ seen, collect, source, pages = HIMALAYAS_SCAN_PAGES, clockMs = HIMALAYAS_SCAN_CLOCK_MS }) {
+  const started = Date.now();
+  let read = 0; let used = 0;
+  // Se pagina por `offset`, no por `cursor`: medido el 2026-12-10 en la pasada real `run-f673e53d`, la
+  // página con `?offset=0` volvió SIN `nextCursor` y el barrido se quedó en 20 fichas. El offset no
+  // depende de que el proveedor lo mande y avanza siempre; los repetidos los corta `seen`.
+  for (let page = 0; page < pages; page++) {
+    if (Date.now() - started > clockMs) break;
+    const url = `${HIMALAYAS_SCAN_URL}?offset=${page * 20}`;
+    let data;
+    try {
+      const response = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      if (!response.ok) { if (!used) throw new Error(`HTTP ${response.status}`); break; }
+      data = await response.json();
+    } catch (error) {
+      if (!used) throw error instanceof Error ? error : new Error(String(error));
+      break;
+    }
+    used += 1;
+    const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
+    read += jobs.length;
+    for (const j of jobs) {
+      const external = String(pick(j, 'guid', 'id', 'slug') || j.applicationLink || j.title || '');
+      if (!external || seen.has(external)) continue;
+      seen.add(external);
+      const unix = Number(j.pubDate);
+      const payload = {
+        title: pick(j, 'title', 'jobTitle'), company: pick(j, 'companyName', 'company'),
+        location: Array.isArray(j.locationRestrictions) ? j.locationRestrictions.join(', ') : pick(j, 'locationRestrictions', 'location'),
+        url: pick(j, 'applicationLink', 'jobUrl', 'guid'),
+        posted_at: Number.isFinite(unix) && unix > 0 ? new Date(unix * 1000).toISOString() : pick(j, 'publishedDate', 'pubDate'),
+        raw: { ...j, description: j.description ?? j.excerpt ?? '', ruta: 'listado' },
+      };
+      const discard = discardReason(payload);
+      if (discard) { countFiltered(source.code, discard); continue; }
+      collect.push({ external_id: external, payload });
+    }
+    // Sin fichas no hay más que leer (fin del catálogo o página vacía).
+    if (!jobs.length) break;
+  }
+  return { pages: used, read };
+}
 
 async function sourceHimalayas(source = {}) {
   // Términos del vocabulario (rotan por día). Cada término es una búsqueda pública: si una
@@ -952,6 +1012,21 @@ async function sourceHimalayas(source = {}) {
   // medir (29/30) aunque el feed respondiera; medido desde el Worker, el feed sigue en 200 con `HIT`.
   const sinMedida = cuarentena || (errors.some(e => /HTTP 429/.test(e)) && !all.length);
   if (sinMedida) {
+    // 1) El listado público (`/jobs/api`): contestó 200 desde el egreso del Worker mientras el buscador
+    // estaba en 429, y es lo que trae hoy las fichas que cualifican. Se declara la ruta en la nota.
+    try {
+      const scan = await himalayasListScan({ seen, collect: all, source });
+      const porque = cuarentena
+        ? `API en cuarentena (${cuarentena.term}: HTTP ${cuarentena.status}, Retry-After ${cuarentena.retry_after_s} s)`
+        : `API sin respuesta por ritmo (${errors[0]})`;
+      setNote(source.code, `vía: listado público /jobs/api (${scan.pages} páginas, ${scan.read} fichas) · ${porque}`);
+    } catch (error) {
+      errors.push(`listado: ${String(error.message || error).slice(0, 80)}`);
+    }
+  }
+  // 2) El FEED público, solo si el listado no trajo nada: la lista de novedades del portal es más corta
+  // que el listado, pero también responde cuando el API está cerrado.
+  if (sinMedida && !all.length) {
     try {
       const xml = await fetchText('https://himalayas.app/jobs/rss', 20000, { retry: 1, backoffMs: 4000 });
       for (const m of [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 200)) {
@@ -1142,23 +1217,29 @@ async function handleHimalayasProbe(url) {
     { id: 'sin-ua', url: probeUrl, noUa: true },
     // El feed público: si el API está en cuarentena y el feed no, hay una ruta honesta que leer.
     { id: 'rss', url: 'https://himalayas.app/jobs/rss' },
+    // El listado completo (`/jobs/api`, cursor, 20 por página) también es API pública y NO busca: se
+    // mide si comparte la cuota del buscador o si es una segunda puerta cuando el buscador está cerrado.
+    { id: 'all', url: 'https://himalayas.app/jobs/api' },
+    // El buscador con el MISMO parámetro que usa el conector, para separar «cuota del buscador» de «cuota del host».
+    { id: 'search-other-term', url: `https://himalayas.app/jobs/api/search?q=${encodeURIComponent(terms[1] ?? terms[0])}&sort=recent&page=1` },
   ];
   const routes = [];
   for (const variant of variants) {
     const started = Date.now();
-    let status = 'error'; let retryAfter = null; let bytes = 0; let cache = null; let failure = null; let snippet = null;
+    let status = 'error'; let retryAfter = null; let bytes = 0; let cache = null; let failure = null; let snippet = null; let rateLimit = null;
     try {
       const headers = variant.noUa ? { Accept: '*/*' } : { 'User-Agent': UA, Accept: '*/*' };
       const response = await fetch(variant.url, { headers,
         signal: AbortSignal.timeout(15000), ...(variant.cf ? { cf: variant.cf } : {}) });
       status = response.status; retryAfter = response.headers.get('retry-after');
       cache = response.headers.get('cf-cache-status');
+      rateLimit = ['x-ratelimit-limit', 'x-ratelimit-remaining', 'x-ratelimit-reset'].map(h => response.headers.get(h)).filter(Boolean).join(' | ') || null;
       const body = await response.text();
       bytes = body.length;
       // La causa viaja en el cuerpo: sin esto, «429» no dice si es límite de ritmo o bloqueo de bot.
       if (status !== 200) snippet = body.slice(0, 160);
     } catch (error) { failure = String(error.message || error).slice(0, 120); }
-    routes.push({ id: variant.id, status, cf_cache_status: cache, retry_after: retryAfter, ms: Date.now() - started, bytes, ...(snippet ? { snippet } : {}), ...(failure ? { error: failure } : {}) });
+    routes.push({ id: variant.id, status, cf_cache_status: cache, retry_after: retryAfter, rate_limit: rateLimit, ms: Date.now() - started, bytes, ...(snippet ? { snippet } : {}), ...(failure ? { error: failure } : {}) });
   }
   for (let i = 0; i < n; i++) {
     const term = terms[i % terms.length];

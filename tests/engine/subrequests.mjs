@@ -127,9 +127,12 @@ assert.equal(t.SOURCES.length, 30, 'el catálogo del motor tiene 30 fuentes: si 
 // —con 3 huecos rotando por día, dos pasadas del mismo día repetían los mismos tres— → 153 + 3×2 = 159.
 // 2026-12-08: Workable sube a 4 intentos por término (3 reintentos) por el 429 del límite por IP:
 // 2 conectores × 2 términos → +2 cada uno, 159 + 4 = 163.
-// 2026-12-10: himalayas declara +1 (su feed público es la ruta de rescate con el API en cuarentena por
+// 2026-12-10: himalayas declara +2 (su feed público es la ruta de rescate con el API en cuarentena por
 // cuota; medido desde el Worker: 429 con Retry-After 41.908 s y el feed en 200).
-assert.equal(TOTAL_COST, 164, 'coste medido del barrido completo: 164 subrequests de fetch');
+// 2026-12-10 (tarde): himalayas suma el listado completo (`/jobs/api`, 30 páginas; medido en 200 desde el
+// Worker mientras el buscador seguía en 429) porque es la ruta que trae fichas con `description` y da
+// ofertas cualificadas sin la clave del propietario: 13 → 44; el barrido declarado pasa de 164 a 195.
+assert.equal(TOTAL_COST, 195, 'coste medido del barrido completo: 195 subrequests de fetch');
 
 // 8) Coste declarado POR RESULTADO de los dos conectores que declaran capacidad (Jobgether y Get on
 //    Board, categoría sales). Se calcula, no se escribe a mano: si mañana cambia un término o una página,
@@ -142,9 +145,9 @@ const gobCost = t.declaredCost(t.SOURCES.find(s => s.code === 'getonbrd'));
 assert.deepEqual(gobCost, { peticiones: 2, ofertas_max: 100, subrequests_por_oferta: 0.02 }, 'Get on Board: 2 peticiones para 100 huecos de la categoría sales');
 assert.equal(t.declaredCost({ kind: 'rss' }).subrequests_por_oferta, null, 'sin capacidad declarada no se inventa un coste por oferta');
 for (const source of t.SOURCES) {
-  // Tope 32 desde el plan B de FreeHire: sus fuentes declaran también las tres páginas de datos por
-  // término (las que se piden cuando la API responde 429 por la IP compartida del Worker).
-  assert.ok(fetchCost(source) >= 1 && fetchCost(source) <= 32, `${source.code}: coste fuera de rango (${fetchCost(source)})`);
+  // Tope 48: el plan B de FreeHire (~32) y el listado público de Himalayas (30 páginas + buscador y feed)
+  // declaran sus rutas de rescate porque se pagan cuando el API responde 429 por la IP del Worker.
+  assert.ok(fetchCost(source) >= 1 && fetchCost(source) <= 48, `${source.code}: coste fuera de rango (${fetchCost(source)})`);
 }
 
 // 1) Sin variables, la conducta del plan gratuito NO cambia: techo 50 y 16 de presupuesto.

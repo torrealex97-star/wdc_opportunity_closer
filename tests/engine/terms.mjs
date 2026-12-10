@@ -120,8 +120,9 @@ step('coste en peticiones por fuente: se usa para aplazar, no para recortar ofer
   // Himalayas reintenta cada término (2026-12-06 y 2026-12-08: los 4 términos en ráfaga cayeron con HTTP
   // 429 desde la IP del Worker), así que pacea y declara TRES peticiones por término.
   // +1 desde 2026-12-10: el feed público es la ruta de rescate cuando el API contesta por cuota.
-  assert.equal(t.fetchCost({ kind: 'himalayas', terms: true, termsPerRun: 3 }), 10);
-  assert.equal(t.fetchCost({ kind: 'himalayas', terms: true, termsPerRun: 4 }), 13);
+  // Himalayas: 3 intentos por término + 2 del feed + 30 páginas del listado público (`/jobs/api`).
+  assert.equal(t.fetchCost({ kind: 'himalayas', terms: true, termsPerRun: 3 }), 41);
+  assert.equal(t.fetchCost({ kind: 'himalayas', terms: true, termsPerRun: 4 }), 44);
   assert.equal(t.fetchCost({ kind: 'jobtoday-cities', paths: ['a', 'b', 'c'] }), 3);
   assert.equal(t.fetchCost({ kind: 'getonbrd' }), 2);
   assert.equal(t.fetchCost({ kind: 'jobtoday' }), 1);
