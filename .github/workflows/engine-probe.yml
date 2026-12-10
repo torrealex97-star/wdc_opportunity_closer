@@ -46,8 +46,28 @@ jobs:
             echo
             echo "Egreso del Worker · n=${{ inputs.n }} · gap=${{ inputs.gap }} ms"
             echo
+            # La serie que se lee de un vistazo: por término, cuándo salió, cuánto hacía desde la
+            # anterior, qué contestó y qué pidió esperar. Los timestamps van en ISO con milisegundos.
+            echo '| # | término | petición (UTC) | desde la anterior (ms) | estado | Retry-After | ms de respuesta |'
+            echo '|---|---|---|---|---|---|---|'
+            node -e "
+              const fs = require('fs');
+              const d = JSON.parse(fs.readFileSync('probe.json', 'utf8'));
+              for (const a of d.attempts ?? []) console.log('| ' + [a.i, a.term, a.at, a.since_prev_ms ?? '—', a.status, a.retry_after ?? '—', a.ms].join(' | ') + ' |');
+              console.log('');
+              console.log('Peticiones seguidas toleradas antes del primer 429: **' + d.tolerated + '** · primer 429 en la petición **' + (d.first_429_index ?? '—') + '**');
+              for (const r of d.routes ?? []) console.log('- ruta \\`' + r.id + '\\`: ' + r.status + ' · retry-after ' + (r.retry_after ?? '—') + ' · cf-cache ' + (r.cf_cache_status ?? '—') + (r.snippet ? ' · ' + r.snippet.slice(0, 90) : ''));
+            " || true
+            echo
             echo '```json'
             cat probe.json || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           [ "$code" = "200" ]
+      # El artefacto es la prueba que se puede volver a leer: sin él, la serie vive solo en el log.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: sonda-himalayas
+          path: probe.json
+          retention-days: 30
