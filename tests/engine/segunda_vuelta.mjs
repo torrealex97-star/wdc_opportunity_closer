@@ -90,7 +90,7 @@ try {
       assert.match(String(state(code).note), /Segunda vuelta: 1 término/, `${code}: el estado dice que fue la segunda vuelta`);
       assert.ok(result.segunda_vuelta.recuperadas.includes(code), `${code}: cuenta como recuperada`);
     }
-    assert.equal(result.segunda_vuelta.pausa_ms, 30000, 'la segunda vuelta espera a que el límite por IP abra');
+    assert.equal(result.segunda_vuelta.pausa_ms, 60000, 'la segunda vuelta espera a que el límite por IP abra (60 s desde 2026-12-10: con 30 s el 429 de himalayas seguía abierto)');
     assert.deepEqual(result.segunda_vuelta.sin_tiempo, [], 'caben todas: el reloj del reintento no se agota');
     // El umbral de la pasada cuenta exactamente las que terminaron y ninguna más.
     assert.equal(result.fuentes.medidas, result.sources.filter(s => s.status === 'completed').length,

@@ -121,11 +121,13 @@ async function fetchFunnel(engineUrl) {
 }
 
 function parseArgs(argv) {
-  const args = { fixture: null, json: false, out: null, engine: process.env.ENGINE_URL || DEFAULT_ENGINE };
+  const args = { fixture: null, json: false, out: null, ensureFresh: 0, engine: process.env.ENGINE_URL || DEFAULT_ENGINE };
   for (const arg of argv) {
     if (arg.startsWith('--fixture=')) args.fixture = arg.slice('--fixture='.length);
     else if (arg.startsWith('--engine=')) args.engine = arg.slice('--engine='.length);
     else if (arg.startsWith('--out=')) args.out = arg.slice('--out='.length);
+    else if (arg === '--ensure-fresh') args.ensureFresh = 6;
+    else if (arg.startsWith('--ensure-fresh=')) args.ensureFresh = Number(arg.slice('--ensure-fresh='.length)) || 6;
     else if (arg === '--json') args.json = true;
     else if (arg === '--help' || arg === '-h') args.help = true;
     else throw new Error(`opción desconocida: ${arg}`);
@@ -133,15 +135,46 @@ function parseArgs(argv) {
   return args;
 }
 
+// El cron de recogida de GitHub descarta `schedule` a menudo (medido el 2026-12-10: una pasada programada
+// el 12-09 y otra el 12-10 en vez de cada 6 h), y una revisión sobre una pasada vieja vuelve a dejar el
+// «siempre» sin medir. Con `--ensure-fresh`, si la última pasada tiene más horas que el tope se pide una
+// al propio motor (`POST /api/collect`, el mismo disparador del cron) y se vuelve a leer el embudo. Es la
+// único escritura que puede causar este script, y solo con `COLLECT_TOKEN` en el entorno.
+async function ensureFreshPass({ hours, engineUrl }) {
+  const token = process.env.COLLECT_TOKEN;
+  if (!token) { console.log(`::warning::sin COLLECT_TOKEN no se puede pedir una pasada fresca (>${hours} h)`); return false; }
+  const first = await fetchFunnel(engineUrl);
+  const created = first?.totales?.medicion?.created_at;
+  const edadH = created ? (Date.now() - Date.parse(created)) / 3600000 : Infinity;
+  if (edadH <= hours) { console.log(`pasada de ${edadH.toFixed(1).replace('.', ',')} h: fresca, no se pide otra`); return false; }
+  console.log(`pasada de ${Number.isFinite(edadH) ? edadH.toFixed(1).replace('.', ',') : '—'} h (tope ${hours} h): se pide una al motor`);
+  const res = await fetch(`${engineUrl.replace(/\/$/, '')}/api/collect`, {
+    method: 'POST', headers: { 'X-Collect-Token': token, 'User-Agent': UA }, signal: AbortSignal.timeout(780000),
+  });
+  const body = await res.text();
+  console.log(`POST /api/collect → HTTP ${res.status}${res.ok ? '' : `: ${body.slice(0, 200)}`}`);
+  if (res.ok) {
+    try {
+      const out = JSON.parse(body);
+      const f = out?.fuentes;
+      console.log(`pasada ${out?.run_id ?? '—'}: ${f ? `${f.dando}/${f.medidas} gratuitas dando (${f.pct} %)` : 'sin veredicto de fuentes'}`);
+    } catch { /* el veredicto del run no es obligatorio aquí: la revisión lo vuelve a leer del embudo */ }
+  }
+  return res.ok;
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
-    console.log('Uso: node scripts/engine-review.mjs [--fixture=funnel.json] [--engine=URL] [--out=revision.md] [--json]');
+    console.log('Uso: node scripts/engine-review.mjs [--fixture=funnel.json] [--engine=URL] [--out=revision.md] [--ensure-fresh[=horas]] [--json]');
     return 0;
   }
   let payload;
   if (args.fixture) payload = JSON.parse(readFileSync(args.fixture, 'utf8'));
-  else payload = await fetchFunnel(args.engine);
+  else {
+    if (args.ensureFresh) await ensureFreshPass({ hours: args.ensureFresh, engineUrl: args.engine });
+    payload = await fetchFunnel(args.engine);
+  }
 
   const verdict = reviewFunnel(payload);
   console.log(verdict.informe);

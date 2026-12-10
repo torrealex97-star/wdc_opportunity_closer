@@ -270,8 +270,9 @@ function fetchCost(source) {
   // día murieron con «The operation was aborted due to timeout», y al rato una petición suelta respondía
   // en menos de un segundo): tres peticiones por término.
   if (source.kind === 'openradar') return (source.termsPerRun || 3) * 3;
-  // Himalayas reintenta DOS veces por término y pacea (429 documentado el 2026-12-06 y el 2026-12-08: los
-  // 4 términos en ráfaga se comen el límite por IP de egreso): tres por término.
+  // Himalayas reintenta DOS veces por término y pacea (429 documentado el 2026-12-06, 2026-12-08 y
+  // 2026-12-10: los 4 términos en ráfaga se comen el límite por IP de egreso): tres por término. El
+  // coste NO sube al alargar la espera: la pausa es de reloj, no de peticiones (ver HIMALAYAS_TERM_GAP_MS).
   if (source.kind === 'himalayas') return (source.termsPerRun || 4) * 3;
   if (source.kind === 'freehire') {
     const searches = source.terms ? (source.termsPerRun || 3) : (source.region === 'latam' ? 1 : 3);
@@ -355,7 +356,7 @@ function subrequestLimits(env = {}) {
 // Himalayas con cuatro. Así las tres caídas caben en el presupuesto de la segunda vuelta, que es lo
 // que impide que el reintento alargue la pasada más de lo que el cliente espera (780 s). El término
 // pedido se declara en el estado de la fuente, como el de la primera vuelta.
-const RETRY_PASS_PAUSE_MS = 30000;
+const RETRY_PASS_PAUSE_MS = 60000;
 // Reloj de la segunda vuelta (después de la pausa): lo que no quepa se queda declarado, no se alarga.
 const RETRY_PASS_BUDGET_MS = 180000;
 const TRANSIENT_FAILURE = /\b(?:429|5\d\d)\b|rate.?limit|timeout|timed out|abort|network|fetch failed|ECONN|EAI_AGAIN|presupuesto de peticiones/i;
@@ -863,6 +864,17 @@ async function sourceTeamtailorRss(source) {
   });
 }
 
+// Ritmo de Himalayas (2026-12-10). La pasada de las 03:20Z volvió a caer entera con HTTP 429 en los
+// cuatro términos —y la segunda vuelta, con uno solo, también— con la pausa de 2,5 s de diciembre.
+// Medido desde una IP propia el mismo día: 16 peticiones seguidas (10 sin pausa y 6 cada 1 s) responden
+// **200 todas** y la respuesta viene cacheada en el borde (`cf-cache-status: HIT`, `s-maxage=14400`), así
+// que el límite no es del endpoint: es de la **IP de egreso compartida** del Worker. Como no se puede
+// cambiar la IP, se alarga el aire: 7 s entre términos y un `Retry-After` que se puede respetar hasta
+// 30 s (antes 20 s). Sube el reloj de la pasada, no su coste: sigue siendo una petición por intento y
+// 3 por término, que es lo que declara `fetchCost`.
+const HIMALAYAS_TERM_GAP_MS = 7000;
+const HIMALAYAS_RETRY_AFTER_MAX_MS = 30000;
+
 async function sourceHimalayas(source = {}) {
   // Términos del vocabulario (rotan por día). Cada término es una búsqueda pública: si una
   // falla, las demás siguen y lo traído se ingiere; sólo si fallan TODAS la fuente se declara
@@ -870,15 +882,15 @@ async function sourceHimalayas(source = {}) {
   // 2026-12-06: la pasada de las 07:49Z se cayó con `ningún término respondió (…: HTTP 429)`. La
   // fuente limita por IP y el Worker comparte la de egreso, así que los 4 términos en ráfaga se
   // comieron el límite. Se le da el mismo aire que a FreeHire —pausa entre términos y un reintento
-  // que respeta `Retry-After`— y el coste se declara en `fetchCost` (2 por término).
+  // que respeta `Retry-After`— y el coste se declara en `fetchCost` (3 por término).
   const seen = new Set(); const all = []; const errors = [];
   for (const [index, term] of pickTerms(source.termsPerRun || 4).entries()) {
     // Medido el 2026-12-08 con los cuatro términos seguidos: con 1,2 s de pausa la primera pasada volvió
     // 429 y la segunda también; con 2,5 s y dos reintentos que respetan `Retry-After`, los cuatro
-    // términos responden 200 (verificado a mano contra el endpoint antes de subir el cambio).
-    if (index > 0) await sleep(2500);
+    // términos respondieron 200. El 12-10 esos 2,5 s no bastaron: ver HIMALAYAS_TERM_GAP_MS arriba.
+    if (index > 0) await sleep(HIMALAYAS_TERM_GAP_MS);
     try {
-      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, 15000, { retry: 2, backoffMs: 4000, retryAfterMaxMs: 20000 }));
+      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, 15000, { retry: 2, backoffMs: 6000, retryAfterMaxMs: HIMALAYAS_RETRY_AFTER_MAX_MS }));
       for (const j of (data.jobs || data || []).slice(0, 100)) {
         const external = String(pick(j, 'id', 'jobId', 'slug') || j.title || '');
         if (!external || seen.has(external)) continue;
