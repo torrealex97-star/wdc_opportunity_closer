@@ -273,7 +273,9 @@ function fetchCost(source) {
   // Himalayas reintenta DOS veces por término y pacea (429 documentado el 2026-12-06, 2026-12-08 y
   // 2026-12-10: los 4 términos en ráfaga se comen el límite por IP de egreso): tres por término. El
   // coste NO sube al alargar la espera: la pausa es de reloj, no de peticiones (ver HIMALAYAS_TERM_GAP_MS).
-  if (source.kind === 'himalayas') return (source.termsPerRun || 4) * 3;
+  // +1: el feed público (`/jobs/rss`) es la ruta de rescate cuando el API contesta por cuota. Se declara
+  // en el peor caso porque `fetchCost` es lo que se aparta antes de medir (2026-12-10).
+  if (source.kind === 'himalayas') return (source.termsPerRun || 4) * 3 + 1;
   if (source.kind === 'freehire') {
     const searches = source.terms ? (source.termsPerRun || 3) : (source.region === 'latam' ? 1 : 3);
     // +FREEHIRE_DATA_PAGES por término: las páginas de datos que se piden si la API responde 429 (el
@@ -874,6 +876,17 @@ async function sourceTeamtailorRss(source) {
 // 3 por término, que es lo que declara `fetchCost`.
 const HIMALAYAS_TERM_GAP_MS = 7000;
 const HIMALAYAS_RETRY_AFTER_MAX_MS = 30000;
+// CUOTA, no ritmo (medido el 2026-12-10 desde el egreso del Worker con `/api/probe/himalayas`): el API
+// contestó **429 en la PRIMERA petición** de las cinco rutas probadas —directa, `www`, `cacheEverything`,
+// sin User-Agent y con el feed— con `Retry-After: 41.908` (~11,6 h) y este cuerpo: «Rate limit reached.
+// Get a free API key for higher limits at https://himalayas.app/signup/developer». El feed público
+// (`/jobs/rss`) sí respondió 200 desde el mismo Worker. Conclusión: no hay paceo que abra una cuota
+// agotada, así que (1) un `Retry-After` de más de 5 min no se reintenta —gastaría peticiones contra una
+// puerta cerrada—, (2) si existe `HIMALAYAS_API_KEY` se manda en `Authorization` y (3) con el API en
+// cuarentena se mide con el feed, declarando la ruta en la nota de la pasada.
+const HIMALAYAS_QUARANTINE_MS = 5 * 60 * 1000;
+// La clave la fija `runCollection` desde el secreto del Worker: los extractores no reciben `env`.
+let himalayasApiKey = null;
 
 async function sourceHimalayas(source = {}) {
   // Términos del vocabulario (rotan por día). Cada término es una búsqueda pública: si una
@@ -884,27 +897,81 @@ async function sourceHimalayas(source = {}) {
   // comieron el límite. Se le da el mismo aire que a FreeHire —pausa entre términos y un reintento
   // que respeta `Retry-After`— y el coste se declara en `fetchCost` (3 por término).
   const seen = new Set(); const all = []; const errors = [];
-  for (const [index, term] of pickTerms(source.termsPerRun || 4).entries()) {
-    // Medido el 2026-12-08 con los cuatro términos seguidos: con 1,2 s de pausa la primera pasada volvió
-    // 429 y la segunda también; con 2,5 s y dos reintentos que respetan `Retry-After`, los cuatro
-    // términos respondieron 200. El 12-10 esos 2,5 s no bastaron: ver HIMALAYAS_TERM_GAP_MS arriba.
+  const terms = pickTerms(source.termsPerRun || 4);
+  const headers = { 'User-Agent': UA, Accept: '*/*', ...(himalayasApiKey ? { Authorization: `Bearer ${himalayasApiKey}` } : {}) };
+  // `cuarentena` = el proveedor pide esperar más de lo que dura una pasada (cuota agotada). Se sale del
+  // bucle de términos al momento: insistir solo gasta peticiones y alarga la espera que él mismo pide.
+  let cuarentena = null;
+  for (const [index, term] of terms.entries()) {
     if (index > 0) await sleep(HIMALAYAS_TERM_GAP_MS);
+    // Reintentos propios (no `fetchText`): solo aquí hace falta leer `Retry-After` para distinguir ritmo
+    // (segundos) de cuota agotada (horas).
+    for (let attempt = 0; attempt <= 2 && !cuarentena; attempt++) {
+      try {
+        const response = await fetch(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`,
+          { headers, signal: AbortSignal.timeout(15000) });
+        if (!response.ok) {
+          const waitMs = parseRetryAfter(response.headers?.get?.('retry-after'), HIMALAYAS_RETRY_AFTER_MAX_MS);
+          const toldSec = Number(String(response.headers?.get?.('retry-after') ?? '').trim()) || null;
+          if (response.status === 429 && waitMs !== null && toldSec !== null && toldSec * 1000 > HIMALAYAS_QUARANTINE_MS) {
+            cuarentena = { term, status: response.status, retry_after_s: toldSec };
+            errors.push(`${term}: HTTP 429 · cuota agotada (Retry-After ${toldSec} s)`);
+            break;
+          }
+          if ((response.status === 429 || response.status >= 500) && attempt < 2) {
+            await sleep(waitMs ?? 6000 * (attempt + 1));
+            continue;
+          }
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const data = JSON.parse(await response.text());
+        for (const j of (data.jobs || data || []).slice(0, 100)) {
+          const external = String(pick(j, 'id', 'jobId', 'slug') || j.title || '');
+          if (!external || seen.has(external)) continue;
+          seen.add(external);
+          const payload = {
+            title: pick(j, 'title', 'jobTitle'), company: pick(j, 'companyName', 'company'),
+            location: pick(j, 'locationRestrictions', 'location'), url: pick(j, 'applicationLink', 'jobUrl', 'guid'),
+            posted_at: pick(j, 'publishedDate', 'pubDate'), raw: { ...j, search_term: term },
+          };
+          const discard = discardReason(payload);
+          if (discard) { countFiltered(source.code, discard); continue; }
+          all.push({ external_id: external, payload });
+        }
+        break;
+      } catch (error) { errors.push(`${term}: ${String(error.message || error).slice(0, 80)}`); break; }
+    }
+    if (cuarentena) break;
+  }
+  // Ruta de rescate: el FEED público. No es la búsqueda por término —es la lista de novedades del portal—,
+  // así que se declara en la nota de la pasada y se filtra por los mismos términos y puertas: lo que no sea
+  // del perfil se descarta igual. Sin esta ruta, una cuota agotada deja la fuente sin medir y el porcentaje
+  // del propietario se cae por una fuente que sí publica.
+  if (cuarentena) {
     try {
-      const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, 15000, { retry: 2, backoffMs: 6000, retryAfterMaxMs: HIMALAYAS_RETRY_AFTER_MAX_MS }));
-      for (const j of (data.jobs || data || []).slice(0, 100)) {
-        const external = String(pick(j, 'id', 'jobId', 'slug') || j.title || '');
-        if (!external || seen.has(external)) continue;
+      const xml = await fetchText('https://himalayas.app/jobs/rss', 20000, { retry: 1, backoffMs: 4000 });
+      for (const m of [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 200)) {
+        const item = m[1];
+        const field = tag => (item.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`)) || [])[1]?.replace(/<!\[CDATA\[|\]\]>/g, '').trim() || '';
+        const title = field('title'); const link = field('link'); const body = field('description');
+        // El feed no se busca por término: se pasa por las MISMAS puertas de perfil (`discardReason`), que es
+        // lo que decide si la oferta vale. Filtrar además por el texto del término dejaba fuera fichas del
+        // perfil con otro nombre («Appointment Setter» no contiene «closer»), y el perfil ya lo juzga el rol.
+        if (!title || !link) continue;
+        const external = link;
+        if (seen.has(external)) continue;
         seen.add(external);
-        const payload = {
-          title: pick(j, 'title', 'jobTitle'), company: pick(j, 'companyName', 'company'),
-          location: pick(j, 'locationRestrictions', 'location'), url: pick(j, 'applicationLink', 'jobUrl', 'guid'),
-          posted_at: pick(j, 'publishedDate', 'pubDate'), raw: { ...j, search_term: term },
-        };
+        const payload = { title, company: null, location: null, url: link,
+          posted_at: field('pubDate') ? new Date(field('pubDate')).toISOString() : null,
+          raw: { title, link, description: body.slice(0, 4000), ruta: 'rss' } };
         const discard = discardReason(payload);
         if (discard) { countFiltered(source.code, discard); continue; }
         all.push({ external_id: external, payload });
       }
-    } catch (error) { errors.push(`${term}: ${String(error.message || error).slice(0, 80)}`); }
+      setNote(source.code, `vía: feed público · API en cuarentena (${cuarentena.term}: HTTP ${cuarentena.status}, Retry-After ${cuarentena.retry_after_s} s)`);
+    } catch (error) {
+      errors.push(`feed: ${String(error.message || error).slice(0, 80)}`);
+    }
   }
   if (errors.length && !all.length) throw new Error(`ningún término respondió (${errors[0]})`);
   return all.slice(0, MAX_ITEMS_PER_SOURCE);
@@ -1056,6 +1123,37 @@ async function handleHimalayasProbe(url) {
   const terms = pickTerms(4);
   const attempts = [];
   let first429 = null;
+  // Matriz de RUTAS antes de la ráfaga: si el egreso está en cuarentena, no hay paceo que lo abra y lo
+  // que hay que buscar es OTRA ruta. Una petición por ruta (no se insiste: insistir alarga la espera
+  // que pide el proveedor, aquí 41.989 s medidos).
+  const probeUrl = `https://himalayas.app/jobs/api/search?q=${encodeURIComponent(terms[0])}&sort=recent&page=1`;
+  const variants = [
+    { id: 'direct', url: probeUrl },
+    { id: 'www', url: probeUrl.replace('https://himalayas.app', 'https://www.himalayas.app') },
+    // `cacheEverything` deja que el borde sirva la copia que ya tiene (el origen publica `s-maxage=14400`).
+    { id: 'edge-cache', url: probeUrl, cf: { cacheEverything: true, cacheTtl: 14400 } },
+    // Sin UA propio: separa «nos bloquea por UA» de «nos bloquea por IP».
+    { id: 'sin-ua', url: probeUrl, noUa: true },
+    // El feed público: si el API está en cuarentena y el feed no, hay una ruta honesta que leer.
+    { id: 'rss', url: 'https://himalayas.app/jobs/rss' },
+  ];
+  const routes = [];
+  for (const variant of variants) {
+    const started = Date.now();
+    let status = 'error'; let retryAfter = null; let bytes = 0; let cache = null; let failure = null; let snippet = null;
+    try {
+      const headers = variant.noUa ? { Accept: '*/*' } : { 'User-Agent': UA, Accept: '*/*' };
+      const response = await fetch(variant.url, { headers,
+        signal: AbortSignal.timeout(15000), ...(variant.cf ? { cf: variant.cf } : {}) });
+      status = response.status; retryAfter = response.headers.get('retry-after');
+      cache = response.headers.get('cf-cache-status');
+      const body = await response.text();
+      bytes = body.length;
+      // La causa viaja en el cuerpo: sin esto, «429» no dice si es límite de ritmo o bloqueo de bot.
+      if (status !== 200) snippet = body.slice(0, 160);
+    } catch (error) { failure = String(error.message || error).slice(0, 120); }
+    routes.push({ id: variant.id, status, cf_cache_status: cache, retry_after: retryAfter, ms: Date.now() - started, bytes, ...(snippet ? { snippet } : {}), ...(failure ? { error: failure } : {}) });
+  }
   for (let i = 0; i < n; i++) {
     const term = terms[i % terms.length];
     const started = Date.now();
@@ -1075,7 +1173,7 @@ async function handleHimalayasProbe(url) {
     if (i < n - 1) await sleep(gap);
   }
   return Response.json({
-    probed_at: new Date().toISOString(), target: 'himalayas', n, gap_ms: gap,
+    probed_at: new Date().toISOString(), target: 'himalayas', n, gap_ms: gap, routes,
     first_429_index: first429, tolerated: first429 ? first429 - 1 : attempts.length, attempts,
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
@@ -1717,7 +1815,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
+export const __test = { setHimalayasKey: key => { himalayasApiKey = key || null; }, HIMALAYAS_QUARANTINE_MS, handleHimalayasProbe, isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
   sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
@@ -3255,6 +3353,10 @@ function funnelSourceRow(row, post, lease) {
 }
 
 async function runCollection(env, force = false, opts = {}) {
+  // La clave de Himalayas (opcional) viaja a su extractor por esta variable: los extractores no reciben
+  // `env` y la cuota del API depende de ella (medido el 2026-12-10: sin clave, 429 en la primera petición
+  // desde el egreso del Worker, con Retry-After de ~11,6 h).
+  himalayasApiKey = String(env?.HIMALAYAS_API_KEY ?? '').trim() || null;
   const db = env.DB;
   // Presupuesto de tiempo de ESTA pasada (0 = sin tope, como el `POST /api/collect`, que sí puede
   // durar los ~110 s que necesita el barrido completo).
