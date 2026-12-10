@@ -72,7 +72,21 @@ paso('429 corto: se reintenta y la medición sale del API (sin feed)', () => {
   assert.ok(!/feed/i.test(t.noteOf('himalayas-closer') ?? ''), 'sin nota de rescate');
 });
 
-// 3) Con clave, el Authorization viaja en cada petición (la cuota del API depende de ella).
+// 3) 429 cortos que NO ceden: el API no trae nada, pero la fuente se mide por el feed (cobertura 100 %).
+// Este es el caso que dejaba la pasada en 29/30: antes el feed solo se pedía con cuota de horas.
+t.resetSourceNotes(); t.resetExtractFiltered();
+apiMode = 'corto'; apiAttempts = 0; calls.length = 0;
+const conRitmoDuro = await t.sourceHimalayas({ code: 'himalayas-closer', terms: true, termsPerRun: 1 });
+paso('429 corto sin ceder: la fuente se mide con el feed y no se queda sin medir', () => {
+  assert.ok(apiAttempts >= 2, `el 429 corto se reintenta (${apiAttempts} peticiones)`);
+  assert.ok(calls.some(c => c.url.includes('/jobs/rss')), 'sin feed la fuente quedaría sin medir');
+  assert.ok(conRitmoDuro.length >= 1, 'el feed aporta filas del perfil');
+  const nota = t.noteOf('himalayas-closer') ?? '';
+  assert.ok(/feed público/i.test(nota), `la nota declara la ruta: ${nota}`);
+  assert.ok(/ritmo/i.test(nota), 'y que fue ritmo, no cuota de horas');
+});
+
+// 4) Con clave, el Authorization viaja en cada petición (la cuota del API depende de ella).
 t.resetSourceNotes(); t.resetExtractFiltered();
 t.setHimalayasKey('clave-de-prueba');
 apiMode = 'ok'; apiAttempts = 0; calls.length = 0;
@@ -84,4 +98,4 @@ paso('clave: `Authorization: Bearer` en las peticiones al API', () => {
 });
 t.setHimalayasKey(null);
 
-console.log('\n3 bloques OK');
+console.log('\n4 bloques OK');

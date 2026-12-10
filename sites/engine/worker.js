@@ -947,7 +947,11 @@ async function sourceHimalayas(source = {}) {
   // así que se declara en la nota de la pasada y se filtra por los mismos términos y puertas: lo que no sea
   // del perfil se descarta igual. Sin esta ruta, una cuota agotada deja la fuente sin medir y el porcentaje
   // del propietario se cae por una fuente que sí publica.
-  if (cuarentena) {
+  // 2026-12-10 (segunda vez): el rescate también entra cuando el API no trajo NADA por ritmo —429 cortos
+  // repetidos en los términos—, no solo por cuota de horas. Antes esa pasada acababa con la fuente sin
+  // medir (29/30) aunque el feed respondiera; medido desde el Worker, el feed sigue en 200 con `HIT`.
+  const sinMedida = cuarentena || (errors.some(e => /HTTP 429/.test(e)) && !all.length);
+  if (sinMedida) {
     try {
       const xml = await fetchText('https://himalayas.app/jobs/rss', 20000, { retry: 1, backoffMs: 4000 });
       for (const m of [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 200)) {
@@ -968,7 +972,9 @@ async function sourceHimalayas(source = {}) {
         if (discard) { countFiltered(source.code, discard); continue; }
         all.push({ external_id: external, payload });
       }
-      setNote(source.code, `vía: feed público · API en cuarentena (${cuarentena.term}: HTTP ${cuarentena.status}, Retry-After ${cuarentena.retry_after_s} s)`);
+      setNote(source.code, cuarentena
+        ? `vía: feed público · API en cuarentena (${cuarentena.term}: HTTP ${cuarentena.status}, Retry-After ${cuarentena.retry_after_s} s)`
+        : `vía: feed público · API sin respuesta por ritmo (${errors[0]})`);
     } catch (error) {
       errors.push(`feed: ${String(error.message || error).slice(0, 80)}`);
     }
