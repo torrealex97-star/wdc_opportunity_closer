@@ -174,6 +174,20 @@ assert.equal(Number(pasada.medidas), N,
   `la pasada medida cubrió ${pasada.medidas} de ${pasada.total} gratuitas: la cobertura tiene que ser del 100 % (una fuente que cae se reintenta en la misma pasada) — sin medir: ${faltanTexto || 'ninguna'}`);
 assert.deepEqual(faltan, [], 'una pasada completa no deja fuentes sin medir');
 
+// 5a-bis) Una pasada VIEJA no cuenta como «dando ofertas» (2026-12-10). Si la última pasada medida tiene más
+//     de 26 h, la cifra describe ayer: el chequeo falla con la edad y la pasada, no con un porcentaje
+//     heredado. `WDC_MAX_AGE_HOURS` permite bajar el tope en una prueba; por defecto, 26 h.
+{
+  const MAX_EDAD_H = Number(process.env.WDC_MAX_AGE_HOURS) || 26;
+  const created = Date.parse(String(pasada.created_at ?? ''));
+  const edadH = Number.isFinite(created) ? (Date.now() - created) / 3600000 : null;
+  assert.ok(edadH !== null, `la pasada ${pasada.run_id ?? '—'} no declara \`created_at\` válido: no se puede decir de cuándo es la cifra`);
+  if (edadH > MAX_EDAD_H) {
+    assert.fail(`la última pasada ${pasada.run_id} tiene ${edadH.toFixed(1).replace('.', ',')} h (tope ${MAX_EDAD_H} h): una cifra vieja no cuenta como «dando ofertas» — a cero en esa pasada: ${(gratis.ceros || []).join(', ') || 'sin declarar'}`);
+  }
+  console.log(`PASS  frescura de la cifra: pasada de ${edadH.toFixed(1).replace('.', ',')} h (tope ${MAX_EDAD_H} h)`);
+}
+
 // 5b) La ÚLTIMA PASADA, aunque la ventana de 7 días esté sana (2026-12-08). La ventana dice «alguna vez
 //     en 7 días»; una pasada que mide el catálogo entero y deja 20 de 30 (66,7 %) tiene que ponerse roja
 //     AQUÍ, en el job, sin abrir el JSON. Antes de esto la ventana del 100 % tapaba la pasada mala.
@@ -194,5 +208,35 @@ exigir('gratuitas dando ofertas en 7 días (denominador: todas las declaradas)',
 if (ventana.cumple === false) assert.fail(`la ventana declara cumple=false (${ventana.dando}/${ventana.total})`);
 const sinDato = ventana.sin_dato || [];
 console.log(`      ventana: ${ventana.desde} → ahora · ceros: ${(ventana.ceros || []).join(', ') || 'ninguno'} · sin dato: ${sinDato.join(', ') || 'ninguno'}`);
+// 7) La comprobación se prueba también en ROJO, con la misma herramienta: se toma el embudo real, se baja a
+//    23/30 (76,7 %) con siete fuentes a cero y se corre este mismo fichero contra el fixture. Tiene que
+//    salir con 1 y el mensaje tiene que traer el porcentaje y los nombres. Sin red nueva: el fixture sale
+//    del dato vivo que ya se leyó.
+{
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync: mkTemp, writeFileSync } = await import('node:fs');
+  const ceros = t.FREE_SOURCES.slice(0, 7).map(s => s.code);
+  const fixture = {
+    ...funnel,
+    totales: { ...funnel.totales, fuentes_gratis: { ...gratis, dando: 23, pct: 76.7, cumple_80: false, ceros } },
+  };
+  const dir = mkTemp(join(tmpdir(), 'wdc-umbral-rojo-'));
+  const path = join(dir, 'funnel-23.json');
+  writeFileSync(path, JSON.stringify(fixture));
+  const self = fileURLToPath(new URL('./umbral_gratis.mjs', import.meta.url));
+  let salida = '';
+  let status = 0;
+  try {
+    execFileSync(process.execPath, ['--experimental-strip-types', self, `--fixture=${path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (error) {
+    status = error.status;
+    salida = `${error.stdout ?? ''}${error.stderr ?? ''}`;
+  }
+  assert.equal(status, 1, 'con 23/30 la comprobación tiene que terminar en rojo');
+  assert.match(salida, /23\/30 gratuitas \(76\.7 %\) y NO supera el 80 %/, 'el rojo dice la cifra (23/30 = 76,7 %)');
+  assert.ok(ceros.every(c => salida.includes(c)), `el rojo nombra las fuentes a cero (${ceros.join(', ')})`);
+  console.log(`PASS  rojo simulado: 23/30 = 76,7 % termina con 1 y nombra las ${ceros.length} fuentes a cero`);
+}
+
 console.log(`      última pasada: ${pasada.run_id || '—'} · ${pasada.created_at || '—'} · medidas ${gratis.medidas}/${gratis.total} · dando ${gratis.dando}/${gratis.total} (${gratis.pct} %)`);
 console.log(`      cobertura de la pasada: ${pasada.medidas}/${pasada.total} (100 % exigido) · tasa publicada: ${gratis.pct === null ? 'ninguna (pasada incompleta)' : `${gratis.pct} %`}`);

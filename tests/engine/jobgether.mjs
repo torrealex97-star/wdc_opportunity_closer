@@ -148,4 +148,26 @@ const lista = (id, url) => JSON.stringify({ jobs: [{
   }
 }
 
-console.log('jobgether: 5 bloques OK (cuerpo real, sin cuerpo, gate, hashBody y presupuesto sin repetir ficha)');
+// 6) El cuerpo que YA está guardado en `raw_items` viaja con la ficha de la pasada. Sin esto, el listado
+//    (que nunca trae descripción) deja la ficha sin cuerpo aunque su texto esté en la base: el gate no
+//    puede aprobarla y la fuente se queda a 0 cualificadas con el catálogo lleno (medido el 2026-12-10:
+//    180 fichas aceptadas, 180 duplicadas, 0 cualificadas y 0 `idioma_ok` en `run-59991433`).
+{
+  const realFetch = globalThis.fetch;
+  const CUERPO = 'Buscamos asesor comercial en español para agendar citas con clientes. Trabajo remoto desde Latinoamérica, sueldo fijo y comisiones.';
+  try {
+    globalThis.fetch = async url => new Response(String(url).includes('/api/v1/jobs')
+      ? lista('jg-conocido', 'https://jobgether.com/offer/jg-conocido')
+      : '', { status: 200 });
+    const rows = await t.sourceJobgether({ code: 'jobgether', termsList: ['comercial'], termsPerRun: 1, detailBudget: 0,
+      knownBodyText: new Map([['jg-conocido', CUERPO]]) });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].payload.raw.description, CUERPO, 'el cuerpo guardado viaja con la ficha de la pasada');
+    assert.equal(t.descriptionOf(rows[0].payload), CUERPO, 'y es el que lee el gate');
+    assert.ok(t.spanishBodyGate(CUERPO, false, rows[0].payload.title).ok, 'con él, la ficha cuenta como española');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+console.log('jobgether: 6 bloques OK (cuerpo real, sin cuerpo, gate, hashBody, presupuesto sin repetir ficha y cuerpo guardado que viaja)');

@@ -33,3 +33,10 @@ jobs:
             exit 1
           fi
           node --experimental-strip-types scripts/engine-watchdog.mjs --json
+      # La cifra del propietario, sobre el dato vivo: la misma comprobación que corre en CI. Si la última
+      # pasada completa baja del 80 % de gratuitas dando ofertas, este job se pone ROJO con el porcentaje y
+      # las fuentes a cero (la comprobación lo escribe en el mensaje).
+      - name: El 80 % de las gratuitas, sobre el dato vivo
+        env:
+          ENGINE_URL: ${{ secrets.ENGINE_URL }}
+        run: node --experimental-strip-types tests/engine/umbral_gratis.mjs

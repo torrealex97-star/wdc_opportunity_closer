@@ -1488,6 +1488,10 @@ async function sourceJobgether(source = {}) {
     ? fixedTerms(source.termsList, source.termsPerRun || 3)
     : pickTerms(source.termsPerRun || 3);
   const seen = new Set(); const out = []; const errors = [];
+  // Cuerpo ya guardado en `raw_items` por ficha (id → texto), lo pone `measureSource`. El listado no trae
+  // descripción, así que sin esto una ficha conocida vuelve sin cuerpo, el gate no la puede aprobar y la
+  // fuente se queda a 0 cualificadas aunque su texto esté en la base (medido el 2026-12-10).
+  const cuerposGuardados = source.knownBodyText instanceof Map ? source.knownBodyText : null;
   for (const term of terms) {
     for (let page = 1; page <= 2; page++) {
       try {
@@ -1505,6 +1509,8 @@ async function sourceJobgether(source = {}) {
             raw: { ...j, search_term: term },
           };
           if (!payload.url) { countFiltered(source.code, 'sin_url'); continue; }
+          const conocido = cuerposGuardados?.get(external);
+          if (conocido && !payload.raw?.description) payload.raw = { ...payload.raw, description: conocido };
           const discard = discardReason(payload);
           if (discard) { countFiltered(source.code, discard); continue; }
           seen.add(external);
@@ -3599,13 +3605,19 @@ async function runCollection(env, force = false, opts = {}) {
       // fichas más recientes. Medido el 2026-12-08: 445 fichas guardadas y solo 19 con cuerpo, 8
       // cualificadas por pasada. Con esta lista, los 8 detalles van a fichas nuevas.
       let knownBodies = null;
+      // El mismo consulta trae el TEXTO del cuerpo: `knownBodies` evita volver a pedir el detalle y
+      // `knownBodyText` se lo devuelve a la ficha de esta pasada, para que el gate de idioma pueda
+      // aprobarla con el cuerpo que ya está en la base (2026-12-10: 180 fichas aceptadas, 0 cualificadas).
+      let knownBodyText = null;
       if (source.hashBody) {
         const conCuerpo = await db.prepare(
-          "SELECT external_id FROM raw_items WHERE org_id=? AND source=? AND json_extract(payload,'$.raw.description') IS NOT NULL")
+          "SELECT external_id, json_extract(payload,'$.raw.description') AS body FROM raw_items WHERE org_id=? AND source=? AND json_extract(payload,'$.raw.description') IS NOT NULL")
           .bind(ORG, source.code).all();
-        knownBodies = new Set((conCuerpo?.results ?? []).map(row => row.external_id));
+        const filas = conCuerpo?.results ?? [];
+        knownBodies = new Set(filas.map(row => row.external_id));
+        knownBodyText = new Map(filas.filter(row => row.body).map(row => [row.external_id, row.body]));
       }
-      const candidates = await EXTRACTORS[source.kind]({ ...source, knownBodies });
+      const candidates = await EXTRACTORS[source.kind]({ ...source, knownBodies, knownBodyText });
       // Filas que la regla nueva rescata en esta fuente y en esta pasada (título ES + cuerpo EN).
       const idioma = { titulo_es_cuerpo_en: countTitleEsBodyEn(candidates) };
       // Y dónde se reconoció el perfil en cada fila: título, cuerpo o ninguno.
