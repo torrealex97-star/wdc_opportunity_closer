@@ -13770,6 +13770,27 @@ async function d1BusyRetry(read, { attempts = 3, waitMs = 200 } = {}) {
   }
 }
 
+// Reintento de UNA lectura del embudo (2026-12-10, a pedido del propietario tras un 503 real en el
+// check en vivo de `verify`): se repite solo la consulta que recibió `overloaded`, una vez, y con una
+// espera de 1,2 s para caer en la SIGUIENTE ventana de 10 s de D1. Antes el reintento era de la medición
+// entera cada 200–800 ms: las tres caían en la misma ventana y el embudo salía 503 igual. Cada
+// reintento cuenta en `d1_reintentos` (la respuesta lo declara); si insiste, el error dice cuántos
+// intentos hubo y la causa del proveedor viaja en el 503 o en `stale_cause`.
+const FUNNEL_READ_WAIT_MS = 1200;
+async function funnelRead(run, stats, { attempts = 2, waitMs = FUNNEL_READ_WAIT_MS } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      const message = String(error?.message ?? error);
+      if (!D1_BUSY.test(message)) throw error;
+      if (attempt >= attempts) throw new Error(`lectura de D1 sobrecargada tras ${attempt} intentos: ${message.slice(0, 160)}`);
+      if (stats) stats.reintentos += 1;
+      await new Promise(resolve => setTimeout(resolve, waitMs));
+    }
+  }
+}
+
 // Una medición en vuelo por aislado: seis peticiones simultáneas comparten la misma consulta en vez
 // de multiplicarla (medido el 2026-12-06: una ráfaga de 6 dio 1 x 200 y 5 x `overloaded`).
 let funnelInFlight = null;
@@ -13836,11 +13857,14 @@ async function measureFunnel(env, cache) {
 
 async function funnelPayload(env) {
   const db = env.DB;
+  // Contador de reintentos de ESTA medición: viaja en la respuesta (`d1_reintentos`), para que el panel
+  // y el check en vivo sepan que la cifra salió al segundo intento y no de una base sana.
+  const stats = { reintentos: 0 };
   await ensureSchema(db);
-  const { ranked, selectionTotal } = await studentSurface(env, {
+  const { ranked, selectionTotal } = await funnelRead(() => studentSurface(env, {
     role: null, market: 'any', days: 10, includeBilingual: false,
     starredOnly: false, includeExtraRoles: true, editorialOnly: false,
-  });
+  }), stats);
   const bySource = new Map(SOURCES.map(s => [s.code, {
     code: s.code, name: s.name, elegible: 0, seleccionada: 0, roles: {},
   }]));
@@ -13851,22 +13875,22 @@ async function funnelPayload(env) {
     if (offer.is_selected) row.seleccionada += 1;
     row.roles[offer.role] = (row.roles[offer.role] ?? 0) + 1;
   }
-  const cat = await db.prepare(`
+  const cat = await funnelRead(() => db.prepare(`
     SELECT p.source AS code, count(*) AS n FROM catalog_entries c
     JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
     JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
-    WHERE c.org_id=? AND c.expires_at > ? GROUP BY p.source`).bind(ORG, now()).all();
+    WHERE c.org_id=? AND c.expires_at > ? GROUP BY p.source`).bind(ORG, now()).all(), stats);
   for (const row of cat.results) {
     const entry = bySource.get(row.code);
     if (entry) entry.catalogo = row.n;
   }
-  const run = await db.prepare('SELECT id,day,status,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first();
+  const run = await funnelRead(() => db.prepare('SELECT id,day,status,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first(), stats);
   // El run se presenta según su lease: uno colgado es `truncated` aunque la fila diga `running`.
   const lease = runLeaseState(run, Date.now(), runLeaseMs(env));
   // La medición vigente no es siempre la última pasada: las de fondo miden 2 fuentes y aplazan el
   // resto. Se toma la última que cubrió el mínimo y se publica cuál es en `medicion`.
   // `phase` viaja en la consulta porque es lo que distingue una pasada completa de una de fondo.
-  const measureRows = await db.prepare('SELECT id,day,status,created_at,heartbeat_at,phase,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all();
+  const measureRows = await funnelRead(() => db.prepare('SELECT id,day,status,created_at,heartbeat_at,phase,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all(), stats);
   // Se publica la ÚLTIMA pasada completa, termine como termine. Antes se elegía la última que hubiera
   // cubierto el mínimo y el 2026-12-08 eso escondió una pasada real de 27/30 detrás de una de 30/30 de
   // 20 minutos antes: el embudo daba verde y el guardián también. Una pasada corta no puede quedar
@@ -13883,7 +13907,7 @@ async function funnelPayload(env) {
   // El contador del rescate de idioma (`idioma.titulo_es_cuerpo_en`), por fuente y por RUN: la última
   // pasada y la serie de las cinco últimas, para ver si la regla rescata algo en cuanto se despliegue.
   // Un run que no lo midió (build anterior) publica `null`, no 0: el panel pinta «—» con su causa.
-  const recent = await db.prepare('SELECT id,day,status,created_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all();
+  const recent = await funnelRead(() => db.prepare('SELECT id,day,status,created_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all(), stats);
   const idiomaByCode = new Map();
   for (const row of recent?.results ?? []) {
     let parsed = [];
@@ -13915,12 +13939,14 @@ async function funnelPayload(env) {
   const gratis = freeSourcesTally(sources.map(s => ({ code: s.code, status: s.run_status, cualificadas: s.cualificadas, causa: s.fuente ?? null })));
   // La cifra del «siempre»: ventana de 7 días sobre el catálogo declarado. Se lee de `collection_runs`
   // (una consulta barata, con el corte por fecha en SQL) y se calcula con la misma regla que el test.
-  const windowRows = await db.prepare('SELECT id, created_at, sources FROM collection_runs WHERE org_id=? AND created_at >= ? ORDER BY created_at DESC LIMIT 150')
-    .bind(ORG, new Date(Date.now() - FREE_WINDOW_DAYS * 86400000).toISOString()).all();
+  const windowRows = await funnelRead(() => db.prepare('SELECT id, created_at, sources FROM collection_runs WHERE org_id=? AND created_at >= ? ORDER BY created_at DESC LIMIT 150')
+    .bind(ORG, new Date(Date.now() - FREE_WINDOW_DAYS * 86400000).toISOString()).all(), stats);
   const ventana = freeWindowTally(windowRows?.results ?? []);
   return {
     engine: 'closer-ia-ops-engine', org: ORG,
     generated_at: now(),
+    // Reintentos de lectura D1 de ESTA medición (0 = la base respondió a la primera).
+    d1_reintentos: stats.reintentos,
     last_run: run ? { id: run.id, day: run.day, status: lease?.status ?? run.status, phase: lease?.phase ?? null, heartbeat_at: lease?.heartbeat_at ?? null, lease_expired: Boolean(lease?.expired) } : null,
     totales: {
       revisadas: sources.reduce((n, s) => n + (s.revisadas ?? 0), 0),

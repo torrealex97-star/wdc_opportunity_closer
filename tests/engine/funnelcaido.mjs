@@ -85,6 +85,27 @@ function flakySurfaceDb(failures = 1) {
 }
 
 // D1 sano y vacío que cuenta sentencias (para medir cuántas consultas hace una medición).
+// D1 sano que lanza `overloaded` en UNA lectura concreta (por defecto, la del catálogo) las primeras
+// `times` veces: distingue «se reintentó esa lectura» de «se repitió la medición entera».
+function overloadedReadDb({ sql = /FROM catalog_entries c/, times = 1 } = {}) {
+  const db = { calls: 0, hits: 0 };
+  const statement = q => {
+    const stmt = {
+      sql: q, args: [],
+      bind(...args) { stmt.args = args; return stmt; },
+      async all() {
+        db.calls += 1;
+        if (sql.test(q) && db.hits < times) { db.hits += 1; throw new Error(OVERLOAD); }
+        return { results: [] };
+      },
+      async first() { db.calls += 1; return null; },
+      async run() { db.calls += 1; return { meta: { changes: 0 } }; },
+    };
+    return stmt;
+  };
+  return { ...db, prepare: statement, async batch(stmts) { db.calls += 1; return stmts.map(() => ({ results: [] })); }, get hits() { return db.hits; } };
+}
+
 function meteredDb() {
   const db = { calls: 0 };
   db.prepare = sql => {
@@ -266,6 +287,33 @@ function fakeCache() {
     assert.equal(typeof body.stale_age_seconds, 'number', 'y su edad, no un hueco');
     assert.match(body.stale_cause, /D1 DB is overloaded/, 'con la causa de por qué no se midió ahora');
     assert.equal(cache.store.size, 1, 'la copia de 60 s no se rellena con una medición vieja');
+  } finally { cache.restore(); }
+}
+
+// 11) Una LECTURA concreta que cae en el pico se reintenta UNA vez y la respuesta lo declara. Antes el
+//     reintento era de la medición entera con esperas de 200-800 ms: las tres caían dentro de la misma
+//     ventana de 10 s de D1 y el embudo seguía saliendo 503.
+{
+  const db = overloadedReadDb({ times: 1 });
+  const response = await get('/api/funnel', db);
+  assert.equal(response.status, 200, 'la lectura sobrecargada se reintenta y la medición sale');
+  assert.equal(db.hits, 1, 'se consumió el único fallo de esa lectura');
+  const body = await response.json();
+  assert.equal(body.d1_reintentos, 1, 'la respuesta declara que hizo UN reintento');
+}
+
+// 12) Si la lectura insiste, el fallo dice que ya se reintentó (no un 503 mudo).
+{
+  const cache = fakeCache();
+  try {
+    const db = overloadedReadDb({ times: 99 });
+    const response = await get('/api/funnel', db);
+    assert.equal(response.status, 503, 'sin medición nueva y sin copia anterior, 503 con causa');
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    const body = await response.json();
+    assert.match(body.detail, /D1 DB is overloaded/, 'la causa del proveedor sigue ahí');
+    assert.match(body.detail, /tras 2 intentos/, 'y se declara que la lectura ya se reintentó');
+    assert.equal(cache.store.size, 0, 'el 503 no se cachea');
   } finally { cache.restore(); }
 }
 

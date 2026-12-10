@@ -1,3 +1,13 @@
+## El embudo reintenta UNA lectura sobrecargada y lo declara (`d1_reintentos`) — 2026-12-10
+
+- **Petición del propietario**: el check en vivo de `verify` falló con **503** de `/api/funnel` bajo carga de D1 (y le pasó lo mismo al leerlo). Reintentar una vez una lectura sobrecargada y declararlo si insiste, con test rojo→verde.
+- **Causa medida**: el reintento existente era de la **medición entera** cada 200–800 ms (`d1BusyRetry`, 3 intentos). La ventana de recursos de D1 dura **10 s**, así que los tres intentos caían dentro de la misma ventana: la lectura seguía sobrecargada y el embudo salía 503 (o `stale`) aunque la base se recuperara un segundo después.
+- **Cambio** (`sites/engine/worker.js`, deploy `e48500fd-907d-4e1a-8f29-5becc978336e`): nueva `funnelRead()` que reintenta **solo la consulta que recibió `overloaded`**, una vez, con **1,2 s** de espera (cae en la ventana siguiente). Se aplica a las cinco lecturas del embudo: la vista de alumna, el catálogo por fuente, el último run, las 12 pasadas y la ventana de 7 días. La respuesta publica **`d1_reintentos`** (0 = la base respondió a la primera). Si insiste, el error dice `lectura de D1 sobrecargada tras 2 intentos: …` y esa causa viaja en el `stale_cause` (copia anterior) o en el **503** con `no-store`. El umbral, los términos y las cifras no se tocan.
+- **Test rojo→verde** (`tests/engine/funnelcaido.mjs`, bloques nuevos 11 y 12): antes del cambio, `d1_reintentos` salía `undefined` (rojo reproducido). Ahora: lectura del catálogo que falla una vez → **200 con `d1_reintentos: 1`** y una sola caída; lectura que insiste → **503** con «tras 2 intentos» y la causa del proveedor, sin caché.
+- **Verificado en el motor desplegado** (`https://closer-engine.women-digital-closers.workers.dev/api/funnel?cb=…`, 17:06Z): **HTTP 200**, **`d1_reintentos: 1`**, **30/30 medidas**, **28/30 = 93,3 %** — el reintento se usó de verdad en una lectura real y la cifra salió igual.
+- **Resto de pruebas**: `frescura`, `funnelidioma`, `funnelcaido`, `umbralbajo`, `revision` (6/6) y `subrequests`, todas `exit=0`.
+- *limits*: (1) el reintento tapa un pico de una lectura, no una base caída de verdad: si las dos intentonas fallan, sigue siendo 503 con causa; (2) el 1,2 s extra solo se paga cuando hay sobrecarga; (3) la ventana de 10 s es del proveedor y no se mide aquí más allá de lo que su error declara.
+
 ## Himalayas da cualificadas sin clave: 4 → 5 por el listado público, y 28/30 = 93,3 % — 2026-12-10
 
 - **Petición del propietario**: que `himalayas-closer` aporte ofertas cualificadas sin `HIMALAYAS_API_KEY` (filtrando el feed o por otra vía pública), con el rescate por feed intacto, y decir cuántas gratuitas no daban antes y dan ahora.
