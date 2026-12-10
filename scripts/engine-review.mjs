@@ -113,11 +113,28 @@ function buildReport({ payload, checks, objetivo }) {
   return lines.join('\n');
 }
 
-async function fetchFunnel(engineUrl) {
+// D1 devuelve «overloaded» a ratos (medido el 2026-12-10 tres veces en una hora, también al CI) y el
+// motor sirve entonces su última copia con `stale: true`. Una copia vieja NO es una medida, pero tampoco
+// es motivo para dictaminar en rojo sin volver a intentarlo: se reintenta la lectura —el dato es el mismo,
+// no se relaja nada— y si sigue vieja el dictamen falla como siempre.
+async function fetchFunnel(engineUrl, { attempts = 3, waitMs = 10000 } = {}) {
   const url = `${engineUrl.replace(/\/$/, '')}/api/funnel?cb=${Date.now()}`;
-  const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
-  if (!res.ok) throw new Error(`GET /api/funnel → HTTP ${res.status}`);
-  return res.json();
+  let last = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const res = await fetch(url.replace(/cb=\d+/, `cb=${Date.now()}`), { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`GET /api/funnel → HTTP ${res.status}`);
+    const payload = await res.json();
+    last = payload;
+    if (!payload?.stale) {
+      if (attempt > 1) console.log(`lectura fresca en el intento ${attempt} (antes: copia vieja)`);
+      return payload;
+    }
+    if (attempt < attempts) {
+      console.log(`copia vieja en el intento ${attempt} (${String(payload.stale_cause ?? '').slice(0, 120)}): se reintenta en ${waitMs / 1000} s`);
+      await new Promise(done => setTimeout(done, waitMs));
+    }
+  }
+  return last;
 }
 
 function parseArgs(argv) {

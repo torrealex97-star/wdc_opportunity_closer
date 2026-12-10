@@ -13582,7 +13582,11 @@ async function handleFunnel(env, request) {
 
 async function measureFunnel(env, cache) {
   try {
-    const body = await d1BusyRetry(() => funnelPayload(env), { attempts: 2, waitMs: 400 });
+    // Tres intentos desde el 2026-12-10: el embudo cayó a `stale` tres veces en una hora (una de ellas
+    // en el CI, que lo cuenta como fallo) porque la ventana de 10 s de D1 se agota con las lecturas del
+    // panel y del cron a la vez. Reintentar no relaja nada: o hay medida nueva o se sirve la vieja con su
+    // causa; solo baja la probabilidad de que una ráfaga convierta una lectura buena en una copia vieja.
+    const body = await d1BusyRetry(() => funnelPayload(env), { attempts: 3, waitMs: 800 });
     const response = Response.json(body, { headers: { 'Cache-Control': `public, max-age=${FUNNEL_CACHE_SECONDS}` } });
     if (cache) {
       await cache.put(new Request(FUNNEL_KEY_URL), response.clone());
