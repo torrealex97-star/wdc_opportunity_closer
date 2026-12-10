@@ -1,0 +1,53 @@
+name: Engine probe
+# Sonda de ritmo de Himalayas EN EL RUNNER, midiendo con la IP de egreso del Worker (la que de verdad
+# importa: desde una IP doméstica el endpoint responde 200 a 16 peticiones seguidas, y el 429 de la
+# pasada del 12-10 salió con este egreso). La ruta `/api/probe/himalayas` del motor hace la misma
+# secuencia que el conector y devuelve, por término, el estado HTTP y los milisegundos desde la
+# petición anterior. No escribe en D1, no ingiere y no toca el catálogo.
+#
+# Uso: lanzarlo a mano con dos combinaciones (p. ej. gap=1000 y gap=4000) y leer el resumen.
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: 'Peticiones seguidas (1-10)'
+        required: false
+        default: '10'
+      gap:
+        description: 'Milisegundos entre peticiones (0-4000)'
+        required: false
+        default: '1000'
+permissions:
+  contents: read
+concurrency:
+  group: engine-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Sonda de ritmo de Himalayas (egreso del Worker)
+        env:
+          ENGINE_URL: ${{ secrets.ENGINE_URL }}
+          COLLECT_TOKEN: ${{ secrets.COLLECT_TOKEN }}
+        run: |
+          if [ -z "$ENGINE_URL" ] || [ -z "$COLLECT_TOKEN" ]; then
+            echo "::error::Faltan ENGINE_URL y/o COLLECT_TOKEN: la sonda no puede medir."
+            exit 1
+          fi
+          code=$(curl -sS -o probe.json -w '%{http_code}' --max-time 300 \
+            -H "X-Collect-Token: $COLLECT_TOKEN" \
+            "${ENGINE_URL%/}/api/probe/himalayas?n=${{ inputs.n }}&gap=${{ inputs.gap }}" || echo 000)
+          echo "HTTP $code"
+          cat probe.json || true
+          {
+            echo "## Sonda de ritmo de Himalayas — $(date -u +%H:%M:%SZ)"
+            echo
+            echo "Egreso del Worker · n=${{ inputs.n }} · gap=${{ inputs.gap }} ms"
+            echo
+            echo '```json'
+            cat probe.json || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" = "200" ]

@@ -1044,6 +1044,42 @@ async function handleNetProbe() {
   return Response.json({ probed_at: new Date().toISOString(), targets: out });
 }
 
+// Sonda de RITMO de Himalayas desde la IP del propio Worker (2026-12-10). El 429 de esta fuente no se
+// pudo reproducir desde una IP doméstica (16 peticiones seguidas, todas 200 con `cf-cache-status: HIT`),
+// así que lo que hay que medir es el egreso compartido del Worker. Esta ruta hace la misma secuencia que
+// el conector —los términos del día, un GET por término— y devuelve, por petición, el estado HTTP y los
+// milisegundos desde la anterior: cuántas y con qué hueco tolera ESTA IP antes del primer 429. Solo
+// lectura: no escribe en D1, no ingiere y no toca el catálogo.
+async function handleHimalayasProbe(url) {
+  const n = Math.min(Math.max(Number(url.searchParams.get('n')) || 8, 1), 10);
+  const gap = Math.min(Math.max(Number(url.searchParams.get('gap')) || 1000, 0), 4000);
+  const terms = pickTerms(4);
+  const attempts = [];
+  let first429 = null;
+  for (let i = 0; i < n; i++) {
+    const term = terms[i % terms.length];
+    const started = Date.now();
+    const sincePrev = attempts.length ? started - attempts[attempts.length - 1].at_ms : null;
+    let status = 'error'; let bytes = 0; let retryAfter = null; let failure = null;
+    try {
+      const response = await fetch(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(term)}&sort=recent&page=1`, {
+        headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(15000),
+      });
+      status = response.status;
+      retryAfter = response.headers.get('retry-after');
+      bytes = (await response.text()).length;
+    } catch (error) { failure = String(error.message || error).slice(0, 120); }
+    attempts.push({ i: i + 1, term, at: new Date(started).toISOString(), at_ms: started, since_prev_ms: sincePrev,
+      status, ms: Date.now() - started, retry_after: retryAfter, bytes, ...(failure ? { error: failure } : {}) });
+    if (status === 429) { first429 = i + 1; break; }
+    if (i < n - 1) await sleep(gap);
+  }
+  return Response.json({
+    probed_at: new Date().toISOString(), target: 'himalayas', n, gap_ms: gap,
+    first_429_index: first429, tolerated: first429 ? first429 - 1 : attempts.length, attempts,
+  }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
 // El MCP contesta por SSE (`event: message` + `data: {...}`). Solo se cuenta lo que trae el `search`
 // de la sonda; si el cuerpo no es SSE o el proveedor devuelve un error JSON-RPC, cuenta 0.
 function mcpRowCount(body) {
@@ -13997,6 +14033,13 @@ async function route(request, env, ctx) {
     // Exportación para mover la base a otra cuenta (solo ADMIN_TOKEN, solo lectura).
     if (url.pathname === '/api/export') return handleExport(request, env);
     if (url.pathname === '/api/funnel') return handleFunnel(env, request);
+    // Sonda de ritmo desde la IP del Worker (mismo token que la recogida). Solo lectura.
+    if (url.pathname === '/api/probe/himalayas') {
+      if (!env.COLLECT_TOKEN || !tokenMatches(request.headers.get('X-Collect-Token'), env.COLLECT_TOKEN)) {
+        return Response.json({ detail: 'No autorizado' }, { status: 401 });
+      }
+      return handleHimalayasProbe(url);
+    }
     if (url.pathname === '/api/audit') return handleAudit(request, env);
     if (url.pathname === '/api/collect' && request.method === 'POST') {
       if (!env.COLLECT_TOKEN || !tokenMatches(request.headers.get('X-Collect-Token'), env.COLLECT_TOKEN)) {
