@@ -14146,7 +14146,14 @@ function failureResponse(err) {
 // ------ entrada ------
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runCollection(env).catch(logFail('collection_failed')));
+    // Cada tick deja su línea (`scheduled_tick`) y el resultado de la recogida (`scheduled_collection`,
+    // con `skipped` si la última pasada tiene menos de 6 h). Sin esto, un tick que se salta por intervalo
+    // es invisible y no se puede demostrar que el cron de Cloudflare dispara (2026-12-10).
+    console.log(JSON.stringify({ event: 'scheduled_tick', cron: controller?.cron ?? null, at: now() }));
+    ctx.waitUntil(runCollection(env)
+      .then(result => console.log(JSON.stringify({ event: 'scheduled_collection', at: now(),
+        ...(result?.skipped ? { skipped: true, reason: result.reason ?? 'ultima_pasada_reciente', last_run: result.last_run?.id ?? null } : { run_id: result?.run_id ?? null }) })))
+      .catch(logFail('collection_failed')));
     // Audit de slugs en cada tick programado: cubre también días sin lecturas.
     ctx.waitUntil(runSlugAudit(env).catch(logFail('slug_audit_failed')));
   },
