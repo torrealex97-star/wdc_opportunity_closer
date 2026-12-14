@@ -2,6 +2,57 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-14 · ciclo 10 (lunes; ejecutado a mano desde el equipo del propietario)
+
+Formato §19 + puntos 5b-5f del Anexo B. Real = *verified* (base `jzchuizybyubtkownhlw`, solo lectura) e *inspected* (registros de Actions y `/api/status`). Hoy no se ejecutó ningún test ni cambio de código del ciclo.
+
+**Fase 0.** Supabase y Tavily cargados; push disponible. El motor **no se pudo medir**: `GET /api/funnel` devuelve **HTTP 503** («lectura de D1 sobrecargada tras 2 intentos: D1 DB is overloaded»). Por eso el 80 % de gratuitas dando ofertas es **«—» con causa**, no un cero. `/api/status` sí responde: `raw_items` **47.939**, catálogo vigente **13.590**, escrituras del mes **138.816 / 2.550.000**, del día **8.395 / 72.250**.
+
+**1. KPIs (24 h).** Nuevas **233** · de perfil **131** · **aprobadas de perfil 49** · borradores **0** · `needs_review` **14** · Apify **0,4188 USD** hoy.
+
+**2. Ranking (7 días: nuevas → de perfil → aprobadas · % de perfil aprobado · pérdida dominante).**
+
+| Fuente | Nuevas | Perfil | Aprobadas | % | Pérdida top |
+|---|---|---|---|---|---|
+| apify-upwork | 540 | 442 | 17 | 4 % | `score_bajo` 325 |
+| apify-infoempleo | 264 | 14 | 6 | 43 % | `comercial_sin_claridad` 6 |
+| apify-computrabajo | 218 | 21 | 1 | 5 % | `caducada` 13 |
+| apify-talent | 202 | 91 | 51 | 56 % | `comercial_sin_claridad` 26 |
+| google-jobs | 171 | 169 | 116 | 69 % | `sin_descripcion` 19 |
+| apify-infojobs | 99 | 88 | 23 | 26 % | `comercial_sin_claridad` 52 |
+| jooble | 72 | 46 | 12 | 26 % | `comercial_sin_claridad` 15 |
+| rapidapi-jsearch | 66 | 65 | 49 | 75 % | `mercado_dudoso` 14 |
+| apify-elempleo | 31 | 1 | 0 | 0 % | `no_es_oferta` 1 |
+| tavily | 20 | 8 | 1 | 13 % | `score_bajo` 4 |
+| apify-milanuncios | 4 | 4 | 3 | 75 % | `caducada` 1 |
+| apify-laborum | 2 | 2 | 0 | 0 % | `no_es_oferta` 2 |
+| company | 2 | 0 | 0 | — | — |
+
+**B1. Cerrar lo de ayer.** No hay bloque de ciclo entre el 09 y el 13. Causa medida en Actions: `engine-review.yml` falló el 12-12 (dos veces) y el 13-12 con «**Falta el secreto ENGINE_URL**: la revisión diaria no puede medir»; `engine-collect.yml` falló el 12-12, el 13-12 04:40 y hoy 14:30 porque `/api/funnel` devolvió **500/503** (D1). La tarea diaria de SOFIA no es un workflow: no deja rastro en Actions, así que su ausencia no se puede verificar desde aquí.
+
+- **Upwork con `compact:false` (medido, *verified*):** 08-dic 100 nuevas / 0 con descripción / 0 aprobadas · 09-dic 100/100/**4** · 10-dic 91/91/**4** · 12-dic 95/95/**3** · 13-dic 97/97/**1** · 14-dic 57/57/**5**. La descripción pasa de 0 % a 100 %: **KEEP**. La aprobación sigue en 1-5 por pasada: el cuello no era la descripción.
+- **Enrichment con reintentos (12-07):** en 14 días solo **7** ofertas llevan `detail_checked_at`, **1** acabó con texto y **1** aprobada; hay **766** sin descripción. El proceso no está corriendo a escala: causa a investigar (no es falta de candidatas).
+- **Apify:** tope mensual **15,00 USD**, gasto del mes **6,8489**, hoy **0,4188**, **3 ejecuciones en curso**. Una de ellas, `apify-torre` (`C9yinC3FaxDb1QnkR`), lleva **RUNNING desde el 24-nov**: coste e `items_new` «—» y hay que cerrarla con causa.
+- **Incidencias vencidas (`source_incidents`, 13 abiertas):** `torre` (08-dic) y doce con fecha 09-10 dic (apify-facebook, apify-upwork, apify-trabajos, apify-elempleo, apify-talent, apify-cron, apify-laborum, closer-engine, apify-indeed, apify-infojobs, apify-linkedin, apify-infoempleo, jooble). No se actualizaron en la base en este ciclo: quedan listadas con la medida de hoy.
+
+**5b. Embudo: la mayor pérdida es Upwork (442 de perfil → 17 aprobadas; 425 perdidas, 325 por `score_bajo`).** Leídas 5 reales: «Appointment Setter (DM/cold outreach) for AI search agency - UK local businesses» (Moldavia), «MCA Appointment Setter / Cold Caller» (EE. UU.), «Commission cold callers» (Canadá), «Dubai-Based B2B Field Lead Generation» (Suecia) y «Appointment Setter: book video calls…» (Alemania). Son inglés y mercados fuera de España/LatAm: **la regla acierta**; el fallo es el alcance de la búsqueda de Upwork, no el filtro.
+
+**5c. Cobertura (7 días, perfil → aprobadas).** ES: closer 137→88 · setter 78→32 · cold caller 40→19 · AE 152→38. LATAM: closer 111→74 · setter 70→**5** · cold caller 11→**1** · AE 32→**0**. US_LATINO: closer 70→12 · setter 143→**1** · cold caller 38→**0** · AE 29→**0**. Sin mercado: 5 de perfil, 0 aprobadas. **Huecos (< 5 aprobadas):** setter US_LATINO, cold caller US_LATINO, cold caller LATAM, AE LATAM, setter LATAM (justo en 5).
+
+**B4. Términos de Upwork (7 días: nuevas → perfil → aprobadas).** `setter` 157→148→**5** · `sales closer` 100→78→**4** · `cold calling` 97→63→**1** · `high ticket closer` 95→73→**3** · `appointment setter` 91→80→**4**. `cold calling` es el peor (1 de 63 de perfil); `setter` da más volumen y más aprobadas. Sin cambio hoy: la muestra es pequeña y el problema medido es el mercado, no el término.
+
+**5d. Fuente nueva gratuita:** no hecha (tiempo del ciclo). Siguiente: `torre` y `remoterocketship`, con la guarda de URL ya permitida.
+**5e. Candidata de pago:** no hecha. Siguiente: `valig/linkedin-jobs-scraper` con `titleInclude` (esquema y precio ya leídos el 05-dic).
+**5f. Recall:** no hecho, y hoy tocaba (lunes). Causa: el ciclo se fue en la medida y el diagnóstico de B1.
+
+**8. Incidencias de hoy.** (1) `engine-review` sin el secreto `ENGINE_URL`: 3 ejecuciones rojas seguidas. (2) `/api/funnel` con D1 sobrecargada: la medida del motor y el umbral del 80 % no se pueden leer. (3) `apify-torre` en RUNNING desde el 24-nov. (4) Enrichment parado: 7 marcas en 14 días para 766 ofertas sin descripción.
+
+**9. Plan de mañana.** 1) Medir el motor en cuanto D1 responda y dejar la cifra del 80 % con su fecha. 2) Investigar por qué el enrichment solo marcó 7 ofertas (cola, tope por pasada o fallo del worker). 3) Cerrar `apify-torre` con coste y causa, y revisar las 13 incidencias vencidas.
+
+**No hecho hoy:** B5 (fuente nueva), B6 (candidata de pago), B7 (recall del lunes), actualización de `source_incidents`, y la medida del motor (503).
+
+**Te toca a ti:** (1) añadir el secreto `ENGINE_URL` en GitHub (Settings → Secrets → Actions); sin él la revisión diaria no mide. (2) Decidir si se cierra `apify-torre` como fallida. (3) Confirmar si el enrichment debe correr en el cron de la web o en el motor.
+
 ## 2026-12-08 · ajustes por orden del dueño (tras renovar la clave de Apify)
 
 Real = *verified* (lectura en base). Apify vuelve a entregar desde el 12-08 02:31 UTC (Elempleo 0,495 USD, Upwork 0,101, Infoempleo 0,048; mes 4,59 de 15 USD; permiso diario ≈ 0,46 USD).
