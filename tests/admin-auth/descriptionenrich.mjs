@@ -12,7 +12,9 @@ const server = http.createServer((req, res) => {
     if (!url.pathname.endsWith('/external_offers')) return send(200, []);
     if (req.method === 'PATCH') { const id = url.searchParams.get('id')?.replace('eq.', ''); patches.push({ id, query: url.search, body: JSON.parse(body) }); const r = rows.get(id); if (r && url.searchParams.get('editorial_status') === `eq.${r.editorial_status}`) Object.assign(r, JSON.parse(body)); return send(200, []); }
     const wanted = (url.searchParams.get('editorial_status') ?? '').replace(/^in\.\(|\)$/g, '').split(',');
-    return send(200, [...rows.values()].filter(r => wanted.includes(r.editorial_status)));
+    const short = (url.searchParams.get('description') ?? '').startsWith('imatch.');
+    const empty = (url.searchParams.get('or') ?? '').includes('description.is.null');
+    return send(200, [...rows.values()].filter(r => wanted.includes(r.editorial_status) && (short ? (r.description ?? '').length >= 1 && (r.description ?? '').length <= 39 : empty ? !(r.description ?? '').trim() : true)));
   });
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -41,10 +43,17 @@ await step('lee el anuncio, guarda la descripción y vuelve a puntuar; marca el 
   const r = rows.get(offer(1).id); assert.equal(r.description, long); assert.ok(r.raw.detail_checked_at); assert.equal(r.raw.detail_source, 'jsonld'); assert.equal(typeof r.score, 'number'); assert.ok(patches[0].query.includes('editorial_status=eq.draft'), 'solo toca borradores');
 });
 
+await step('una descripción corta (1-39) entra en la cola y se sustituye por la ficha', async () => {
+  seed(); rows.set(offer(70).id, offer(70, { description: 'Corto' }));
+  const out = await enrichDescriptions({ fetchImpl: async () => new Response(page(long), { status: 200 }) });
+  assert.equal(out.checked, 1, 'la corta se revisa'); assert.equal(out.enriched, 1);
+  assert.equal(rows.get(offer(70).id).description, long, 'la ficha sustituye al texto corto');
+});
+
 await step('una página sin descripción útil se MARCA y no se vuelve a pedir; ya intentadas y con descripción se saltan', async () => {
   seed(); rows.set(offer(2).id, offer(2)); rows.set(offer(3).id, offer(3, { raw: { detail_checked_at: new Date().toISOString(), detail_attempts: 1 } })); rows.set(offer(4).id, offer(4, { description: long }));
   let calls = 0; const out = await enrichDescriptions({ fetchImpl: async () => { calls++; return new Response('<html></html>', { status: 200 }); } });
-  assert.equal(calls, 1, 'solo la que faltaba'); assert.equal(out.checked, 1); assert.equal(out.enriched, 0); assert.equal(out.skipped, 2);
+  assert.equal(calls, 1, 'solo la que faltaba'); assert.equal(out.checked, 1); assert.equal(out.enriched, 0); assert.equal(out.skipped, 1, 'la que ya tiene descripción larga no entra en la consulta');
   assert.ok(rows.get(offer(2).id).raw.detail_checked_at, 'queda marcada'); assert.equal(rows.get(offer(2).id).description, null, 'sin inventar nada');
   calls = 0; await enrichDescriptions({ fetchImpl: async () => { calls++; return new Response('<html></html>', { status: 200 }); } }); assert.equal(calls, 0, 'la marcada ya no se pide');
 });

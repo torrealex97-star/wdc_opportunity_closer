@@ -13,8 +13,12 @@ export const APIFY_RESERVE_MS = 11_000;
 // Tiempo guardado para la revisión automática, la etapa que convierte lo recogido en publicado. Va al final y el 2026-12-02 no llegó a correr
 // (726 recibidas a las 06:00, 0 juzgadas; cola de 944 a 1.191). Juzgar es rápido (2 lecturas y escrituras por lotes): 6 s bastan para cientos.
 export const REVIEW_RESERVE_MS = 6_000;
-/** Reserva escalonada: al empezar se guardan Apify (si va a lanzar) y la revisión; en el turno de Apify solo la revisión; antes de juzgar, nada. */
-export const reservePlan = (apify: boolean) => ({ start: (apify ? APIFY_RESERVE_MS : 0) + REVIEW_RESERVE_MS, atApify: REVIEW_RESERVE_MS });
+// Tiempo propio del enriquecimiento de descripciones (2026-12-14, medido): iba después de Apify y vigencia con la reserva de la revisión
+// descontada, así que entraba con menos de 4 s y no leía ninguna ficha (13 en cola, 0 intentos desde el 04-dic). Se reserva su techo y se
+// libera justo antes de él; la revisión conserva su parte.
+export const DETAIL_RESERVE_MS = 8_000;
+/** Reserva escalonada: al empezar se guardan Apify (si va a lanzar), la revisión y el enriquecimiento; en el turno de Apify siguen las dos últimas; antes del enriquecimiento solo la revisión; antes de juzgar, nada. */
+export const reservePlan = (apify: boolean) => ({ start: (apify ? APIFY_RESERVE_MS : 0) + REVIEW_RESERVE_MS + DETAIL_RESERVE_MS, atApify: REVIEW_RESERVE_MS + DETAIL_RESERVE_MS, atDetail: REVIEW_RESERVE_MS });
 
 export type Budget = {
   end: number; remaining(): number; expired(): boolean;

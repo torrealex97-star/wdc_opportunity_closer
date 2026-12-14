@@ -23,7 +23,7 @@ import { CRON_LOG_SOURCE, ORG, recordSpend, refreshVigencia } from '../../../../
 import { FLOOR_LIMITS, apifyStageWhy, floorDue, lastRanByStage, stageNote, type StageRow } from '../../../../lib/spendFloor';
 import { pagedRest } from '../../../../lib/supabaseAuth';
 import { checkEngine } from '../../../../lib/engineAlert';
-import { API_STEP_MS, APIFY_RESERVE_MS, createBudget, MIN_STEP_MS, reservePlan, totalFromEnv } from '../../../../lib/cronBudget';
+import { API_STEP_MS, APIFY_RESERVE_MS, createBudget, DETAIL_RESERVE_MS, MIN_STEP_MS, reservePlan, totalFromEnv } from '../../../../lib/cronBudget';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -206,8 +206,11 @@ export async function GET(request: NextRequest) {
   if ('truncated' in vigencia && vigencia.truncated) budget.cut('vigencia');
   // Descripción de las ofertas que entraron solo con título: una lectura gratuita y acotada del anuncio (como la verificación de vigencia). Sin
   // descripción no se puede juzgar el idioma ni las condiciones. Va antes de la revisión para que lo enriquecido se juzgue en esta misma pasada.
-  const detail = budget.remaining() >= MIN_STEP_MS ? await enrichDescriptions({ deadline: budget.deadline(8_000) }).catch(failed('description_enrich', null)) : (budget.cut('detail'), null);
+  budget.reserve(reserve.atDetail); // el enriquecimiento recupera su parte del reloj; la revisión sigue guardada
+  const detail = budget.remaining() >= MIN_STEP_MS ? await enrichDescriptions({ deadline: budget.deadline(DETAIL_RESERVE_MS) }).catch(failed('description_enrich', null)) : (budget.cut('detail'), null);
   if (detail?.truncated) budget.cut('detail');
+  // Etapa visible en el registro del cron: sin ella no había forma de saber si el enriquecimiento corrió o se quedó sin reloj.
+  stages.push({ id: 'detail', ran: (detail?.checked ?? 0) > 0, why: detail ? `${detail.checked} revisada(s): ${detail.enriched} con descripción, ${detail.skipped} saltada(s)${detail.truncated ? ' (cortada por tiempo)' : ''}.` : 'Sin tiempo en el presupuesto del cron.' });
   // Cualificación automática al final: primero aprueba por reglas lo que cumple hechos comprobables y,
   // si queda hueco de tope y la IA está en vivo, le pasa solo las dudosas. Un fallo no tumba el resto.
   budget.release(); // ahora sí: todo lo que queda es para juzgar

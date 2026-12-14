@@ -1083,6 +1083,8 @@ await step('Waterfall: el cron para al cumplir el objetivo y lo declara; con hue
   const paidStages = stopped.json.waterfall.stages.filter(s => s.id !== 'unlocker' && s.id !== 'auto_review');
   const review = stopped.json.waterfall.stages.find(s => s.id === 'auto_review');
   assert.ok(review && /juzgada\(s\)/.test(review.why), `la revisión deja su etapa en el registro del cron: ${JSON.stringify(review)}`);
+  const detailStage = stopped.json.waterfall.stages.find(s => s.id === 'detail');
+  assert.ok(detailStage && /revisada\(s\)/.test(detailStage.why), `el enriquecimiento deja su etapa con sus cifras: ${JSON.stringify(detailStage)}`);
   assert.ok(paidStages.length >= 3, 'constan las etapas de pago');
   assert.ok(paidStages.every(s => s.ran === false || /\[mínimo diario\]/.test(s.why)), 'lo que corre con el objetivo cumplido es solo el mínimo diario y lo dice');
   assert.ok(paidStages.every(s => /\[mínimo diario\]/.test(s.why)), `cada etapa de pago declara que fue por el mínimo y qué pasó (sin clave, desactivada, sin resultado…): ${JSON.stringify(paidStages)}`);
@@ -1095,6 +1097,7 @@ await step('Waterfall: el cron para al cumplir el objetivo y lo declara; con hue
   assert.ok(afterFloor - before <= 3 + 1 + 1, 'el gasto anotado del mínimo es pequeño (≤3 dorks, 1 de RapidAPI, 1 de respaldo)');
   // Cada etapa deja su fila en el registro del cron (sin migración ni gasto): es lo que sabe que hoy ya corrió.
   assert.ok(state.ingestRuns.some(r => r.source === 'cron-waterfall' && /^etapa=google-jobs · /.test(r.note)), 'la etapa queda registrada');
+  assert.ok(state.ingestRuns.some(r => r.source === 'cron-waterfall' && /^etapa=detail · /.test(r.note)), 'la etapa del enriquecimiento queda registrada');
   // Segunda pasada inmediata: la etapa que YA corrió hoy no repite (Apify corrió); las que no pudieron correr —sin clave, desactivadas— se reintentan sin gastar.
   const again = await cron();
   assert.equal(again.status, 200);
