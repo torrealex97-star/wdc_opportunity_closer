@@ -777,6 +777,16 @@ const pick = (obj, ...keys) => { for (const k of keys) { const v = obj?.[k]; if 
 // fecha como createDate (epoch ms) o postedSecondsAgo (edad). Si el
 // extractor usa claves que no existen (title, workplaceAddress) el
 // ingestBatch descarta silenciosamente cada candidato: no hay ofertas.
+// La URL de JobToday: absoluta http(s) o ruta relativa del sitio. Un esquema inventado (`httpx:`)
+// no es una URL y no debe pasar como si lo fuera.
+function jobTodayUrl(canonicalUrl) {
+  if (!canonicalUrl) return null;
+  const text = String(canonicalUrl);
+  if (/^https?:\/\//i.test(text)) return text;
+  if (text.startsWith('/')) return `https://jobtoday.com${text}`;
+  return null;
+}
+
 function jobTodayCandidate(row) {
   const external = String(row.key || row.canonicalUrl || '');
   if (!external) return null;
@@ -786,7 +796,7 @@ function jobTodayCandidate(row) {
     title: pick(row, 'title', 'positionName', 'role', 'companyName'),
     company: row.companyName ?? row.company?.name ?? null,
     location: pick(row, 'address', 'workplaceAddress', 'location', 'city'),
-    url: row.canonicalUrl ? (row.canonicalUrl.startsWith('http') ? row.canonicalUrl : `https://jobtoday.com${row.canonicalUrl}`) : null,
+    url: jobTodayUrl(row.canonicalUrl),
     salary: pick(row, 'salary'),
     posted_at: postedAt, raw: row,
   } };
@@ -1909,7 +1919,7 @@ async function sourceJobspresso(source) {
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
 export const __test = { setHimalayasKey: key => { himalayasApiKey = key || null; }, HIMALAYAS_QUARANTINE_MS, handleHimalayasProbe, isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
-  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf, jobTodayUrl };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,

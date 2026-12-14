@@ -3,6 +3,7 @@ import { originBlocked } from '../../../../lib/adminAuth';
 import { callModel, hasModelKey, providerFailure, resolveModel } from '../../../../lib/aiProvider';
 import { clientIp, createTurnBudget } from '../../../../lib/practiceBudget';
 import { hostAllowed } from '../../../../lib/urlGuard';
+import { youtubeId } from '../../../../lib/youtube';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -55,10 +56,6 @@ const stripHtml = (html: string) => decode(html
   .replace(/[ \t]+/g, ' ')
   .replace(/\n{3,}/g, '\n\n')
   .trim();
-
-const youtubeId = (url: URL) =>
-  url.hostname.endsWith('youtu.be') ? url.pathname.slice(1).split('/')[0]
-  : url.searchParams.get('v') ?? url.pathname.match(/\/(shorts|embed)\/([^/?]+)/)?.[2] ?? '';
 
 // Lee como mucho `maxBytes`: una página enorme no se carga entera en memoria por una petición ajena.
 async function readText(response: Response, maxBytes = MAX_HTML_BYTES): Promise<string> {
