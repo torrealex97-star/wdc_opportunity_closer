@@ -32,7 +32,7 @@ Protego==0.7.0
 pycparser==3.12
 pydantic==2.14.4
 pydantic_core==2.50.5
-pyee==14.0.0
+pyee==16.1.0
 Pygments==2.21.0
 pytest==9.2.0
 ruff==0.15.6
