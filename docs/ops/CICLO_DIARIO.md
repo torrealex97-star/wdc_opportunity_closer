@@ -4,7 +4,7 @@ Un bloque por día, el más reciente arriba: auditoría con cifras reales, decis
 
 ## 2026-12-14 · ciclo 10 (lunes; ejecutado a mano desde el equipo del propietario)
 
-Formato §19 + puntos 5b-5f del Anexo B. Real = *verified* (base `jzchuizybyubtkownhlw`, solo lectura) e *inspected* (registros de Actions y `/api/status`). Hoy no se ejecutó ningún test ni cambio de código del ciclo.
+Formato §19 + puntos 5b-5f del Anexo B. Real = *verified* (base `jzchuizybyubtkownhlw`, solo lectura) e *inspected* (registros de Actions y `/api/status`). El ciclo no ejecutó tests ni cambios de código; el arreglo del enriquecimiento se hizo después, en la rama `fix/enrichment-time` (PR #246).
 
 **Fase 0.** Supabase y Tavily cargados; push disponible. El motor **no se pudo medir**: `GET /api/funnel` devuelve **HTTP 503** («lectura de D1 sobrecargada tras 2 intentos: D1 DB is overloaded»). Por eso el 80 % de gratuitas dando ofertas es **«—» con causa**, no un cero. `/api/status` sí responde: `raw_items` **47.939**, catálogo vigente **13.590**, escrituras del mes **138.816 / 2.550.000**, del día **8.395 / 72.250**.
 
@@ -34,6 +34,11 @@ Formato §19 + puntos 5b-5f del Anexo B. Real = *verified* (base `jzchuizybyubtk
 - **Enrichment con reintentos (12-07):** en 14 días solo **7** ofertas llevan `detail_checked_at`, **1** acabó con texto y **1** aprobada; hay **766** sin descripción. El proceso no está corriendo a escala: causa a investigar (no es falta de candidatas).
 - **Apify:** tope mensual **15,00 USD**, gasto del mes **6,8489**, hoy **0,4188**, **3 ejecuciones en curso**. Una de ellas, `apify-torre` (`C9yinC3FaxDb1QnkR`), lleva **RUNNING desde el 24-nov**: coste e `items_new` «—» y hay que cerrarla con causa.
 - **Incidencias vencidas (`source_incidents`, 13 abiertas):** `torre` (08-dic) y doce con fecha 09-10 dic (apify-facebook, apify-upwork, apify-trabajos, apify-elempleo, apify-talent, apify-cron, apify-laborum, closer-engine, apify-indeed, apify-infojobs, apify-linkedin, apify-infoempleo, jooble). No se actualizaron en la base en este ciclo: quedan listadas con la medida de hoy.
+
+**Enriquecimiento: causa medida y arreglo (PR #246).** El paso entraba después de Apify y vigencia con la reserva de la revisión ya descontada: le quedaban menos de 4 s y no leía ninguna ficha. Medido: **13** ofertas en cola (12 Upwork, 1 Computrabajo), **0** intentos y `detail_attempts` nulo desde el 04-dic. Además, **82** ofertas vivas tienen descripción de 1-39 caracteres y la consulta solo pedía nulas o vacías.
+- **Arreglo:** `DETAIL_RESERVE_MS = 8_000` reserva un reloj propio antes de leer; el cron registra `etapa=detail` con `checked`, `enriched`, `skipped` y si se cortó; `descriptionEnrich.ts` hace dos consultas (nulas o vacías, y 1-39 caracteres) y deduplica.
+- **Rojo→verde (tested):** rojo `descriptionenrich.mjs` 8/9 (la corta no entraba, `0 !== 1`) y `cronbudget.mjs` en `plan.start` (`17000 !== NaN`); verde 9/9, `cronbudget.mjs` completo, `npm run typecheck` exit 0 y `git diff --check` limpio.
+- **Límite:** `flow.mjs` no se ejecutó en local (necesita servidor); la consulta `imatch` no se probó contra el PostgREST real.
 
 **5b. Embudo: la mayor pérdida es Upwork (442 de perfil → 17 aprobadas; 425 perdidas, 325 por `score_bajo`).** Leídas 5 reales: «Appointment Setter (DM/cold outreach) for AI search agency - UK local businesses» (Moldavia), «MCA Appointment Setter / Cold Caller» (EE. UU.), «Commission cold callers» (Canadá), «Dubai-Based B2B Field Lead Generation» (Suecia) y «Appointment Setter: book video calls…» (Alemania). Son inglés y mercados fuera de España/LatAm: **la regla acierta**; el fallo es el alcance de la búsqueda de Upwork, no el filtro.
 
