@@ -3,6 +3,7 @@ import io
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 import pytest
 from pydantic import SecretStr
 from fastapi.testclient import TestClient
@@ -15,6 +16,11 @@ from career.models import SearchQuery
 from career.pipeline import ingest, match, normalize, plain, safe_url
 from career.worker import execute
 from career.presentation import professional_role
+
+
+def _host(url: str) -> str:
+    """Host exacto de la URL: las pruebas no emparejan proveedores por subcadena."""
+    return (urlparse(str(url)).hostname or "").lower()
 
 
 def test_vocabulary_families_recognize_equivalent_titles():
@@ -262,14 +268,15 @@ def test_saved_search_and_cancellation_persist(client):
 
 def test_expansion_connectors_jobicy_rss(monkeypatch):
     async def fake_fetch(url, params=None, ttl=900):
-        if "jobicy.com" in url:
+        host = _host(url)
+        if host == "jobicy.com":
             assert params == {"count": "50", "industry": "seller"}
             return json.dumps({"jobs": [{"id": 1, "url": "https://jobicy.com/jobs/1-closer", "jobTitle": "Closer",
                 "companyName": "Acme", "jobDescription": "<p>Buscamos closer</p>", "jobGeo": "Spain",
                 "pubDate": "2026-09-22T00:00:00+00:00"}]})
-        if "remotefirstjobs" in url:
+        if host == "remotefirstjobs.com":
             return '<rss><channel><item><title>Closer at Acme</title><link>https://remotefirstjobs.com/x</link><description>Buscamos closer</description></item></channel></rss>'
-        if "jobspresso" in url:
+        if host == "www.jobspresso.co":
             return '<rss><channel><item><title>Closer de ventas</title><link>https://jobspresso.co/x</link><description>Remote sales role</description></item></channel></rss>'
         raise AssertionError(url)
     monkeypatch.setattr("career.connectors.fetch", fake_fetch)
@@ -399,14 +406,15 @@ def test_ats_connectors_and_watchlist(monkeypatch, tmp_path):
     from career.db import initialize
     initialize()
     async def fake_fetch(url, params=None, ttl=900):
-        if "boards-api.greenhouse.io" in url:
+        host = _host(url)
+        if host == "boards-api.greenhouse.io":
             return json.dumps({"jobs": [{"id": 7, "title": "Sales Closer", "company_name": "Acme",
                 "absolute_url": "https://boards.greenhouse.io/acme/jobs/7", "location": {"name": "Spain (Remote)"},
                 "first_published": "2026-09-22T10:00:00-04:00"}]})
-        if "ashbyhq.com" in url:
+        if host == "api.ashbyhq.com":
             return json.dumps({"jobs": [{"id": "ab", "title": "Setter", "jobUrl": "https://jobs.ashbyhq.com/acme/ab",
                 "location": "Madrid", "publishedAt": "2026-09-21T08:00:00.000+00:00", "workplaceType": "Hybrid"}]})
-        if "recruitee.com" in url:
+        if host.endswith(".recruitee.com"):
             return json.dumps({"offers": [{"id": 99, "title": "Account Executive",
                 "careers_url": "https://jobs.acme.co/o/ae", "description": "<p>Ventas</p>",
                 "locations": [{"name": "Anywhere in Europe"}], "remote": True,
