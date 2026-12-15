@@ -1,3 +1,11 @@
+## Ubicaciones extranjeras ambiguas fuera de mercado y Cañada, Alicante en España — 2026-12-15
+
+- **Petición del propietario**: corregir la clasificación de ubicaciones extranjeras para que Toronto, CA o Tbilisi, Georgia no sean mercado objetivo y para que Belize, Jamaica o Dublín, IE no caigan en LatAm, sin romper Cañada, Alicante; añadir esas pruebas.
+- **Causa**: `usByLocation` miraba las abreviaturas/estados de EE. UU. antes que el país extranjero (`CA` → California en Toronto, `Georgia` → estado de EE. UU. en Tbilisi); faltaban Belice, Jamaica y el código IE; y `norm` plegaba la ñ de «Cañada» a `canada`, así que `isForeignLocation` la descartaba.
+- **Cambio**: `apps/web/lib/usPlaces.ts` añade `toronto`, `tbilisi`, `belize`, `belice`, `belize city` y `jamaica` a `FOREIGN_PLACES`, y `IE`, `BZ`, `JM` y `GE` a `FOREIGN_ABBR`; la comparación de lugares extranjeros conserva la tilde de la ñ (`foldForeign`/`normForeign`) para que «Cañada» no sea «Canada». `apps/web/lib/market.ts` comprueba el extranjero antes de `usByLocation`; la abreviatura mexicana `N.L.` se sigue resolviendo antes. `offerScore` usa el mismo `isForeignLocation` y deja `spain=false` en esos destinos.
+- **Pruebas (mocks, 15-dic)**: `tests/admin-auth/market.mjs` **13/13** con un paso nuevo que cubre Toronto, CA; Tbilisi, Georgia; Belize; Jamaica; Dublín, IE; Dublin, IE; Cañada, Alicante (ES); Canadá sigue siendo extranjero; y Los Ángeles/San Francisco, CA y Atlanta, Georgia siguen siendo EE. UU. También pasan `parity.mjs`, `score.mjs`, `freelance.mjs` **6/6**, `autoreview.mjs`, `npm run typecheck`, `npm run build`, `npm run design`, `npm run handoff` y `node tests/orphan-refs.mjs`.
+- **Límites**: pruebas con mocks y sin servicios reales; no se ha ejecutado contra Supabase ni desplegado, y no se ha medido el efecto en ofertas reales (siguiente paso, tras desplegar: reprocesar en seco y revisar). El árbol principal sucio no se tocó.
+
 ## Filtro geográfico de Upwork en la receta que arranca la cascada — 2026-12-15
 
 - **Petición del propietario**: corregir el filtro geográfico de Upwork para que la receta que realmente se lanza incluya España y LatAm, y añadir una prueba de la cascada.
