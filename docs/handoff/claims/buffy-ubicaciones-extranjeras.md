@@ -1,6 +1,7 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
+pr: 265
 branch: fix/ubicaciones-extranjeras-20261215
 touches: apps/web/lib/usPlaces.ts, apps/web/lib/market.ts, tests/admin-auth/market.mjs, docs/STATUS.md
 date: 2026-12-15
