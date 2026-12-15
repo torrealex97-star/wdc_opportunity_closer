@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Match, Opp, Recommendation } from './matching';
+import { DEFAULT_TEMPLATES, offerEmailData, renderEmail } from './emailTemplates';
 
 // Avisos rápidos por email a las alumnas (incremento 3). Módulo SIN red ni base de datos: reglas puras y la orquestación con sus dependencias
 // inyectadas (el acceso real vive en `studentAlertsStore.ts`). Reglas, todas con prueba (tests/admin-auth/alerts.mjs):
@@ -35,13 +36,10 @@ export function pickForDigest(input: { matches: Match[]; alreadyQueued: Set<stri
   return out;
 }
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Resumen con la plantilla por defecto de «Ofertas nuevas». El servidor puede sustituirla por la guardada
+// en el panel (deps.render); los campos de cada oferta se escapan siempre en el HTML.
 export function renderDigest(input: { offers: Opp[]; unsubscribeUrl: string }): { subject: string; text: string; html: string } {
-  const n = input.offers.length, subject = `${n} ${n === 1 ? 'oferta nueva' : 'ofertas nuevas'} para ti en WDC`;
-  const lines = input.offers.map(o => ({ title: o.original_title, company: o.company || 'Empresa no indicada', pay: o.compensation || 'No publicado', place: [o.modality, o.location].filter(Boolean).join(' · ') || 'No indicada', url: o.source_url }));
-  const foot = 'Recibes este aviso porque lo activaste en tu perfil de WDC. Las ofertas las ha revisado el equipo, pero compruébalas en el enlace de la empresa antes de aplicar.';
-  const text = [`Hola,`, '', `Estas son tus ofertas nuevas:`, '', ...lines.flatMap(l => [`• ${l.title} — ${l.company}`, `  Retribución: ${l.pay}`, `  Lugar: ${l.place}`, `  ${l.url}`, '']), foot, `Darte de baja: ${input.unsubscribeUrl}`].join('\n');
-  const html = `<p>Hola,</p><p>Estas son tus ofertas nuevas:</p><ul>${lines.map(l => `<li><strong>${esc(l.title)}</strong> — ${esc(l.company)}<br>Retribución: ${esc(l.pay)}<br>Lugar: ${esc(l.place)}<br><a href="${esc(l.url)}">${esc(l.url)}</a></li>`).join('')}</ul><p style="color:#555;font-size:13px">${esc(foot)}<br><a href="${esc(input.unsubscribeUrl)}">Darte de baja</a></p>`;
+  const { subject, text, html } = renderEmail(DEFAULT_TEMPLATES.offers, offerEmailData(input.offers, input.unsubscribeUrl));
   return { subject, text, html };
 }
 
@@ -58,6 +56,7 @@ export type AlertDeps = {
   claim: (ids: string[]) => Promise<string[] | null>;
   mark: (id: string, status: 'sent' | 'failed', reason: string | null) => Promise<boolean>;
   send: (to: string, message: { subject: string; text: string; html: string }) => Promise<{ ok: boolean; detail: string }>;
+  render?: (input: { offers: Opp[]; unsubscribeUrl: string }) => { subject: string; text: string; html: string };
   deadline: () => boolean;
 };
 export type AlertRun = { enabled: boolean; reason?: string; opted_in: number; offers: number; sent: number; failed: number; skipped_claim: number; unreadable: number; mark_failed: number; truncated: boolean };
@@ -87,7 +86,7 @@ export async function runAlerts(deps: AlertDeps): Promise<AlertRun> {
     const mine = queued.filter(q => claimed?.includes(q.id));
     if (!mine.length) { out.skipped_claim++; continue; }
     const offers = picked.filter(m => mine.some(q => q.offer_id === m.opportunity.id)).map(m => m.opportunity);
-    const message = renderDigest({ offers, unsubscribeUrl: `${base}/api/alerts/unsubscribe?u=${student.user_id}&t=${signUnsub(student.user_id, secret)}` });
+    const message = (deps.render ?? renderDigest)({ offers, unsubscribeUrl: `${base}/api/alerts/unsubscribe?u=${student.user_id}&t=${signUnsub(student.user_id, secret)}` });
     const result = await deps.send(student.email, message).catch(() => ({ ok: false, detail: 'No se pudo contactar con Resend.' }));
     out.offers += offers.length;
     if (result.ok) out.sent++; else out.failed++;

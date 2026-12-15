@@ -1,7 +1,7 @@
 'use client';
 import { dateYear } from '../lib/fmt';
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, BriefcaseBusiness, Building2, CloudCog, Globe2, ChevronRight, FileCheck2, LayoutDashboard, ListChecks, KeyRound, LoaderCircle, LogOut, Mic, Plug, RefreshCcw, Search, ShieldCheck, SlidersHorizontal, Trash2, UserPlus, Users, GraduationCap, Target } from 'lucide-react';
+import { Activity, BriefcaseBusiness, Building2, CloudCog, Globe2, ChevronRight, FileCheck2, LayoutDashboard, ListChecks, KeyRound, LoaderCircle, LogOut, Mail, Mic, Plug, RefreshCcw, Search, ShieldCheck, SlidersHorizontal, Trash2, UserPlus, Users, GraduationCap, Target } from 'lucide-react';
 import CloudAdminPanel from './CloudAdminPanel';
 import EngineAlertBanner from './EngineAlertBanner';
 import ApifyTab from './ApifyTab';
@@ -13,6 +13,7 @@ import ExternalTab from './ExternalTab';
 import InboxTab from './InboxTab';
 import QuickReview from './QuickReview';
 import StudentsTab from './StudentsTab';
+import EmailsTab from './EmailsTab';
 import SourceScorecard from './SourceScorecard';
 import SummaryTab from './SummaryTab';
 import SourcesCenter from './SourcesCenter';
@@ -29,7 +30,7 @@ import PracticeSettings from './PracticeSettings';
 // Panel hospedado: mismo marco que el panel local (barra lateral, cabecera, título en serif), con acceso por
 // email + contraseña de Supabase Auth (solo usuarios invitados) y las secciones de gestión de la app.
 export type Me = { email: string; role: 'owner' | 'admin' };
-type Tab = 'summary' | 'inbox' | 'engine' | 'quick' | 'external' | 'apify' | 'review' | 'catalog' | 'sources' | 'companies' | 'scorecard' | 'apis' | 'voice' | 'students' | 'practice' | 'users';
+type Tab = 'summary' | 'inbox' | 'engine' | 'quick' | 'external' | 'apify' | 'review' | 'catalog' | 'sources' | 'companies' | 'scorecard' | 'apis' | 'voice' | 'students' | 'emails' | 'practice' | 'users';
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/admin/${path}`, { headers: { 'Content-Type': 'application/json' }, ...init });
@@ -206,7 +207,8 @@ const TABS: Array<{ id: Tab; label: string; group: Group; icon: React.ReactNode;
   { id: 'scorecard', group: 'Centro de mando', label: 'Resultados por fuente', icon: <Target size={18} />, eyebrow: 'LO QUE PASA DESPUÉS DE PUBLICAR', title: 'Qué fuente trae entrevistas.', lead: 'Candidaturas del tablero de las alumnas cruzadas con la fuente del anuncio: enviadas, respuestas, entrevistas y ofertas por cada 1.000 anuncios vivos. Solo mide; no retira fuentes.' },
   { id: 'apis', group: 'Reglas e infraestructura', label: 'APIs', icon: <Plug size={18} />, eyebrow: 'CLAVES Y PROVEEDORES', title: 'APIs y conexiones.', lead: 'Guarda las claves de los proveedores y comprueba que funcionan.' },
   { id: 'voice', group: 'Voz', label: 'Panel de voz', icon: <Mic size={18} />, eyebrow: 'PROVEEDORES, USO Y GASTO', title: 'Voz: proveedores, uso y gasto.', lead: 'Qué proveedor de voz se usaría ahora (el más barato con clave y sano), cuánto se ha gastado y qué ha fallado. Para conectar uno basta con guardar su clave en APIs.' },
-  { id: 'students', group: 'Equipo', label: 'Alumnas', icon: <GraduationCap size={18} />, eyebrow: 'QUIÉN ENTRA A SU ESPACIO', title: 'Alumnas con acceso.', lead: 'Invita, pausa o da de baja a las alumnas. Solo ellas ven su propio perfil.' },
+  { id: 'students', group: 'Equipo', label: 'Alumnas', icon: <GraduationCap size={18} />, eyebrow: 'QUIÉN ENTRA A SU ESPACIO', title: 'Alumnas con acceso.', lead: 'Añade accesos por email (una a una o pegando la lista), envía el acceso, pausa o da de baja. Solo ellas ven su propio perfil.' },
+  { id: 'emails', group: 'Equipo', label: 'Correos', icon: <Mail size={18} />, eyebrow: 'LO QUE RECIBEN LAS ALUMNAS', title: 'Correos del portal.', lead: 'Edita, prueba y restaura los correos de acceso, recuperación, bienvenida, ofertas y avisos del motor. El envío sale por Resend con la plantilla guardada.' },
   { id: 'practice', group: 'Equipo', label: 'Criterios de práctica', icon: <SlidersHorizontal size={18} />, eyebrow: 'CÓMO SE PUNTÚA Y QUÉ SE CORRIGE', title: 'Los criterios de las salas.', lead: 'Rúbricas por sala, pesos, la cualificación de la llamada y la única corrección prioritaria. Lo que cambies aquí es lo que aplica el servidor al puntuar la próxima práctica.' },
   { id: 'users', group: 'Equipo', label: 'Usuarios', icon: <Users size={18} />, eyebrow: 'QUIÉN ENTRA', title: 'Equipo con acceso.', lead: 'Solo las personas de esta lista pueden entrar al panel.' },
 ];
@@ -314,6 +316,7 @@ export default function AdminShell() {
         {tab === 'apis' && <ApisTab owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'scorecard' && <SourceScorecard onSessionLost={lost} />}
         {tab === 'students' && <StudentsTab owner={me.role === 'owner'} onSessionLost={lost} />}
+        {tab === 'emails' && <EmailsTab owner={me.role === 'owner'} onSessionLost={lost} go={go} me={me} />}
         {tab === 'practice' && <PracticeSettings onSessionLost={lost} />}
         {tab === 'users' && <UsersTab me={me} onSessionLost={lost} />}
       </main>

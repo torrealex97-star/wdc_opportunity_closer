@@ -1,7 +1,7 @@
 'use client';
 import { date, dateYear } from '../lib/fmt';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LineChart, LoaderCircle, Pause, Play, Trash2, UserPlus, X } from 'lucide-react';
+import { KeyRound, LineChart, LoaderCircle, Pause, Play, Trash2, UserPlus, X } from 'lucide-react';
 import { api } from './AdminShell';
 import { REVIEW_REFS } from './trainingRefs';
 import StudentActivityDashboard from './StudentActivityDashboard';
@@ -21,6 +21,8 @@ export default function StudentsTab({ owner, onSessionLost }: { owner: boolean; 
   const [rows, setRows] = useState<Row[]>([]); const [email, setEmail] = useState('');
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30); const [overview, setOverview] = useState<Overview | null>(null); const seq = useRef(0);
   const [busy, setBusy] = useState(true); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const [bulk, setBulk] = useState(''); const [bulkBusy, setBulkBusy] = useState(false);
+  const [sendBusy, setSendBusy] = useState('');
   // Ficha de una alumna concreta: se abre en un diálogo con SU progreso, no con el agregado del panel.
   const [progressOf, setProgressOf] = useState<Row | null>(null);
   const progressDialog = useRef<HTMLDialogElement>(null);
@@ -36,6 +38,28 @@ export default function StudentsTab({ owner, onSessionLost }: { owner: boolean; 
   async function invite(e: React.FormEvent) {
     e.preventDefault(); setError(''); setNotice('');
     try { const r = await api<{ email_sent: boolean }>('students', { method: 'POST', body: JSON.stringify({ email }) }); setNotice(r.email_sent ? `Invitación enviada a ${email}.` : `${email} añadida, pero el correo no salió: pídele que use «¿Has olvidado tu contraseña?».`); setEmail(''); load(); } catch (err) { setError((err as Error).message); }
+  }
+  // Alta por lotes: pega una lista de emails y crea los accesos sin enviar correos. Las que ya estaban se omiten.
+  async function addBulk(e: React.FormEvent) {
+    e.preventDefault(); setError(''); setNotice('');
+    const emails = bulk.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+    if (!emails.length) { setError('Pega al menos un email.'); return; }
+    setBulkBusy(true);
+    try {
+      const r = await api<{ added: string[]; duplicates: string[]; invalid: string[] }>('students', { method: 'POST', body: JSON.stringify({ emails }) });
+      const parts = [`${r.added.length} ${r.added.length === 1 ? 'acceso añadido' : 'accesos añadidos'}`];
+      if (r.duplicates.length) parts.push(`${r.duplicates.length} ya estaban`);
+      if (r.invalid.length) parts.push(`${r.invalid.length} sin email válido`);
+      setNotice(`Lista procesada: ${parts.join(' · ')}. No se ha enviado ningún correo: cada alumna puede usar «¿Has olvidado tu contraseña?» o pulsa «Enviar acceso».`);
+      setBulk(''); load();
+    } catch (err) { fail(err as Error); } finally { setBulkBusy(false); }
+  }
+  async function sendAccess(r: Row) {
+    setError(''); setNotice(''); setSendBusy(r.id);
+    try {
+      await api('students', { method: 'POST', body: JSON.stringify({ action: 'send_access', id: r.id }) });
+      setNotice(`Acceso enviado a ${r.email}.`);
+    } catch (err) { fail(err as Error); } finally { setSendBusy(''); }
   }
   async function toggle(r: Row) {
     setError(''); setNotice('');
@@ -53,6 +77,18 @@ export default function StudentsTab({ owner, onSessionLost }: { owner: boolean; 
     <form className="search-panel admin-toolbar" onSubmit={invite} style={{ marginBottom: 28 }}>
       <label className="grow" htmlFor="student-invite">Invitar a una alumna<input id="student-invite" type="email" required placeholder="nombre@correo.com" value={email} onChange={e => setEmail(e.target.value)} /></label>
       <button className="primary" disabled={!email}><UserPlus size={16} /> Enviar invitación</button></form>
+    <details className="search-panel" style={{ marginBottom: 24 }}>
+      <summary>Añadir varias alumnas a la vez (pegar lista de emails)</summary>
+      <form onSubmit={addBulk} style={{ marginTop: 16, display: 'grid', gap: 12 }}>
+        <label htmlFor="student-bulk">Emails (uno por línea, separados también por comas o punto y coma)
+          <textarea id="student-bulk" rows={4} placeholder="ana@ejemplo.com&#10;lucia@ejemplo.com" value={bulk} onChange={e => setBulk(e.target.value)} />
+        </label>
+        <div className="admin-toolbar" style={{ margin: 0 }}>
+          <button className="primary" disabled={bulkBusy || !bulk.trim()}>{bulkBusy ? <LoaderCircle size={16} className="spin" /> : <UserPlus size={16} />} Añadir accesos</button>
+          <span className="card-meta" style={{ margin: 0 }}>Solo crea los accesos: no manda correos. Si un email ya está en la lista, no se duplica.</span>
+        </div>
+      </form>
+    </details>
     <p className="card-meta">Acceden en <strong>/alumna</strong>. Los vídeos no se guardan: cada alumna pone el enlace a su propio Drive.</p>
     <div className="training-chips" role="group" aria-label="Periodo de actividad">{PERIODS.map(p => <button key={p} aria-pressed={days === p} onClick={() => setDays(p)}>Últimos {p} días</button>)}</div>
     {overview && !live && <div className="alert" role="status"><span>La actividad de las alumnas no se pudo leer ahora mismo (la tabla puede no estar creada todavía). Se muestra «—» en vez de ceros; la lista de acceso funciona igual.</span></div>}
@@ -72,7 +108,7 @@ export default function StudentsTab({ owner, onSessionLost }: { owner: boolean; 
           <td className="num">{!live ? '—' : a ? `${a.practice.count}${a.practice.avg !== null ? ` · media ${a.practice.avg}` : ''}` : 0}</td>
           <td className="num">{!live ? '—' : `${a?.training.modules.length ?? 0}/${REVIEW_REFS.length}`}</td>
           <td>{!live ? '—' : a?.training.examBest == null ? 'Sin intentar' : `${a.training.examBest}/100 · ${a.training.examPassed ? 'superado' : 'no superado'}`}</td></>; })()}
-        <td className="student-row-actions"><button onClick={() => setProgressOf(r)} aria-label={`Ver progreso de ${r.email}`}><LineChart size={14} /> Progreso</button><button onClick={() => void toggle(r)} aria-label={`${r.status === 'paused' ? 'Reactivar' : 'Pausar'} a ${r.email}`}>{r.status === 'paused' ? <Play size={14} /> : <Pause size={14} />} {r.status === 'paused' ? 'Reactivar' : 'Pausar'}</button>{owner && <button onClick={() => void remove(r)} aria-label={`Dar de baja a ${r.email}`}><Trash2 size={14} /> Baja</button>}</td></tr>)}</tbody></table></div>}
+        <td className="student-row-actions"><button onClick={() => void sendAccess(r)} disabled={sendBusy === r.id || r.status === 'paused'} aria-label={`Enviar acceso a ${r.email}`} title={r.status === 'paused' ? 'Reactívala antes de enviarle acceso' : 'Crea su usuario si falta y le envía el enlace con la plantilla de Acceso'}>{sendBusy === r.id ? <LoaderCircle size={14} className="spin" /> : <KeyRound size={14} />} {sendBusy === r.id ? 'Enviando…' : 'Enviar acceso'}</button><button onClick={() => setProgressOf(r)} aria-label={`Ver progreso de ${r.email}`}><LineChart size={14} /> Progreso</button><button onClick={() => void toggle(r)} aria-label={`${r.status === 'paused' ? 'Reactivar' : 'Pausar'} a ${r.email}`}>{r.status === 'paused' ? <Play size={14} /> : <Pause size={14} />} {r.status === 'paused' ? 'Reactivar' : 'Pausar'}</button>{owner && <button onClick={() => void remove(r)} aria-label={`Dar de baja a ${r.email}`}><Trash2 size={14} /> Baja</button>}</td></tr>)}</tbody></table></div>}
     {/* La ficha reutiliza StudentProgress: mismo componente, otro endpoint (el de esta alumna). */}
     <dialog ref={progressDialog} className="admin-progress" aria-label={progressOf ? `Progreso de ${progressOf.email}` : 'Progreso de la alumna'} onClose={() => setProgressOf(null)} onClick={e => { if (e.target === progressDialog.current) progressDialog.current.close(); }}>
       {progressOf && <div className="detail">

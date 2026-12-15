@@ -311,7 +311,7 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
       <div className="local-user"><HeartHandshake size={22} /><div><strong>Comunidad WDC</strong><small>Te acompañamos en el camino</small></div></div>
     </aside>
     <div className="main-shell">
-      <header className="topbar"><div>Women Digital Closer <ChevronRight size={14} /><strong>{saved ? 'Tus guardadas' : practice ? (practiceMode === 'review' ? 'Revisión de llamada' : practiceMode === 'entrevista' ? 'Entrevistas' : 'Práctica') : training ? 'Formación' : success ? 'Salón del éxito' : progress ? 'Tu progreso' : 'Oportunidades'}</strong></div><span className="student-tag">De la formación a tu próximo trabajo</span></header>
+      <header className="topbar"><div>Women Digital Closer <ChevronRight size={14} /><strong>{saved ? 'Tus guardadas' : practice ? (practiceMode === 'review' ? 'Revisión de llamada' : practiceMode === 'entrevista' ? 'Entrevistas' : 'Práctica') : training ? 'Formación' : success ? 'Salón del éxito' : progress ? 'Tu progreso' : 'Oportunidades'}</strong></div><span className="topbar-right"><a className="local-badge" href="/alumna">Acceso de alumnas</a><span className="student-tag">De la formación a tu próximo trabajo</span></span></header>
       <main>
         {progress ? <StudentProgress /> : success ? <StudentSuccess /> : training ? <StudentTraining /> : practice ? <StudentPractice track={practice} mode={practiceMode} onTrackChange={track => { setPractice(track); setPracticeMode(track === 'entrevista' ? 'entrevista' : 'roleplay'); }} /> : <>
         {!saved && <DailyQuote />}

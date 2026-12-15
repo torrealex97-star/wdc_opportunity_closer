@@ -1222,6 +1222,84 @@ await step('Direcciones a vigilar: exige sesión, valida por fuente, no duplica,
   const unread = (await call('/api/admin/source-control')).json.items.find(i => i.source === 'apify-telegram'); assert.match(unread.cause, /no se pudieron leer/i);
   state.targetsMissing = false; state.targets = [];
 });
+await step('Correos editables: plantillas, versiones, prueba con Resend, acceso, alta por lotes y bienvenida', async () => {
+  state.emailTablesMissing = false; state.emailTemplates.clear(); state.emailTemplateVersions.length = 0; state.emailLog.length = 0; state.emails.length = 0;
+  assert.equal((await call('/api/admin/connections', { method: 'PUT', body: { provider: 'resend', secret: 're_correos-0123456789' } })).status, 200);
+  // Lectura: las 5 plantillas por defecto, metadatos, estado de Resend y registro vacío.
+  const g0 = await call('/api/admin/emails?key=access'); assert.equal(g0.status, 200);
+  assert.equal(g0.json.available, true); assert.equal(g0.json.templates.length, 5);
+  assert.deepEqual(g0.json.templates.map(t => t.key), ['access', 'recovery', 'welcome', 'offers', 'engine_alert']);
+  assert.ok(g0.json.templates.every(t => t.source === 'default' && t.subject.length > 0 && t.html.length > 0));
+  assert.equal(g0.json.resend.key_saved, true); assert.equal(g0.json.log.available, true); assert.deepEqual(g0.json.log.rows, []);
+  assert.ok(g0.json.history && g0.json.history.rows.length === 0);
+  // Escritura: sin sesión 401, origen ajeno 403, datos inválidos 422 y nada guardado.
+  const savedJar = jar; jar = {}; assert.equal((await call('/api/admin/emails')).status, 401); jar = savedJar;
+  assert.equal((await call('/api/admin/emails', { method: 'PUT', body: { key: 'access', subject: 'x', html: '<p>x</p>' }, headers: { origin: 'https://evil.test' } })).status, 403);
+  for (const bad of [{ key: 'access', subject: '', html: '<p>x</p>' }, { key: 'access', subject: 'Hola', html: '' }, { key: 'access', subject: 'Hola', html: '<p>x</p><script>alert(1)</script>' }, { key: 'desconocida', subject: 'Hola', html: '<p>x</p>' }]) assert.equal((await call('/api/admin/emails', { method: 'PUT', body: bad })).status, 422, JSON.stringify(bad));
+  assert.equal(state.emailTemplates.size, 0);
+  // Guardar una plantilla real de recuperación: queda versionada y con su autor.
+  const html = '<!doctype html><html><body><h1>Acceso especial {{email}}</h1><p>Entra: <a href="{{action_url}}">enlace</a></p><p>{{{site_url}}}</p></body></html>';
+  const put = await call('/api/admin/emails', { method: 'PUT', body: { key: 'recovery', subject: 'Tu acceso a WDC ({{email}})', preheader: 'Un clic y dentro', html, text_body: 'Hola {{email}}: {{action_url}}' } });
+  assert.equal(put.status, 200); assert.equal(put.json.template.source, 'db'); assert.equal(put.json.template.updated_by, 'owner@test.dev'); assert.equal(put.json.version_recorded, true); assert.equal(put.json.history.rows.length, 1);
+  // Una alumna añadida por lotes no recibe correo al añadirla; «Enviar acceso» sí lo manda; la recuperación usa la plantilla guardada.
+  const bulk = await call('/api/admin/students', { method: 'POST', body: { emails: ['lote1@alumna.dev', 'LOTE1@alumna.dev', 'lote2@alumna.dev', 'no-es-correo'] } });
+  assert.equal(bulk.status, 201); assert.deepEqual(bulk.json.added.slice().sort(), ['lote1@alumna.dev', 'lote2@alumna.dev']); assert.deepEqual(bulk.json.invalid, ['no-es-correo']); assert.equal(state.emails.length, 0, 'añadir por lotes no envía correos');
+  const bulk2 = await call('/api/admin/students', { method: 'POST', body: { emails: ['lote1@alumna.dev', 'lote3@alumna.dev'] } });
+  assert.equal(bulk2.status, 201); assert.deepEqual(bulk2.json.added, ['lote3@alumna.dev']); assert.deepEqual(bulk2.json.duplicates, ['lote1@alumna.dev']);
+  assert.equal((await call('/api/admin/students', { method: 'POST', body: { emails: ['   '] } })).status, 422);
+  const list = (await call('/api/admin/students')).json.students;
+  const l1 = list.find(s => s.email === 'lote1@alumna.dev'); const l2 = list.find(s => s.email === 'lote2@alumna.dev');
+  const sent = await call('/api/admin/students', { method: 'POST', body: { action: 'send_access', id: l1.id } });
+  assert.equal(sent.status, 200); assert.equal(sent.json.email_sent, true); assert.equal(state.emails.length, 1); assert.equal(state.emails[0].to[0], 'lote1@alumna.dev');
+  assert.equal(state.emails[0].subject, 'Tu acceso a Women Digital Closers: crea tu contraseña');
+  assert.ok(state.emails[0].html.includes('lote1@alumna.dev'));
+  assert.equal((await call('/api/student/auth/recover', { method: 'POST', cookies: false, body: { email: 'lote3@alumna.dev' } })).status, 200);
+  assert.equal(state.emails.length, 2); assert.equal(state.emails[1].subject, 'Tu acceso a WDC (lote3@alumna.dev)'); assert.match(state.emails[1].html, /Acceso especial lote3@alumna\.dev/); assert.match(state.emails[1].html, /auth\/v1\/verify\?token=rec-/);
+  // Aviso de intrusa: misma respuesta y ningún correo.
+  assert.equal((await call('/api/student/auth/recover', { method: 'POST', cookies: false, body: { email: 'intrusa-correo@x.dev' } })).status, 200); assert.equal(state.emails.length, 2);
+  // Pausada o inexistente no reciben «Enviar acceso».
+  assert.equal((await call('/api/admin/students', { method: 'PATCH', body: { id: l2.id, status: 'paused' } })).status, 200);
+  assert.equal((await call('/api/admin/students', { method: 'POST', body: { action: 'send_access', id: l2.id } })).status, 409);
+  assert.equal((await call('/api/admin/students', { method: 'POST', body: { action: 'send_access', id: '00000000-0000-4000-8000-000000000000' } })).status, 404);
+  // Prueba con el borrador sin guardar: va al propietario, con datos de ejemplo, y queda en el registro.
+  const test = await call('/api/admin/emails', { method: 'POST', body: { action: 'test', key: 'recovery', template: { key: 'recovery', subject: 'PRUEBA {{email}}', preheader: '', html: '<p>Prueba {{email}}</p>', text_body: '' } } });
+  assert.equal(test.status, 200); assert.equal(test.json.email_sent, true); assert.equal(test.json.subject, 'PRUEBA alumna@ejemplo.com', 'la prueba usa los datos de ejemplo aunque se mande al propietario');
+  assert.deepEqual(state.emails.at(-1).to, ['owner@test.dev']); assert.equal(state.emails.at(-1).subject, 'PRUEBA alumna@ejemplo.com');
+  const log = (await call('/api/admin/emails?key=recovery')).json.log; assert.ok(log.rows.some(r => r.kind === 'test' && r.status === 'sent' && r.recipient === 'owner@test.dev'));
+  // Segunda versión y restauración de la primera; restaurar una versión inexistente es 404; borrar vuelve a la de por defecto.
+  const put2 = await call('/api/admin/emails', { method: 'PUT', body: { key: 'recovery', subject: 'Versión dos', html: '<p>Dos</p>', preheader: '', text_body: '' } });
+  assert.equal(put2.status, 200); assert.equal(put2.json.history.rows.length, 2);
+  const restored = await call('/api/admin/emails', { method: 'POST', body: { action: 'restore', key: 'recovery', version_id: put2.json.history.rows[1].id } });
+  assert.equal(restored.status, 200); assert.equal(restored.json.template.subject, 'Tu acceso a WDC ({{email}})');
+  assert.equal((await call('/api/admin/emails', { method: 'POST', body: { action: 'restore', key: 'recovery', version_id: '00000000-0000-4000-8000-000000000000' } })).status, 404);
+  const del = await call('/api/admin/emails?key=recovery', { method: 'DELETE' }); assert.equal(del.status, 200); assert.equal(del.json.template.source, 'default');
+  // Un administrador que no es propietario lee y previsualiza, pero no guarda, restaura ni prueba.
+  jar = {}; await call('/api/admin/session', { method: 'POST', body: { email: 'adm@test.dev', password: 'Admin-pass-12345' } });
+  assert.equal((await call('/api/admin/emails')).status, 200);
+  assert.equal((await call('/api/admin/emails', { method: 'PUT', body: { key: 'access', subject: 'x', html: '<p>x</p>' } })).status, 403);
+  assert.equal((await call('/api/admin/emails', { method: 'POST', body: { action: 'test', key: 'access' } })).status, 403);
+  assert.equal((await call('/api/admin/emails?key=access', { method: 'DELETE' })).status, 403);
+  jar = savedJar;
+  // Bienvenida solo en la primera entrada (la ficha pasa de invitada a activa).
+  state.emails.length = 0;
+  const welcomeJar = jar; jar = {}; // el login de la alumna no debe dejar sus cookies en la sesión del operador
+  const token = state.recoverTokens.get('lote3@alumna.dev');
+  assert.equal((await call('/api/student/auth/reset', { method: 'POST', cookies: false, body: { access_token: token, password: 'Contraseña-lote-1' } })).status, 200);
+  const firstLogin = await call('/api/student/session', { method: 'POST', cookies: false, body: { email: 'lote3@alumna.dev', password: 'Contraseña-lote-1' } }); assert.equal(firstLogin.status, 200);
+  assert.equal(state.emails.length, 1); assert.equal(state.emails[0].to[0], 'lote3@alumna.dev'); assert.equal(state.emails[0].subject, 'Ya estás dentro de tu espacio WDC');
+  const secondLogin = await call('/api/student/session', { method: 'POST', cookies: false, body: { email: 'lote3@alumna.dev', password: 'Contraseña-lote-1' } }); assert.equal(secondLogin.status, 200);
+  assert.equal(state.emails.length, 1, 'la segunda entrada no repite la bienvenida');
+  jar = welcomeJar;
+  // Migración sin aplicar: se lee la plantilla por defecto, se declara el problema y no se guarda nada.
+  state.emailTablesMissing = true;
+  const miss = await call('/api/admin/emails?key=access'); assert.equal(miss.status, 200); assert.equal(miss.json.available, false); assert.match(miss.json.problem, /20261215_email_templates/); assert.equal(miss.json.templates[0].source, 'default');
+  assert.equal((await call('/api/admin/emails', { method: 'PUT', body: { key: 'access', subject: 'x', html: '<p>x</p>' } })).status, 503);
+  assert.equal((await call('/api/student/auth/recover', { method: 'POST', cookies: false, body: { email: 'lote1@alumna.dev' } })).status, 200, 'sin tabla de plantillas el acceso sigue saliendo con la plantilla por defecto');
+  assert.equal(state.emails.at(-1).subject, 'Recupera el acceso a tu espacio de Women Digital Closers');
+  state.emailTablesMissing = false;
+  // Limpieza de las alumnas de esta prueba.
+  for (const row of (await call('/api/admin/students')).json.students.filter(s => ['lote1@alumna.dev', 'lote2@alumna.dev', 'lote3@alumna.dev'].includes(s.email))) assert.equal((await call(`/api/admin/students?id=${row.id}`, { method: 'DELETE' })).status, 200);
+});
 await step('Avisos rápidos: consentimiento aparte, un correo con ofertas de su perfil, sin repetir, baja firmada y sin enviar a quien no lo activó', async () => {
   state.alertsMissing = false; state.alertPrefs = []; state.alertRows = []; state.emails.length = 0;
   const uid = n => `aaaaaaaa-0000-4000-8000-00000000000${n}`;

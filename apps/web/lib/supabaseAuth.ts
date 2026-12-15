@@ -57,6 +57,26 @@ export async function sendRecovery(email: string, redirectTo: string): Promise<b
   return response.ok;
 }
 
+// Enlace de recuperación firmado por Supabase Auth SIN que Supabase envíe el correo: así lo manda
+// Resend con la plantilla editable del panel. Requiere la service role (solo servidor).
+export async function generateRecoveryLink(email: string, redirectTo: string): Promise<string | null> {
+  const response = await call('/auth/v1/admin/generate_link', {
+    key: serviceKey(), method: 'POST', body: JSON.stringify({ type: 'recovery', email, redirect_to: redirectTo }),
+  }).catch(() => null);
+  if (!response?.ok) return null;
+  const data = (await json(response)) as { action_link?: unknown; properties?: { action_link?: unknown } };
+  const link = typeof data?.properties?.action_link === 'string' ? data.properties.action_link
+    : typeof data?.action_link === 'string' ? data.action_link : null;
+  return link && /^https?:\/\//i.test(link) ? link : null;
+}
+
+// Crea el usuario de Auth sin contraseña si aún no existe (422 = ya existe). La regla de BD solo admite
+// emails presentes en `admin_users` o en `students` (no pausada), así que no abre altas a terceros.
+export async function ensureAuthUser(email: string): Promise<boolean> {
+  const created = await call('/auth/v1/admin/users', { key: serviceKey(), method: 'POST', body: JSON.stringify({ email, email_confirm: true }) }).catch(() => null);
+  return Boolean(created && (created.ok || created.status === 422));
+}
+
 export async function setPassword(accessToken: string, password: string): Promise<{ ok: boolean; detail?: string }> {
   const response = await call('/auth/v1/user', { method: 'PUT', bearer: accessToken, body: JSON.stringify({ password }) });
   if (response.ok) return { ok: true };
@@ -128,8 +148,7 @@ export async function findAuthUserId(email: string): Promise<string | null> {
 export async function inviteAdmin(email: string, role: AdminRole, invitedBy: string, redirectTo: string): Promise<{ ok: boolean; detail?: string; emailSent?: boolean }> {
   const added = await rest('admin_users', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ email, role, invited_by: invitedBy }) });
   if (!added.ok) return { ok: false, detail: added.status === 409 ? 'Ese usuario ya está en la lista.' : 'No se pudo guardar el usuario.' };
-  const created = await call('/auth/v1/admin/users', { key: serviceKey(), method: 'POST', body: JSON.stringify({ email, email_confirm: true }) });
-  if (!created.ok && created.status !== 422) {
+  if (!await ensureAuthUser(email)) {
     await rest(`admin_users?email=eq.${encodeURIComponent(email)}`, { method: 'DELETE' });
     return { ok: false, detail: 'No se pudo crear el usuario en Auth.' };
   }
