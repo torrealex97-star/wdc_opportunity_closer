@@ -227,6 +227,19 @@ def prepare_input(schema, body):
     return result, url_key or "startUrls", mode
 
 
+_FACEBOOK_HOSTS = {"facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com"}
+
+
+def is_facebook_group_url(url: str) -> bool:
+    """Grupo de Facebook: host exacto de facebook.com y ruta que empieza por /groups/."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    return host in _FACEBOOK_HOSTS and parts.path.startswith("/groups/")
+
+
 @router.post("/source-assistant/prepare")
 async def prepare(body: PrepareSource):
     try:
@@ -242,7 +255,7 @@ async def prepare(body: PrepareSource):
     from .source_strategy import audit, actor_matches
     verified = [c['actor'] for c in audit().get(source, {}).get('candidates', [])]
     candidates = list(dict.fromkeys(([PREFERRED[source]] if source in PREFERRED else []) + verified))
-    if source == 'facebook' and any('/groups/' in url for url in body.urls):
+    if source == 'facebook' and any(is_facebook_group_url(url) for url in body.urls):
         candidates.insert(0, 'apify/facebook-groups-scraper')
     try:
         store = await public_metadata("store", {"search": query, "limit": 5})
@@ -257,7 +270,7 @@ async def prepare(body: PrepareSource):
     preparation_errors = []
 
     async def inspect(actor):
-        if source == 'facebook' and any('/groups/' in url for url in body.urls) and 'groups' not in actor:
+        if source == 'facebook' and any(is_facebook_group_url(url) for url in body.urls) and 'groups' not in actor:
             return None
         if not re.fullmatch(r"[\w-]+/[\w-]+", actor):
             return None
