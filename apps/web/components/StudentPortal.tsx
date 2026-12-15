@@ -6,6 +6,7 @@ import { ApplicationForm } from './StudentApplications';
 import StudentPipeline from './StudentPipeline';
 import VoiceConsentBox from './VoiceConsentBox';
 import StudentAlerts from './StudentAlerts';
+import StudentReminders from './StudentReminders';
 import { clearStudentLocalData } from '../lib/studentLocalData';
 
 // Portal de alumnas: acceso por invitación (email + contraseña de Supabase Auth) y perfil propio. Los vídeos NO se suben
@@ -104,6 +105,7 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
       <button className="primary" disabled={busy || (!p.consent_at && !consent)}>{busy ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />} Guardar perfil</button>
     </form>
     <StudentAlerts onLost={onLost} />
+    <StudentReminders onLost={onLost} />
     <ApplicationForm onLost={onLost} onSaved={() => setApps(n => n + 1)} />
     <Matches refreshKey={saves} onPrepared={() => setApps(n => n + 1)} onLost={onLost} />
     <StudentPipeline refreshKey={apps} onLost={onLost} />

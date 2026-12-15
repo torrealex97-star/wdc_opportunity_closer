@@ -1,7 +1,8 @@
 import { getSecret } from './integrations';
 import { DEFAULT_SITE_URL, offerEmailData, renderEmail, type EmailKey, type EmailTemplate, type OfferEmailInput, type RenderedEmail } from './emailTemplates';
 import { loadEmailTemplate, logEmailSend } from './emailTemplateStore';
-import { ensureAuthUser, generateRecoveryLink, sendRecovery } from './supabaseAuth';
+import { isEmailSuppressed, isFlowEnabled } from './emailFlowStore';
+import { ensureAuthUser, generateRecoveryLink, listAdmins, sendRecovery } from './supabaseAuth';
 
 // Envío de correo con Resend y plantillas editables. Todo el servidor pasa por aquí para que el remitente,
 // el texto y el registro de envíos sean los mismos en acceso, recuperación, bienvenida, ofertas y avisos.
@@ -12,7 +13,8 @@ type Env = Record<string, string | undefined>;
 export const siteUrl = (env: Env = process.env) =>
   (env.ADMIN_PUBLIC_URL ?? (env.NODE_ENV === 'production' ? DEFAULT_SITE_URL : 'http://localhost:3000')).replace(/\/$/, '');
 
-export const fromAddress = (env: Env = process.env) => (env.RESEND_FROM ?? '').trim() || 'onboarding@resend.dev';
+export const DEFAULT_FROM_ADDRESS = 'oportunidades@app.womendigitalclosers.com';
+export const fromAddress = (env: Env = process.env) => (env.RESEND_FROM ?? '').trim() || DEFAULT_FROM_ADDRESS;
 
 export async function sendWithResend(env: Env, key: string, to: string | string[], message: RenderedEmail, fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; detail: string; id?: string }> {
   const base = (env.RESEND_API_BASE ?? 'https://api.resend.com').replace(/\/$/, '');
@@ -34,7 +36,7 @@ export async function sendWithResend(env: Env, key: string, to: string | string[
   }
 }
 
-export type TemplatedSendResult = { ok: boolean; skipped?: boolean; detail: string; subject: string; id?: string };
+export type TemplatedSendResult = { ok: boolean; skipped?: boolean; blocked?: boolean; detail: string; subject: string; id?: string };
 
 export async function sendTemplatedEmail({
   key, to, data, kind = 'send', env = process.env, fetchImpl = fetch, template, log = true,
@@ -42,6 +44,21 @@ export async function sendTemplatedEmail({
   key: EmailKey; to: string; data: Record<string, unknown>; kind?: 'send' | 'test'; env?: Env; fetchImpl?: typeof fetch;
   template?: EmailTemplate; log?: boolean;
 }): Promise<TemplatedSendResult> {
+  // El aviso del motor es interno: solo puede salir a un propietario de la lista de operadores.
+  if (key === 'engine_alert') {
+    const owners = new Set(((await listAdmins().catch(() => [])) ?? []).filter(row => row.role === 'owner').map(row => (row.email ?? '').toLowerCase()));
+    if (!owners.has(to.trim().toLowerCase())) {
+      const detail = 'El aviso del motor es interno y solo puede enviarse al propietario.';
+      if (log) await logEmailSend({ template_key: key, recipient: to, subject: '(bloqueado)', kind, status: 'skipped', detail }).catch(() => false);
+      return { ok: false, skipped: true, blocked: true, detail, subject: '' };
+    }
+  }
+  // Una dirección con rebote duro o queja no vuelve a recibir correos hasta que se quite el bloqueo.
+  if (await isEmailSuppressed(to)) {
+    const detail = 'Este correo está bloqueado por un rebote o una queja. Puedes quitar el bloqueo en Correos → Salud y métricas.';
+    if (log) await logEmailSend({ template_key: key, recipient: to, subject: '(bloqueado)', kind, status: 'skipped', detail }).catch(() => false);
+    return { ok: false, skipped: true, blocked: true, detail, subject: '' };
+  }
   const resolved = template ?? (await loadEmailTemplate(key)).template;
   const message = renderEmail(resolved, { ...data, site_url: siteUrl(env) });
   const secret = await getSecret('resend').catch(() => null);
@@ -66,6 +83,9 @@ export type AccessSendResult = { ok: boolean; via: 'resend' | 'supabase' | 'none
 export async function sendStudentAccessEmail({
   email, purpose, redirectTo, env = process.env, fetchImpl = fetch,
 }: { email: string; purpose: 'access' | 'recovery'; redirectTo: string; env?: Env; fetchImpl?: typeof fetch }): Promise<AccessSendResult> {
+  if (await isEmailSuppressed(email)) {
+    return { ok: false, via: 'none', detail: 'Este correo está bloqueado por un rebote o una queja. Quita el bloqueo en Correos → Salud y métricas para volver a enviarle.' };
+  }
   const ensured = await ensureAuthUser(email).catch(() => false);
   if (!ensured) return { ok: false, via: 'none', detail: 'No se pudo preparar el usuario de Auth.' };
   const key: EmailKey = purpose === 'access' ? 'access' : 'recovery';
@@ -93,6 +113,7 @@ export async function sendStudentAccessEmail({
 
 /** Bienvenida de la primera entrada. Si no hay clave de Resend no se envía y no rompe el login. */
 export async function sendWelcomeEmail(email: string, env: Env = process.env, fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; skipped?: boolean; detail: string }> {
+  if (!(await isFlowEnabled('welcome'))) return { ok: false, skipped: true, detail: 'Bienvenida desactivada en Correos → Flujos y recordatorios.' };
   const secret = await getSecret('resend').catch(() => null);
   if (!secret) return { ok: false, skipped: true, detail: 'Sin clave de Resend: no se envía la bienvenida.' };
   const out = await sendTemplatedEmail({ key: 'welcome', to: email, data: { email, portal_url: `${siteUrl(env)}/alumna` }, env, fetchImpl });

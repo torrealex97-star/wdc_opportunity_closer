@@ -57,6 +57,7 @@ export type AlertDeps = {
   mark: (id: string, status: 'sent' | 'failed', reason: string | null) => Promise<boolean>;
   send: (to: string, message: { subject: string; text: string; html: string }) => Promise<{ ok: boolean; detail: string }>;
   render?: (input: { offers: Opp[]; unsubscribeUrl: string }) => { subject: string; text: string; html: string };
+  flowEnabled?: () => Promise<boolean>;
   deadline: () => boolean;
 };
 export type AlertRun = { enabled: boolean; reason?: string; opted_in: number; offers: number; sent: number; failed: number; skipped_claim: number; unreadable: number; mark_failed: number; truncated: boolean };
@@ -64,6 +65,7 @@ const empty = (over: Partial<AlertRun> = {}): AlertRun => ({ enabled: true, opte
 
 export async function runAlerts(deps: AlertDeps): Promise<AlertRun> {
   if (!alertsEnabled(deps.env)) return empty({ enabled: false, reason: 'Avisos apagados (STUDENT_ALERTS_ENABLED): no se lee ni se envía nada.' });
+  if (deps.flowEnabled && !(await deps.flowEnabled())) return empty({ enabled: false, reason: 'Avisos de ofertas desactivados en Correos → Flujos y recordatorios.' });
   const secret = alertsSecret(deps.env);
   if (!secret) return empty({ reason: 'Falta ALERTS_SECRET (mínimo 16 caracteres): sin él no se puede firmar la baja y no se envía nada.' });
   if (!(await deps.hasKey())) return empty({ reason: 'Falta la clave de Resend (Panel → APIs): no se envía ni se encola nada.' });
