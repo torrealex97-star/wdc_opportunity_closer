@@ -1,6 +1,7 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
+pr: 264
 branch: fix/upwork-filtro-cascada-20261215
 touches: apps/web/lib/apifyCatalog.ts, tests/admin-auth/apify-upwork-cascade.mjs, tests/admin-auth/run.sh, docs/STATUS.md
 date: 2026-12-15
