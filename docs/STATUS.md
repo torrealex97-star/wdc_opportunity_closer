@@ -1,3 +1,10 @@
+## Telegram: `scrapeLastNDays` como entero 7 según el esquema del actor — 2026-12-15
+
+- **Petición del propietario**: cambiar `scrapeLastNDays` de Telegram a número 7 y actualizar su prueba según el esquema del actor.
+- **Cambio**: en `apps/web/lib/apifyCatalog.ts` la plantilla de `tri_angle/telegram-scraper` pasa de `scrapeLastNDays: '7'` a `scrapeLastNDays: 7`; el esquema público del actor (leído el 15-dic en `https://apify.com/tri_angle/telegram-scraper/input-schema`) declara el campo como `integer` («Messages from last (e.g. 2) days»).
+- **Prueba**: `tests/admin-auth/apify-inputs.mjs` espera `scrapeLastNDays: 7` y comprueba `Number.isInteger` (17/17; `apify-store` y `apify-upwork-cascade` también OK). Verificación local: `npm run typecheck`, `npm run build`, `npm run design`, `npm run handoff` y `node tests/orphan-refs.mjs` OK.
+- **Límites**: no se ha lanzado el actor real de Telegram ni se ha tocado Supabase o desplegado; prueba con la plantilla rellenada, no con la respuesta del actor. El árbol principal sucio no se tocó.
+
 ## Ubicaciones extranjeras ambiguas fuera de mercado y Cañada, Alicante en España — 2026-12-15
 
 - **Petición del propietario**: corregir la clasificación de ubicaciones extranjeras para que Toronto, CA o Tbilisi, Georgia no sean mercado objetivo y para que Belize, Jamaica o Dublín, IE no caigan en LatAm, sin romper Cañada, Alicante; añadir esas pruebas.
