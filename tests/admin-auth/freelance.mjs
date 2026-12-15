@@ -34,6 +34,7 @@ await step('el MISMO título como empleo (no proyecto) conserva la penalización
 await step('cold calling y closer en proyecto también cuentan; un proyecto que no es comercial no', () => {
   const cold = enrich(project({ title: 'Cold Call Expert needed', location: 'India' }), now); assert.equal(cold.role, 'cold_caller');
   const closer = enrich(project({ title: 'Sales closer for high ticket offer', location: 'Canada' }), now); assert.equal(closer.role, 'closer'); assert.ok(closer.score >= MIN_SCORE);
+  assert.equal(closer.market, 'US_LATINO'); assert.equal(closer.market_basis, 'sin_senal'); assert.equal(closer.spain, false, 'un cliente de Canadá ya no se marca España');
   const dev = enrich(project({ title: 'React developer for dashboard', location: 'United States' }), now); assert.equal(dev.role, null);
 });
 
@@ -41,10 +42,12 @@ await step('un proyecto sin ubicación reconocible va a «dólares» con base si
   const p = enrich(project({ location: null }), now); assert.equal(p.market, 'US_LATINO'); assert.equal(p.market_basis, 'sin_senal');
 });
 
-await step('de punta a punta: el proyecto de closer se aprueba por reglas; uno sin perfil se retira; el empleo en inglés de EE. UU. no cambia', () => {
+await step('de punta a punta: el proyecto en inglés con cliente en Canadá se retira por idioma; uno que pide español se aprueba; uno sin perfil se retira', () => {
   const asRow = (c, e) => ({ ...c, ...e, spain: e.spain, verified_result: null, red_flags: [], market: e.market, market_basis: e.market_basis });
-  const ok = project({ title: 'Sales closer for high ticket offer', location: 'Canada' });
-  assert.equal(judgeOffer(asRow(ok, enrich(ok, now))).decision, 'approve');
+  const ca = project({ title: 'Sales closer for high ticket offer', location: 'Canada' });
+  assert.equal(judgeOffer(asRow(ca, enrich(ca, now))).why, 'ingles_sin_espanol', 'cliente extranjero y texto solo en inglés');
+  const es = project({ title: 'Sales closer for high ticket offer', location: 'Canada', description: `Buscamos closer de ventas en español para nuestro equipo comercial. ${desc}` });
+  assert.equal(judgeOffer(asRow(es, enrich(es, now))).decision, 'approve', 'un proyecto en inglés que pide español sí entra');
   const dev = project({ title: 'React developer for dashboard' });
   assert.equal(judgeOffer(asRow(dev, enrich(dev, now))).why, 'sin_perfil');
   const us = job({ title: 'Sales closer for high ticket offer', location: 'Austin, TX' });

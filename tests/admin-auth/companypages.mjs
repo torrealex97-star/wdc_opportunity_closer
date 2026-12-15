@@ -416,7 +416,8 @@ await step('páginas del motor: solo las que vigila por página propia o ATS, HT
 await step('semilla del motor: sin lista viva (404 en el Worker) el cron usa la semilla y lo declara; con lista viva, la del motor', async () => {
   const { enginePagesOrSeed, seedCareerPages } = await import('../../apps/web/lib/companyPagesCollect.ts');
   const seed = seedCareerPages();
-  assert.ok(seed.length >= 10 && seed.every(page => page.kind === 'careers' && page.url.startsWith('https://')), 'la semilla trae páginas HTTPS de empleo');
+  // 2026-12-15: Adalab, Factoría F5 y HACK A BOSS pasaron a manual tras medir 0 ofertas legibles; quedan 9 páginas verificadas.
+  assert.ok(seed.length >= 9 && seed.every(page => page.kind === 'careers' && page.url.startsWith('https://')), 'la semilla trae páginas HTTPS de empleo');
   assert.equal(new Set(seed.map(page => page.url)).size, seed.length, 'sin repetir URL');
   // El servidor de prueba no tiene `/v1/company-targets` con pocas páginas en este caso: se simula el 404 del Worker.
   const prev = process.env.CAREER_ENGINE_URL;

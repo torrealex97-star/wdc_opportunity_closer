@@ -78,3 +78,30 @@ export const US_COUNTRY_SET = new Set<string>([...US_COUNTRY, 'us', 'u s', 'u s 
 export const LATAM_COUNTRY_SET = new Set<string>(['mexico', 'colombia', 'argentina', 'chile', 'peru', 'ecuador', 'uruguay', 'venezuela', 'guatemala', 'costa rica', 'panama',
   'bolivia', 'paraguay', 'republica dominicana', 'dominican republic', 'el salvador', 'honduras', 'nicaragua', 'puerto rico', 'cuba', 'brasil', 'brazil', 'latam',
   'latinoamerica', 'latin america', 'america latina', 'centroamerica', 'sudamerica', 'suramerica', 'cdmx', 'ciudad de mexico', 'mexico city'].map(norm));
+
+// Países y provincias que NO son mercado objetivo (ni España, ni LatAm, ni EE. UU.). Sin esto, `Canada` se colaba como España porque el
+// gazetteer municipal pliega «Cañada» a `canada`, y cualquier país extranjero caía a LatAm por el defecto de ubicación desconocida.
+// Los países de LatAm y EE. UU. se comprueban ANTES en `marketFor`/`offerScore`; aquí solo van los destinos que se descartan.
+const FOREIGN_PLACES = [
+  'canada', 'ontario', 'quebec', 'british columbia', 'alberta', 'manitoba', 'saskatchewan', 'nova scotia', 'new brunswick', 'newfoundland', 'yukon', 'nunavut',
+  'united kingdom', 'uk', 'reino unido', 'great britain', 'gran bretana', 'england', 'inglaterra', 'scotland', 'escocia', 'wales', 'gales', 'northern ireland', 'irlanda del norte',
+  'ireland', 'irlanda', 'france', 'francia', 'germany', 'alemania', 'netherlands', 'paises bajos', 'belgium', 'belgica', 'luxembourg', 'luxemburgo',
+  'switzerland', 'suiza', 'austria', 'italy', 'italia', 'portugal', 'greece', 'grecia', 'malta', 'cyprus', 'chipre', 'andorra', 'iceland', 'islandia',
+  'denmark', 'dinamarca', 'sweden', 'suecia', 'norway', 'noruega', 'finland', 'finlandia', 'poland', 'polonia', 'czech republic', 'czechia', 'republica checa',
+  'slovakia', 'eslovaquia', 'slovenia', 'eslovenia', 'hungary', 'hungria', 'romania', 'rumania', 'bulgaria', 'croatia', 'croacia', 'serbia', 'bosnia', 'macedonia',
+  'montenegro', 'albania', 'moldova', 'ukraine', 'ucrania', 'belarus', 'bielorrusia', 'russia', 'rusia', 'lithuania', 'lituania', 'latvia', 'letonia', 'estonia',
+  'australia', 'new zealand', 'nueva zelanda', 'india', 'pakistan', 'bangladesh', 'sri lanka', 'nepal', 'philippines', 'filipinas', 'indonesia', 'malaysia', 'malasia',
+  'vietnam', 'thailand', 'tailandia', 'cambodia', 'myanmar', 'singapore', 'singapur', 'china', 'hong kong', 'macau', 'taiwan', 'japan', 'japon', 'south korea', 'corea del sur',
+  'mongolia', 'kazakhstan', 'uzbekistan', 'armenia', 'azerbaijan', 'turkey', 'turquia', 'israel', 'qatar', 'kuwait', 'bahrain', 'oman', 'jordan', 'lebanon', 'iraq', 'iran',
+  'united arab emirates', 'uae', 'emiratos arabes unidos', 'saudi arabia', 'arabia saudi', 'egypt', 'egipto', 'morocco', 'marruecos', 'algeria', 'argelia', 'tunisia',
+  'south africa', 'sudafrica', 'nigeria', 'kenya', 'ghana', 'ethiopia', 'uganda', 'tanzania', 'zimbabwe', 'zambia', 'cameroon', 'senegal', 'mozambique', 'angola', 'botswana', 'namibia',
+] as const;
+export const FOREIGN_PLACE_SET = new Set<string>(FOREIGN_PLACES.map(norm));
+// Abreviaturas postales canadienses (se leen con mayúscula; fuera «PE» para no chocar con Perú).
+const FOREIGN_ABBR = new Set(['ON', 'QC', 'BC', 'AB', 'MB', 'SK', 'NS', 'NB', 'NL', 'YT', 'NT', 'NU']);
+
+/** ¿La ubicación nombra un país o provincia que no es mercado objetivo? `false` si está vacía o no se reconoce. */
+export function isForeignLocation(location: string | null | undefined): boolean {
+  if (!location) return false;
+  return rawSegments(location).some(seg => FOREIGN_PLACE_SET.has(norm(seg)) || FOREIGN_ABBR.has(seg.replace(/[.\s]/g, '').toUpperCase()));
+}
