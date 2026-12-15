@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Ningún host se compara por subcadena: `host.includes('facebook.com')` acepta `evilfacebook.com` y
-// `host.startsWith('youtu.be')` acepta `youtu.be.evil.com`. Es el fallo de CodeQL que ya volvió una vez
-// (2026-12-14). Este test lee el código de producción y falla si aparece otra comparación así.
+// Ningún host se compara por subcadena: `host.includes('facebook.com')` acepta `evilfacebook.com`,
+// `host.startsWith('youtu.be')` acepta `youtu.be.evil.com` y `host.endsWith('youtu.be')` acepta
+// `notyoutu.be`. Es el fallo de CodeQL que ya volvió una vez (2026-12-14). Este test lee el código de
+// producción y falla si aparece otra comparación así.
 // Uso: node tests/admin-auth/urlsubstring.mjs
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -28,7 +29,8 @@ const walk = dir => {
 for (const dir of DIRS) { try { walk(join(ROOT, dir)); } catch { /* carpeta ausente */ } }
 
 const findings = [];
-// Un literal de dominio: letras y un punto, y no una ruta, un ancla ni un sufijo (`.local`).
+// Un literal de dominio: letras y un punto, y no una ruta, un ancla ni un sufijo que empieza por punto
+// (`.local`, `.ejemplo.com`), que es la forma segura de `endsWith`.
 const isDomain = text => {
   const value = text.trim();
   return /[A-Za-z]/.test(value) && value.includes('.') && !/^[./#?]/.test(value);
@@ -46,7 +48,7 @@ for (const file of files) {
         if (HOSTISH.test(m[3]) && isDomain(m[2])) report(file, index + 1, line);
       }
     } else {
-      for (const m of line.matchAll(/([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\.\s*(includes|startsWith)\(\s*(['"])([^'"\n]*)\3/g)) {
+      for (const m of line.matchAll(/([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\.\s*(includes|startsWith|endsWith)\(\s*(['"])([^'"\n]*)\3/g)) {
         const receiver = m[1].split('.').pop();
         if (HOSTISH.test(receiver) && isDomain(m[4])) report(file, index + 1, line);
       }
@@ -57,7 +59,7 @@ for (const file of files) {
 if (findings.length) {
   console.log(`FAIL ${findings.length} comparación(es) de host por subcadena:`);
   for (const finding of findings) console.log(`  ${finding}`);
-  console.log('\nCompara el host exacto: `host === "ejemplo.com"` o `host.endsWith(".ejemplo.com")`.');
+  console.log('\nCompara el host exacto: `host === "ejemplo.com"` o `host.endsWith(".ejemplo.com")` (con punto inicial).');
   process.exit(1);
 }
 console.log(`PASS ${files.length} archivos de producción sin comparar hosts por subcadena`);
