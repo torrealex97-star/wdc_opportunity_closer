@@ -1,7 +1,9 @@
 import { ENGINE_STATUS_TEXT, type EngineProbe, type EngineStatus, type NotifyKind, type NotifyStatus, engineBase, isOutage, isPause, probeEngine } from './engineHealth';
 import { ORG } from './external';
 import { engineAlertData, renderEmail } from './emailTemplates';
+import { fromAddress } from './email';
 import { loadEmailTemplate, logEmailSend } from './emailTemplateStore';
+import { isEmailSuppressed, isFlowEnabled } from './emailFlowStore';
 import { listAdmins, serviceRest } from './supabaseAuth';
 import { getSecret, listConnections } from './integrations';
 
@@ -144,12 +146,21 @@ export async function sendAlertEmail({
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
 }): Promise<EmailOutcome> {
-  const recipients = to ?? (await alertRecipients());
+  // Solo propietarios, incluso si quien llama intenta pasar otro destinatario a mano.
+  const owners = await alertRecipients();
+  const ownerSet = new Set(owners.map(email => email.toLowerCase()));
+  const requested = to ?? owners;
+  const recipients = [...new Set(requested.map(email => email.trim()).filter(email => ownerSet.has(email.toLowerCase())))];
   if (!recipients.length) return { attempted: false, sent: false, to: [], detail: 'No hay propietario en la lista de usuarios: no hay a quién avisar.' };
+  if (!(await isFlowEnabled('engine_alerts'))) return { attempted: false, sent: false, to: recipients, detail: 'Aviso del motor pausado en Correos → Flujos y recordatorios.' };
+  const deliverable: string[] = [];
+  for (const email of recipients) if (!(await isEmailSuppressed(email))) deliverable.push(email);
+  if (!deliverable.length) return { attempted: false, sent: false, to: recipients, detail: 'El correo del propietario está bloqueado por un rebote o queja (Correos → Salud y métricas).' };
+  recipients.splice(0, recipients.length, ...deliverable);
   const key = await getSecret('resend').catch(() => null);
   // «Por correo si hay clave»: sin clave guardada no se envía nada y se dice por qué.
   if (!key) return { attempted: false, sent: false, to: recipients, detail: 'Sin clave de Resend guardada (Panel → APIs): el aviso no sale por correo.' };
-  const from = (env.RESEND_FROM ?? '').trim() || 'onboarding@resend.dev';
+  const from = fromAddress(env);
   const base = (env.RESEND_API_BASE ?? 'https://api.resend.com').replace(/\/$/, '');
   const plain = alertEmail(probe, kind, detectedAt, panelUrl(env));
   const headline = plain.subject.replace(/^\[WDC\]\s*/i, '');

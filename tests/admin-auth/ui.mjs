@@ -767,6 +767,42 @@ await step('avisos del motor: aparece en CUALQUIER pestaña, con su causa, sin t
   assert.equal(await page.getByTestId('engine-alert').count(), 0);
 });
 
+await step('Correos: editor por bloques sin HTML, aviso del motor marcado interno, flujos y salud con métricas', async () => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openTab(page, 'emails');
+  await page.getByTestId('emails-tab').waitFor();
+  await page.getByTestId('email-block-editor').waitFor();
+  assert.ok(await page.locator('.email-block-handle').count() >= 3, 'bloques reordenables con arrastrar y soltar');
+  const beforeBlocks = await page.locator('.email-block-card').count();
+  await page.locator('.email-block-palette button', { hasText: 'Párrafo' }).click();
+  assert.equal(await page.locator('.email-block-card').count(), beforeBlocks + 1, 'añadir un bloque desde la paleta');
+  // El aviso del motor se marca como interno y el HTML queda en modo avanzado (no a la vista por defecto).
+  await page.getByRole('tab', { name: 'Aviso del motor' }).click();
+  await page.getByText(/Correo interno:/).waitFor();
+  assert.equal(await page.getByLabel('Diseño HTML').count(), 0, 'el HTML no es lo primero que se ve');
+  await page.getByRole('button', { name: 'HTML avanzado' }).click();
+  await page.getByLabel('Diseño HTML').waitFor();
+  await page.getByRole('button', { name: 'Editor visual' }).click();
+  // Flujos: el de recordatorios existe, se activa y se guarda.
+  await page.getByTestId('emails-section-flows').click();
+  const remindersFlow = page.getByTestId('flow-reminders');
+  await remindersFlow.waitFor();
+  assert.match(await remindersFlow.innerText(), /Recordatorios de práctica/);
+  const toggle = remindersFlow.getByRole('checkbox');
+  assert.equal(await toggle.isChecked(), false, 'los recordatorios nacen apagados');
+  await toggle.check();
+  await remindersFlow.getByRole('button', { name: /Guardar flujo/ }).click();
+  await page.getByRole('status').filter({ hasText: /Flujo «Recordatorios de práctica» guardado/ }).waitFor();
+  // Salud: KPIs visibles y sin desbordar en móvil.
+  await page.getByTestId('emails-section-health').click();
+  await page.getByTestId('emails-health').waitFor();
+  assert.match(await page.getByTestId('emails-health').innerText(), /Métricas de correo/);
+  for (const id of ['health-sent', 'health-failed', 'health-bounces', 'health-complaints', 'health-suppressed']) await page.getByTestId(id).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Correos sin scroll horizontal en móvil');
+  await page.setViewportSize({ width: 1280, height: 900 });
+});
+
 await step('Fuentes: el propietario ve «Reprocesar en seco»; cancelar no aplica y confirmar aplica por lotes con cursor sin estado editorial', async () => {
   await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
   const calls = [];

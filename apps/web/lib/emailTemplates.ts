@@ -6,13 +6,13 @@
 // {{#each lista}}…{{/each}} y {{#if variable}}…{{else}}…{{/if}}. Una variable desconocida se pinta vacía:
 // el correo no se rompe ni filtra el nombre de la variable a la alumna.
 
-export const EMAIL_KEYS = ['access', 'recovery', 'welcome', 'offers', 'engine_alert'] as const;
+export const EMAIL_KEYS = ['access', 'recovery', 'welcome', 'offers', 'reminder', 'engine_alert'] as const;
 export type EmailKey = (typeof EMAIL_KEYS)[number];
 export const DEFAULT_SITE_URL = 'https://app.womendigitalclosers.com';
 
 export type EmailTemplate = { key: EmailKey; subject: string; preheader: string; html: string; text_body: string };
 export type EmailVariable = { name: string; label: string; sample: string };
-export type EmailMeta = { key: EmailKey; name: string; trigger: string; description: string; audience: string; variables: EmailVariable[] };
+export type EmailMeta = { key: EmailKey; name: string; trigger: string; description: string; audience: string; internal?: boolean; variables: EmailVariable[] };
 
 export const isEmailKey = (value: unknown): value is EmailKey => typeof value === 'string' && (EMAIL_KEYS as readonly string[]).includes(value);
 
@@ -63,10 +63,21 @@ export const EMAIL_META: Record<EmailKey, EmailMeta> = {
       { name: 'url', label: 'Dentro de offers: enlace al anuncio', sample: 'https://empleo.ejemplo.com/oferta-1' },
     ],
   },
+  reminder: {
+    key: 'reminder', name: 'Recordatorio de práctica', trigger: 'Cuando una alumna con recordatorios activados lleva días sin entrar.',
+    description: 'Un recordatorio breve para volver a su espacio, con un enlace para darse de baja de estos avisos.',
+    audience: 'Alumnas con recordatorios activados',
+    variables: [
+      { name: 'email', label: 'Email de la alumna', sample: 'alumna@ejemplo.com' },
+      { name: 'portal_url', label: 'Enlace a su espacio', sample: `${DEFAULT_SITE_URL}/alumna` },
+      { name: 'unsubscribe_url', label: 'Enlace para darse de baja de recordatorios', sample: 'Enlace firmado de baja' },
+      { name: 'site_url', label: 'Dirección de la web', sample: DEFAULT_SITE_URL },
+    ],
+  },
   engine_alert: {
     key: 'engine_alert', name: 'Aviso del motor', trigger: 'Cuando el motor se pausa, deja de responder o vuelve (una vez por estado).',
-    description: 'Correo interno para el propietario. No se envía a alumnas.',
-    audience: 'Propietario del panel',
+    description: 'Correo interno para el propietario. Solo se envía al propietario: nunca a alumnas.',
+    audience: 'Propietario del panel', internal: true,
     variables: [
       { name: 'headline', label: 'Titular (también va en el asunto)', sample: 'El motor en pausa por cuota (HTTP 429)' },
       { name: 'what', label: 'Qué ha pasado', sample: 'El motor está EN PAUSA por cuota de hosting (HTTP 429).' },
@@ -212,7 +223,9 @@ export type RenderedEmail = { subject: string; preheader: string; html: string; 
 export function renderEmail(template: EmailTemplate, data: Record<string, unknown>): RenderedEmail {
   const subject = renderString(template.subject, data, 'text').replace(/\s+/g, ' ').trim();
   const preheader = template.preheader ? renderString(template.preheader, data, 'text').replace(/\s+/g, ' ').trim() : '';
-  const html = renderString(template.html, { ...data, preheader }, 'html');
+  // El marcador de bloques del editor visual no viaja en el correo que ve la alumna.
+  const sourceHtml = template.html.replace(/<!--wdc-blocks:[\s\S]*?-->/g, '');
+  const html = renderString(sourceHtml, { ...data, preheader }, 'html');
   const text = template.text_body.trim() ? renderString(template.text_body, data, 'text').trim() : htmlToText(html);
   return { subject, preheader, html, text };
 }
@@ -237,7 +250,7 @@ export function offerEmailData(offers: OfferEmailInput[], unsubscribeUrl: string
 
 export function sampleDataFor(key: EmailKey): Record<string, unknown> {
   const site = DEFAULT_SITE_URL;
-  const base = { site_url: site, email: 'alumna@ejemplo.com', action_url: `${site}/alumna/reset#access_token=ejemplo&type=recovery`, portal_url: `${site}/alumna` };
+  const base = { site_url: site, email: 'alumna@ejemplo.com', action_url: `${site}/alumna/reset#access_token=ejemplo&type=recovery`, portal_url: `${site}/alumna`, unsubscribe_url: `${site}/api/email/unsubscribe?u=ejemplo&k=reminders&t=firma` };
   if (key === 'offers') {
     return offerEmailData([
       { original_title: 'Closer de ventas high ticket', company: 'Acme Formación', compensation: '1.800 € + comisión', modality: 'Remoto', location: 'España', source_url: 'https://empleo.ejemplo.com/oferta-1' },
@@ -303,6 +316,10 @@ export function validateTemplateInput(key: unknown, input: unknown): { ok: true;
 // van en línea y en hex (mismos valores que los tokens de globals.css). El logo es el oficial de la app.
 const C = { paper: '#f3f3ee', sheet: '#fbfaf5', ink: '#2b1418', secondary: '#6d5f5b', accent: '#4a0e1a', inset: '#eae0d9', sage: '#4f5f4a', line: '#e4dcd2' };
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+
+export function emailLayout(body: string): string {
+  return layout(body);
+}
 
 function layout(body: string): string {
   return `<!doctype html>
@@ -456,10 +473,44 @@ Detectado: {{when}}.
 Puedes ver el estado y comprobarlo cuando quieras en: {{panel_url}} (pestaña Fuentes).
 Recibes este aviso una sola vez por estado: no se repite en cada comprobación.`;
 
+const reminderHtml = layout(`
+<p style="${EYEBROW}">Tu espacio de alumnas</p>
+<h1 class="title" style="${H1}">Tu siguiente paso te espera.</h1>
+<p style="${P}">Hola:</p>
+<p style="${P}">Hace unos días que no entras en tu espacio de Women Digital Closers. Las oportunidades revisadas, tus candidaturas y la práctica siguen ahí cuando quieras retomarlas.</p>
+<p style="margin:24px 0 24px;"><a href="{{portal_url}}" style="${BUTTON}">Entrar en mi espacio</a></p>
+<p style="${SMALL}">Entra en <a href="{{portal_url}}" style="color:${C.accent};">{{portal_url}}</a>. Si no quieres recibir más recordatorios, puedes <a href="{{unsubscribe_url}}" style="color:${C.accent};">darte de baja aquí</a> o desde tu perfil.</p>`);
+
+const reminderText = `Hola:
+
+Hace unos días que no entras en tu espacio de Women Digital Closers. Las oportunidades revisadas, tus candidaturas y la práctica siguen ahí cuando quieras retomarlas.
+
+Entra en {{portal_url}}
+
+Si no quieres recibir más recordatorios, date de baja aquí: {{unsubscribe_url}}`;
+
 export const DEFAULT_TEMPLATES: Record<EmailKey, EmailTemplate> = {
   access: { key: 'access', subject: 'Tu acceso a Women Digital Closers: crea tu contraseña', preheader: 'Ya tienes acceso a tu espacio de alumnas. Crea tu contraseña para entrar.', html: accessHtml, text_body: accessText },
   recovery: { key: 'recovery', subject: 'Recupera el acceso a tu espacio de Women Digital Closers', preheader: 'Elige una contraseña nueva para entrar en tu espacio de alumnas.', html: recoveryHtml, text_body: recoveryText },
   welcome: { key: 'welcome', subject: 'Ya estás dentro de tu espacio WDC', preheader: 'Tu cuenta de alumnas está activa. Empieza por completar tu perfil.', html: welcomeHtml, text_body: welcomeText },
   offers: { key: 'offers', subject: '{{subject_count}} para ti en WDC', preheader: 'Ofertas aprobadas que encajan con tu perfil.', html: offersHtml, text_body: offersText },
+  reminder: { key: 'reminder', subject: '¿Retomamos tu espacio de Women Digital Closers?', preheader: 'Tu siguiente paso te espera. Entra cuando quieras.', html: reminderHtml, text_body: reminderText },
   engine_alert: { key: 'engine_alert', subject: '[WDC] {{headline}}', preheader: 'Aviso interno del estado del motor de ofertas.', html: engineAlertHtml, text_body: engineAlertText },
 };
+
+// ── Flujos de correo editables desde el panel ─────────────────────────────────────────────────────────
+// `transactional` no se puede apagar: acceso y recuperación son la puerta de entrada de la alumna.
+export type EmailFlowKey = 'welcome' | 'offers_alerts' | 'reminders' | 'engine_alerts';
+export type EmailFlowMeta = {
+  key: EmailFlowKey | 'access' | 'recovery'; name: string; description: string; template: EmailKey;
+  transactional?: boolean; internal?: boolean; defaultEnabled: boolean; delayDays?: number;
+};
+export const EMAIL_FLOW_META: Record<EmailFlowMeta['key'], EmailFlowMeta> = {
+  access: { key: 'access', name: 'Acceso al portal', description: 'Se envía al invitar o pulsar «Enviar acceso».', template: 'access', transactional: true, defaultEnabled: true },
+  recovery: { key: 'recovery', name: 'Recuperación de contraseña', description: 'Se envía cuando la alumna pide una contraseña nueva.', template: 'recovery', transactional: true, defaultEnabled: true },
+  welcome: { key: 'welcome', name: 'Bienvenida', description: 'Se envía una vez, en la primera entrada al portal.', template: 'welcome', defaultEnabled: true },
+  offers_alerts: { key: 'offers_alerts', name: 'Ofertas nuevas', description: 'Resumen de ofertas para alumnas que dieron su consentimiento.', template: 'offers', defaultEnabled: true },
+  reminders: { key: 'reminders', name: 'Recordatorios de práctica', description: 'Recordatorio a alumnas con recordatorios activados que llevan días sin entrar. Cada correo lleva una baja.', template: 'reminder', defaultEnabled: false, delayDays: 7 },
+  engine_alerts: { key: 'engine_alerts', name: 'Aviso del motor (solo propietario)', description: 'Correo interno al propietario si el motor se pausa o deja de responder. Nunca se envía a alumnas.', template: 'engine_alert', internal: true, defaultEnabled: true },
+};
+export const EDITABLE_FLOW_KEYS = ['welcome', 'offers_alerts', 'reminders', 'engine_alerts'] as const;

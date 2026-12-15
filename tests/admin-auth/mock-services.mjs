@@ -18,6 +18,11 @@ export function startMocks({ authPort, enginePort }) {
     emailTemplateVersions: [], // historial de versiones (más reciente primero)
     emailLog: [], // registro de envíos (más reciente primero)
     emailTablesMissing: false, // simula la migración 20261215_email_templates sin aplicar
+    emailFlows: new Map(), // flujos: `${org_id}|${key}` → fila
+    emailEvents: [], // eventos del webhook de Resend
+    emailSuppressions: new Map(), // bloqueos: `${org_id}|${email}` → fila
+    studentEmailPrefs: [], // preferencias de recordatorios
+    emailFlowTablesMissing: false, // simula la migración 20261216_email_flows_events sin aplicar
   };
   const send = (res, code, body, extra = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...extra }); res.end(JSON.stringify(body)); };
   const read = req => new Promise(r => { let d = ''; req.on('data', c => d += c); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch { r({}); } }); });
@@ -435,6 +440,63 @@ export function startMocks({ authPort, enginePort }) {
       if (apifyMatch[4]) return send(res, 200, { data: { status: state.apifyStatus, defaultDatasetId: 'DS1', usageTotalUsd: 0.07 } });
       if (apifyMatch[5]) { const o = Number(url.searchParams.get('offset')) || 0, l = Number(url.searchParams.get('limit')) || 100; return send(res, 200, state.apifyItems.slice(o, o + l)); }
     }
+    // Flujos, eventos, bloqueos y preferencias de recordatorios (migración 20261216).
+    if (url.pathname === '/rest/v1/email_flows') {
+      if (state.emailFlowTablesMissing) return send(res, 404, { code: 'PGRST205', message: "Could not find the table 'public.email_flows' in the schema cache" });
+      state.emailFlows ??= new Map(); const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
+      if (req.method === 'POST') {
+        const row = { org_id: body.org_id, key: body.key, enabled: Boolean(body.enabled), delay_days: body.delay_days ?? null, updated_by: body.updated_by ?? null, updated_at: body.updated_at ?? new Date().toISOString() };
+        state.emailFlows.set(`${row.org_id}|${row.key}`, row);
+        return send(res, 201, /return=representation/.test(req.headers.prefer ?? '') ? [row] : null);
+      }
+      const rows = [...state.emailFlows.values()].filter(r => (!eqv('org_id') || r.org_id === eqv('org_id')) && (!eqv('key') || r.key === eqv('key')));
+      return send(res, 200, rows.slice(0, Number(q.limit) || rows.length));
+    }
+    if (url.pathname === '/rest/v1/email_events') {
+      if (state.emailFlowTablesMissing) return send(res, 404, { code: 'PGRST205', message: "Could not find the table 'public.email_events' in the schema cache" });
+      state.emailEvents ??= []; const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
+      if (req.method === 'POST') {
+        if (state.emailEvents.some(r => r.id === body.id)) return send(res, 201, null);
+        const row = { created_at: new Date().toISOString(), ...body };
+        state.emailEvents.unshift(row);
+        return send(res, 201, /return=representation/.test(req.headers.prefer ?? '') ? [row] : null);
+      }
+      const gte = q.created_at?.startsWith('gte.') ? decodeURIComponent(q.created_at.slice(4)) : null;
+      const rows = state.emailEvents.filter(r => (!eqv('org_id') || r.org_id === eqv('org_id')) && (!gte || r.created_at >= gte)).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      const offset = Number(q.offset) || 0, limit = Number(q.limit) || 10000;
+      return send(res, 200, rows.slice(offset, offset + limit));
+    }
+    if (url.pathname === '/rest/v1/email_suppressions') {
+      if (state.emailFlowTablesMissing) return send(res, 404, { code: 'PGRST205', message: "Could not find the table 'public.email_suppressions' in the schema cache" });
+      state.emailSuppressions ??= new Map(); const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
+      if (req.method === 'POST') {
+        const row = { reason: 'manual', detail: null, created_by: null, created_at: new Date().toISOString(), ...body };
+        state.emailSuppressions.set(`${row.org_id}|${row.email}`, row);
+        return send(res, 201, /return=representation/.test(req.headers.prefer ?? '') ? [row] : null);
+      }
+      if (req.method === 'DELETE') {
+        for (const [k, v] of state.emailSuppressions) if ((!eqv('org_id') || v.org_id === eqv('org_id')) && (!eqv('email') || v.email === eqv('email'))) state.emailSuppressions.delete(k);
+        return send(res, 204, {});
+      }
+      const rows = [...state.emailSuppressions.values()].filter(r => (!eqv('org_id') || r.org_id === eqv('org_id')) && (!eqv('email') || r.email === eqv('email'))).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      const offset = Number(q.offset) || 0, limit = Number(q.limit) || 200;
+      return send(res, 200, rows.slice(offset, offset + limit));
+    }
+    if (url.pathname === '/rest/v1/student_email_prefs') {
+      if (state.emailFlowTablesMissing) return send(res, 404, { code: 'PGRST205', message: "Could not find the table 'public.student_email_prefs' in the schema cache" });
+      state.studentEmailPrefs ??= []; const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
+      if (req.method === 'POST') {
+        const i = state.studentEmailPrefs.findIndex(r => r.org_id === body.org_id && r.user_id === body.user_id);
+        const row = { updated_at: new Date().toISOString(), ...body };
+        if (i >= 0) state.studentEmailPrefs[i] = { ...state.studentEmailPrefs[i], ...row }; else state.studentEmailPrefs.push(row);
+        const saved = state.studentEmailPrefs.find(r => r.org_id === body.org_id && r.user_id === body.user_id);
+        return send(res, 201, /return=representation/.test(req.headers.prefer ?? '') ? [saved] : null);
+      }
+      let rows = state.studentEmailPrefs.filter(r => (!eqv('org_id') || r.org_id === eqv('org_id')) && (!eqv('user_id') || r.user_id === eqv('user_id')) && (q.reminders_opted_in_at !== 'not.is.null' || r.reminders_opted_in_at));
+      rows = rows.slice().sort((a, b) => String(a.user_id).localeCompare(String(b.user_id)));
+      const offset = Number(q.offset) || 0, limit = Number(q.limit) || 1000;
+      return send(res, 200, rows.slice(offset, offset + limit));
+    }
     // Plantillas de correo editables y su historial/registro. `emailTablesMissing` simula la migración sin aplicar.
     if (url.pathname === '/rest/v1/email_templates') {
       if (state.emailTablesMissing) return send(res, 404, { code: 'PGRST205', message: "Could not find the table 'public.email_templates' in the schema cache" });
@@ -463,8 +525,10 @@ export function startMocks({ authPort, enginePort }) {
       if (state.emailTablesMissing) return send(res, 404, { code: 'PGRST205', message: "Could not find the table 'public.email_log' in the schema cache" });
       const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
       if (req.method === 'POST') { state.emailLog.unshift({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body }); return send(res, 201, null); }
-      const rows = state.emailLog.filter(r => !eqv('org_id') || r.org_id === eqv('org_id'));
-      return send(res, 200, rows.slice(0, Number(q.limit) || 10));
+      const gte = q.created_at?.startsWith('gte.') ? decodeURIComponent(q.created_at.slice(4)) : null;
+      const rows = state.emailLog.filter(r => (!eqv('org_id') || r.org_id === eqv('org_id')) && (!eqv('template_key') || r.template_key === eqv('template_key')) && (!eqv('recipient') || r.recipient === eqv('recipient')) && (!gte || r.created_at >= gte)).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      const offset = Number(q.offset) || 0, limit = Number(q.limit) || 10;
+      return send(res, 200, rows.slice(offset, offset + limit));
     }
     // Resend simulando: solo una clave que empiece por `re_` puede enviar; el envío se registra con su destinatario.
     if (url.pathname === '/emails' && req.method === 'POST') {
