@@ -119,7 +119,7 @@ await step('Fuentes: control de fuentes con titular «X de N», estados medidos 
 await step('Menú en cuatro módulos: un botón por módulo, sus pantallas como pestañas, y «Equipo» aparte', async () => {
   const nav = page.getByRole('navigation', { name: 'Secciones del panel' });
   for (const module of ['Centro de mando', 'Bandeja de revisión', 'Motor de fuentes', 'Reglas e infraestructura', 'Voz']) await nav.getByRole('button', { name: module, exact: true }).waitFor();
-  assert.equal(await nav.getByRole('button').count(), 5 + 3, 'cinco módulos (Voz aparte) y las tres secciones de Equipo, no trece destinos sueltos');
+  assert.equal(await nav.getByRole('button').count(), 5 + 4, 'cinco módulos (Voz aparte) y las cuatro secciones de Equipo, no trece destinos sueltos');
   // Un módulo abre su primera pantalla y enseña las demás como pestañas.
   await nav.getByRole('button', { name: 'Bandeja de revisión', exact: true }).click();
   const tabs = page.getByRole('tablist', { name: 'Pantallas de Bandeja de revisión' });
@@ -362,6 +362,7 @@ await step('Fuentes: cualificación por fuente con ventana, motivos y tendencia'
   const panel = page.getByTestId('qualification');
   await panel.waitFor();
   // El embudo se pinta UNA vez en Fuentes, en «Cómo va la selección», y aquí no se repite como tarjetas.
+  await page.getByTestId('cc-funnel').waitFor();
   assert.equal(await page.getByTestId('cc-funnel').count(), 1, 'un solo embudo en la pantalla');
   assert.equal(await panel.locator('.dash-kpi').count(), 0, 'la cualificación no repite las cifras del embudo');
   assert.match(await panel.getByTestId('qualification-totals-note').innerText(), /recibidas en los últimos 7 días antes de deduplicar/);
