@@ -17,6 +17,7 @@ import EmailsTab from './EmailsTab';
 import SourceScorecard from './SourceScorecard';
 import SummaryTab from './SummaryTab';
 import SourcesCenter from './SourcesCenter';
+import ReprocessSources from './ReprocessSources';
 import SourcesDigest from './SourcesDigest';
 import CommandCenter from './CommandCenter';
 import MissionPanel from './MissionPanel';
@@ -112,6 +113,7 @@ function SourcesTab({ onSessionLost, onOpenApis, owner, go }: { onSessionLost: (
         {data.engine.last_run && <span>Última recogida <strong>{data.engine.last_run.day}</strong>{RUN[data.engine.last_run.status] ?? data.engine.last_run.status}</span>}</div> : <span />}
       <button disabled={busy} onClick={load}>{busy ? <LoaderCircle size={15} className="spin" /> : <RefreshCcw size={15} />} Actualizar</button>
     </div>
+    <ReprocessSources owner={owner} onSessionLost={onSessionLost} />
     <MasterSourcesTable owner={owner} onSessionLost={onSessionLost} go={go} />
     {busy && !data ? <p className="muted"><LoaderCircle size={14} className="spin" /> Comprobando…</p> : data && <>
       <SourcesCenter sources={data.sources} external={data.external?.sources} paused={data.external?.paused} engineDown={data.engine === null}

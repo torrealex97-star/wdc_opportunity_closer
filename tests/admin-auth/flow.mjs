@@ -535,6 +535,46 @@ await step('externas (panel): si el recuento por estado no se puede leer, es «d
   const again = await call('/api/admin/external?status=draft');
   assert.ok(again.json.counts && typeof again.json.counts === 'object', 'con el recuento sano vuelve el objeto');
 });
+await step('reproceso: solo propietario; en seco no escribe; aplicado por lotes con cursor sin tocar estado editorial', async () => {
+  const stamp = new Date().toISOString();
+  const future = new Date(Date.now() + 5 * 864e5).toISOString();
+  const description = 'We need an experienced remote sales professional to qualify leads and book calls for our coaching programme. You will work with our team on a commission basis. '.repeat(2);
+  const mk = (n, over = {}) => {
+    const id = `00000000-0000-4000-8000-00000000a${String(n).padStart(3, '0')}`;
+    const row = {
+      id, source: 'reproceso-test', external_id: `rp-${n}`, title: 'Sales closer', company: 'Acme', location: 'Canada',
+      salary: '$3.000/mes', description, posted_at: stamp, raw: {}, role: 'closer', spain: true, score: 70,
+      market: 'ES', market_basis: 'ubicacion_espana', currency: 'USD', language: 'en', remote: null, pay_model: 'no_indicado',
+      editorial_status: 'approved', first_seen_at: stamp, last_seen_at: stamp, expires_at: future, url: 'https://example.com/rp', ...over,
+    };
+    state.external.set(`rp|${n}`, row);
+    return row;
+  };
+  const rows = [mk(1), mk(2), mk(3)];
+  try {
+    const saved = jar; jar = {}; await call('/api/admin/session', { method: 'POST', body: { email: 'adm@test.dev', password: 'Admin-pass-12345' } });
+    assert.equal((await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test' } })).status, 403, 'un administrador no puede reprocesar');
+    jar = saved;
+    const dry1 = await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test', limit: 2 } });
+    assert.equal(dry1.status, 200); assert.equal(dry1.json.dry_run, true); assert.equal(dry1.json.scanned, 2); assert.equal(dry1.json.changed, 2);
+    assert.equal(dry1.json.updated, 0); assert.equal(dry1.json.truncated, true); assert.equal(dry1.json.next_after, rows[1].id);
+    assert.equal(rows[0].market, 'ES', 'en seco no cambia la fila'); assert.equal(rows[0].editorial_status, 'approved');
+    const dry2 = await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test', limit: 2, after: dry1.json.next_after } });
+    assert.equal(dry2.status, 200); assert.equal(dry2.json.dry_run, true); assert.equal(dry2.json.scanned, 1); assert.equal(dry2.json.changed, 1);
+    assert.equal(dry2.json.truncated, false); assert.equal(dry2.json.next_after, null);
+    const app1 = await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test', limit: 2, dry_run: false } });
+    assert.equal(app1.status, 200); assert.equal(app1.json.dry_run, false); assert.equal(app1.json.updated, 2); assert.equal(app1.json.failed_writes, 0);
+    assert.equal(app1.json.truncated, true); assert.equal(app1.json.next_after, rows[1].id);
+    assert.equal(rows[0].market, null); assert.equal(rows[0].spain, false); assert.equal(rows[0].editorial_status, 'approved');
+    assert.equal(rows[2].market, 'ES', 'el tercero espera al cursor');
+    const app2 = await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test', limit: 2, dry_run: false, after: app1.json.next_after } });
+    assert.equal(app2.status, 200); assert.equal(app2.json.updated, 1); assert.equal(app2.json.truncated, false); assert.equal(app2.json.next_after, null);
+    assert.ok(rows.every(row => row.market === null && row.spain === false), 'las tres ofertas quedan reprocesadas');
+    assert.ok(rows.every(row => row.editorial_status === 'approved'), 'el estado editorial no se toca');
+  } finally {
+    for (const key of [...state.external.keys()]) if (String(key).startsWith('rp|')) state.external.delete(key);
+  }
+});
 await step('recogida de APIs oficiales: solo propietario; usa las claves guardadas y guarda borradores', async () => {
   for (const [provider, secret] of [['infojobs', 'cid:good-key-1234'], ['adzuna', 'aid:good-key-1234'], ['jooble', 'good-key-1234']]) {
     assert.equal((await call('/api/admin/connections', { method: 'PUT', body: { provider, secret } })).status, 200);
