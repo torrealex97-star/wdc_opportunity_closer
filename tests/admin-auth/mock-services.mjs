@@ -335,6 +335,7 @@ export function startMocks({ authPort, enginePort }) {
       const q = Object.fromEntries(url.searchParams); const ids = q.id?.startsWith('in.(') ? q.id.slice(4, -1).split(',') : q.id?.startsWith('eq.') ? [q.id.slice(3)] : null;
       let rows = [...state.external.values()];
       if (ids) rows = rows.filter(r => ids.includes(r.id));
+      if (q.id?.startsWith('gt.')) rows = rows.filter(r => String(r.id) > decodeURIComponent(q.id.slice(3)));
       if (q.editorial_status?.startsWith('in.(')) rows = rows.filter(r => q.editorial_status.slice(4, -1).split(',').includes(r.editorial_status));
       else if (q.editorial_status) rows = rows.filter(r => `eq.${r.editorial_status}` === q.editorial_status);
       if (q.source) rows = rows.filter(r => `eq.${r.source}` === q.source);
@@ -350,7 +351,8 @@ export function startMocks({ authPort, enginePort }) {
       if (q.or?.includes('verified_at.is.null')) { const lt = q.or.match(/verified_at\.lt\.([^,)]+)/)?.[1]; rows = rows.filter(r => !r.verified_at || (lt && r.verified_at < lt)); }
       else if (q.or?.includes('ilike')) { const term = decodeURIComponent(q.or.match(/title\.ilike\.\*([^*]*)\*/)?.[1] ?? '').toLowerCase(); rows = rows.filter(r => `${r.title} ${r.company ?? ''}`.toLowerCase().includes(term)); }
       if (req.method === 'PATCH') { for (const r of rows) Object.assign(r, body); return send(res, 200, rows); }
-      if (q.order?.startsWith('score.desc')) rows.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || String(b.posted_at ?? '').localeCompare(String(a.posted_at ?? '')));
+      if (q.order?.startsWith('id.asc')) rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      else if (q.order?.startsWith('score.desc')) rows.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || String(b.posted_at ?? '').localeCompare(String(a.posted_at ?? '')));
       else rows.sort((a, b) => String(b.posted_at ?? '').localeCompare(String(a.posted_at ?? '')));
       const offset = Number(q.offset) || 0, limit = Number(q.limit) || 200, slice = rows.slice(offset, offset + limit);
       return send(res, 200, slice, /count=exact/.test(req.headers.prefer ?? '') ? { 'content-range': `${slice.length ? offset : '*'}-${offset + slice.length - 1}/${rows.length}` } : {});
