@@ -1,3 +1,11 @@
+## Filtro geográfico de Upwork en la receta que arranca la cascada — 2026-12-15
+
+- **Petición del propietario**: corregir el filtro geográfico de Upwork para que la receta que realmente se lanza incluya España y LatAm, y añadir una prueba de la cascada.
+- **Cambio**: en `apps/web/lib/apifyCatalog.ts` se define una única lista `UPWORK_LOCATIONS` con España + 19 países de LatAm hispana y se aplica en `inputTemplate.location` de las DOS recetas de Upwork (`neatrat/upwork-job-scraper` y `blackfalcondata/upwork-scraper`). Antes solo la segunda llevaba `location`; como `orderRecipes` deja primero a `neatrat`, la receta que arrancaba no filtraba. Los esquemas públicos de ambos actores leídos el 2026-12-15 declaran `location` como array de países/regiones.
+- **Prueba nueva**: `tests/admin-auth/apify-upwork-cascade.mjs` (registrada en `tests/admin-auth/run.sh`) comprueba con filas y ejecuciones sintéticas que la primera receta de la cascada es `neatrat/upwork-job-scraper`, que su entrada rellenada incluye España y los 19 países de LatAm y excluye EE. UU., Canadá, India y Reino Unido, y que si la primera falla el repuesto `blackfalcondata/upwork-scraper` también lleva el filtro.
+- **Pruebas (mocks, 15-dic)**: `apify-upwork-cascade.mjs` **2/2**; `apify-inputs.mjs` **17/17**; `apify-store.mjs` **22/22**; `apify-queries.mjs` OK; `npm run handoff`, `node tests/orphan-refs.mjs` y `npm run typecheck` OK.
+- **Límites**: no se han lanzado los actores reales de Apify ni se ha tocado Supabase; la prueba verifica la selección de la cascada y la entrada que se enviaría, no la respuesta de Upwork. Sin despliegue.
+
 ## Reproceso en seco y aplicado por lotes desde Fuentes, solo para el propietario — 2026-12-15
 
 - **Petición del propietario**: añadir en Fuentes un botón visible solo para el propietario que lance el reproceso en seco y, tras confirmar, lo aplique por lotes con su cursor; sin tocar el estado editorial.
