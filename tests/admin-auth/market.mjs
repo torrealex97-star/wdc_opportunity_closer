@@ -5,6 +5,7 @@ import { currencyOf, marketFor } from '../../apps/web/lib/market.ts';
 import { companyUrlIn, contactsIn } from '../../apps/web/lib/external.ts';
 import { inMarket } from '../../apps/web/lib/externalSurface.ts';
 import { judgeOffer } from '../../apps/web/lib/autoReview.ts';
+import { isForeignLocation } from '../../apps/web/lib/usPlaces.ts';
 
 const results = [];
 const step = async (name, fn) => { try { await fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, e.message.split('\n')[0]]); } };
@@ -154,6 +155,19 @@ await step('país extranjero explícito: ni España por el gazetteer (Canadá↔
   assert.equal(marketFor({ title: 'Closer', location: 'Canada', description: 'Buscamos closer para el equipo comercial de la empresa.' }).market, null, 'el español no lo devuelve a LatAm');
   assert.equal(marketFor({ title: 'Closer', location: 'Madrid, España' }).market, 'ES', 'la ubicación española sigue mandando');
   assert.equal(marketFor({ title: 'Closer', location: 'Bogotá, Colombia' }).market, 'LATAM', 'LatAm sigue siendo mercado objetivo');
+});
+
+await step('extranjeros ambiguos: Toronto, CA y Tbilisi, Georgia no son EE. UU.; Belice, Jamaica y Dublín, IE no caen a LatAm; Cañada, Alicante sigue siendo España', async () => {
+  for (const loc of ['Toronto, CA', 'Tbilisi, Georgia', 'Belize', 'Jamaica', 'Dublín, IE', 'Dublin, IE']) {
+    assert.deepEqual(marketFor({ title: 'Closer', location: loc }), { market: null, basis: 'sin_senal', currency: null }, loc);
+    assert.equal(isForeignLocation(loc), true, loc);
+  }
+  assert.deepEqual(marketFor({ title: 'Closer', location: 'Toronto, CA', salary: '$3.000/mes' }), { market: null, basis: 'sin_senal', currency: 'USD' });
+  assert.deepEqual(marketFor({ title: 'Closer', location: 'Cañada, Alicante' }), { market: 'ES', basis: 'ubicacion_espana', currency: null });
+  assert.equal(isForeignLocation('Cañada, Alicante'), false);
+  assert.equal(isForeignLocation('Canada'), true, 'Canadá sigue siendo extranjero');
+  // La abreviatura de California y el estado de Georgia siguen siendo EE. UU.
+  for (const loc of ['Los Angeles, CA', 'San Francisco, CA', 'Atlanta, Georgia']) assert.equal(marketFor({ title: 'Closer', location: loc }).market, 'US_LATINO', loc);
 });
 
 for (const [s, n, m] of results) console.log(`${s}  ${n}${m ? '\n      ' + m : ''}`);

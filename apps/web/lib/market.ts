@@ -133,9 +133,12 @@ export function marketFor(input: { title?: string | null; location?: string | nu
   const locHay = fold(location).replace(/\b(?:new|nuevo) mexico\b/g, 'newmexico');
   const currency = currencyOf(input.salary, input.description);
   const latamRest = hit(locHay, LATAM_STRONG) || hit(locHay, LATAM_WEAK);
+  // País, provincia o ciudad extranjera explícita (Canadá, Reino Unido, Francia, India…): ni España por el gazetteer ni LatAm por defecto,
+  // y tampoco EE. UU. por una abreviatura o estado ambiguo («Toronto, CA», «Tbilisi, Georgia»). Queda sin mercado.
+  // La abreviatura mexicana («N.L.») se comprueba antes para no confundir Nuevo León con Terranova.
+  const foreign = isForeignLocation(location) && !MX_STATE_ABBR.test(fold(location).trim());
+  if (foreign) return { market: null, basis: 'sin_senal', currency };
   if (usByLocation(location, latamRest)) return { market: 'US_LATINO', basis: 'ubicacion_estados_unidos', currency };
-  // País extranjero explícito (Canadá, Reino Unido, Francia, India…): ni España por el gazetteer ni LatAm por defecto. Queda sin mercado.
-  if (isForeignLocation(location) && !MX_STATE_ABBR.test(fold(location).trim())) return { market: null, basis: 'sin_senal', currency };
   if (hit(hay, LATAM_STRONG) || MX_STATE_ABBR.test(fold(location).trim())) return { market: 'LATAM', basis: 'ubicacion_latam', currency };
   const spain = spainSignal(placeOnly(input.title), placeOnly(location));
   if (spain === true || (location && spainAlias(location))) return { market: 'ES', basis: 'ubicacion_espana', currency };
