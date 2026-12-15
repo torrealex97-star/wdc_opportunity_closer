@@ -100,8 +100,12 @@ const check = (verdict, id) => verdict.checks.find(c => c.id === id);
 {
   const sano = join(TEMP, 'sano.json');
   const bajo = join(TEMP, 'bajo.json');
-  writeFileSync(sano, JSON.stringify(embudo()));
-  writeFileSync(bajo, JSON.stringify(embudo({ dando: 20, pct: 66.7 })));
+  // El CLI usa el reloj real (no recibe `now`): el fixture tiene que ser reciente al ejecutar la prueba, no la fecha fija de AHORA.
+  const reciente = () => new Date(Date.now() - 3600000).toISOString();
+  const sanoFixture = embudo(); sanoFixture.totales.medicion.created_at = reciente();
+  const bajoFixture = embudo({ dando: 20, pct: 66.7 }); bajoFixture.totales.medicion.created_at = reciente();
+  writeFileSync(sano, JSON.stringify(sanoFixture));
+  writeFileSync(bajo, JSON.stringify(bajoFixture));
   const run = file => spawnSync(process.execPath, ['scripts/engine-review.mjs', `--fixture=${file}`], { encoding: 'utf8' });
   const ok = run(sano);
   assert.equal(ok.status, 0, `una pasada sana tiene que salir 0 (salió ${ok.status}: ${ok.stderr})`);
