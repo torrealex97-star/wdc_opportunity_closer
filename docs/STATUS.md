@@ -1,3 +1,11 @@
+## Reproceso: el cursor no avanza tras una escritura fallida — 2026-12-15
+
+- **Petición del propietario**: hacer que el reproceso no avance el cursor más allá de una escritura fallida, o que las reintente, con su prueba.
+- **Causa**: `reprocessOffers` ponía `next_after = row.id` antes del PATCH y seguía con la siguiente fila aunque la escritura fallara; al reanudar por cursor, la oferta fallida podía quedar saltada.
+- **Cambio**: `apps/web/lib/reprocessOffers.ts` lleva un cursor que solo avanza tras una fila procesada sin cambios o guardada con éxito. Si un PATCH falla, suma `failed_writes`, marca `truncated: true` y corta el lote con `next_after` en la última fila guardada (o en `after`/null si falló la primera); la siguiente llamada con ese cursor reintenta la fila fallida. El cliente `runReprocessBatches` ya repetía una vez con el mismo cursor si la API devuelve el mismo `next_after` y se detiene si el fallo persiste.
+- **Pruebas (mocks, 15-dic)**: `tests/admin-auth/reprocess.mjs` **7/7** con dos pasos nuevos: fallo en la fila 2 de 3 deja `updated=1`, `failed_writes=1`, `truncated=true`, `next_after=id(1)`, no guarda la 2 ni la 3, y al reintentar con `after=id(1)` actualiza las dos pendientes; fallo en la primera fila devuelve `next_after=null` y el reintento desde el inicio actualiza ambas. `reprocess-run.mjs` **5/5**, `npm run typecheck`, `npm run build`, `npm run design`, `npm run handoff` y `node tests/orphan-refs.mjs` OK.
+- **Límites**: prueba con PostgREST simulado; no se ha ejecutado contra Supabase real ni desplegado. El árbol principal sucio no se tocó.
+
 ## Telegram: `scrapeLastNDays` como entero 7 según el esquema del actor — 2026-12-15
 
 - **Petición del propietario**: cambiar `scrapeLastNDays` de Telegram a número 7 y actualizar su prueba según el esquema del actor.
