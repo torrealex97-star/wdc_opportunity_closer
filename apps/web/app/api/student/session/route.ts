@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { createLoginLimiter, loginIp, tooManyAttempts } from '../../../../lib/loginLimit';
 import { originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { sendWelcomeEmail } from '../../../../lib/email';
 import { authenticateStudent, clearStudentCookies, STUDENT_ACCESS, studentCookies, studentSessionAvailable } from '../../../../lib/studentAuth';
 import { normalizeEmail, passwordLogin, signOut } from '../../../../lib/supabaseAuth';
 import { linkStudent, studentByEmail } from '../../../../lib/students';
@@ -39,9 +40,12 @@ export async function POST(request: NextRequest) {
   limiter.succeed(ip, email);
   const row = await studentByEmail(session.user.email);
   if (!row || row.status === 'paused') return Response.json({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, { status: 403 });
+  const firstAccess = row.status === 'invited';
   await linkStudent(row, session.user.id).catch(() => undefined);
   // La entrada cuenta como actividad; si la tabla aún no existe el login no se rompe.
   await recordActivity(row.id, { kind: 'session', ref: null, score: null, detail: {} }).catch(() => false);
+  // Bienvenida solo en la primera entrada y solo si hay clave de Resend: un fallo aquí nunca impide entrar.
+  if (firstAccess) await sendWelcomeEmail(session.user.email).catch(() => undefined);
   return withCookies(Response.json({ authenticated: true, email: session.user.email }), studentCookies(session.tokens));
 }
 

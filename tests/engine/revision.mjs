@@ -16,7 +16,7 @@ const TEMP = mkdtempSync(join(tmpdir(), 'revision-'));
 const AHORA = Date.UTC(2026, 11, 10, 20, 0, 0);
 const haceHoras = h => new Date(AHORA - h * 3600000).toISOString();
 
-function embudo({ dando = 28, total = 30, pct = 93.3, completa = true, sinMedir = [], ceros = ['freelancer-closer', 'jobicy-marketing'], edadH = 1, stale = null, ventanaPct = 100 } = {}) {
+function embudo({ dando = 28, total = 30, pct = 93.3, completa = true, sinMedir = [], ceros = ['freelancer-closer', 'jobicy-marketing'], edadH = 1, stale = null, ventanaPct = 100, base = AHORA } = {}) {
   return {
     engine: 'closer-ia-ops-engine',
     generated_at: haceHoras(0),
@@ -31,7 +31,7 @@ function embudo({ dando = 28, total = 30, pct = 93.3, completa = true, sinMedir 
         ventana_7d: { total, dando: total, pct: ventanaPct, cumple: ventanaPct > 80, ceros: [] },
       },
       medicion: {
-        run_id: 'run-fixture', created_at: haceHoras(edadH), fase: 'done',
+        run_id: 'run-fixture', created_at: new Date(base - edadH * 3600000).toISOString(), fase: 'done',
         medidas: completa ? total : total - sinMedir.length, total,
         cobertura_pct: completa ? 100 : Math.round((100 * (total - sinMedir.length)) / total),
         completa, sin_medir: sinMedir,
@@ -100,12 +100,8 @@ const check = (verdict, id) => verdict.checks.find(c => c.id === id);
 {
   const sano = join(TEMP, 'sano.json');
   const bajo = join(TEMP, 'bajo.json');
-  // El CLI usa el reloj real (no recibe `now`): el fixture tiene que ser reciente al ejecutar la prueba, no la fecha fija de AHORA.
-  const reciente = () => new Date(Date.now() - 3600000).toISOString();
-  const sanoFixture = embudo(); sanoFixture.totales.medicion.created_at = reciente();
-  const bajoFixture = embudo({ dando: 20, pct: 66.7 }); bajoFixture.totales.medicion.created_at = reciente();
-  writeFileSync(sano, JSON.stringify(sanoFixture));
-  writeFileSync(bajo, JSON.stringify(bajoFixture));
+  writeFileSync(sano, JSON.stringify(embudo({ base: Date.now() })));
+  writeFileSync(bajo, JSON.stringify(embudo({ dando: 20, pct: 66.7, base: Date.now() })));
   const run = file => spawnSync(process.execPath, ['scripts/engine-review.mjs', `--fixture=${file}`], { encoding: 'utf8' });
   const ok = run(sano);
   assert.equal(ok.status, 0, `una pasada sana tiene que salir 0 (salió ${ok.status}: ${ok.stderr})`);
