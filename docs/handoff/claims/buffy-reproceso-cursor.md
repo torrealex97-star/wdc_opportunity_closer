@@ -1,6 +1,7 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
+pr: 267
 branch: fix/reproceso-cursor-20261215
 touches: apps/web/lib/reprocessOffers.ts, tests/admin-auth/reprocess.mjs, docs/STATUS.md
 date: 2026-12-15
