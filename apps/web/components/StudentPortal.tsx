@@ -35,7 +35,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
   return <div className="auth-wrap"><div className="auth-card"><Brand />
     <div><span className="eyebrow">{mode === 'login' ? 'ACCESO DE ALUMNAS' : 'RECUPERAR ACCESO'}</span>
       <h1>{mode === 'login' ? 'Tu espacio' : 'Crea una contraseña nueva'}</h1>
-      <p>{mode === 'login' ? 'Entra con el email con el que te invitamos.' : 'Escribe tu email y te enviamos un enlace para elegir una contraseña.'}</p></div>
+      <p>{mode === 'login' ? 'Entra con tu email y contraseña. Si es tu primera vez, pulsa «¿Has olvidado tu contraseña?» para crear tu contraseña.' : 'Escribe el email con el que te dieron acceso y te enviamos un enlace para crear o cambiar tu contraseña.'}</p></div>
     <form onSubmit={submit}>
       <label htmlFor="student-email">Email<input id="student-email" type="email" value={email} onChange={e => setEmail(e.target.value)} autoFocus autoComplete="username" required /></label>
       {mode === 'login' && <label htmlFor="student-password">Contraseña<input id="student-password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label>}
@@ -44,6 +44,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
       <button className="primary" disabled={busy || !email || (mode === 'login' && !password)}>{busy ? <LoaderCircle size={16} className="spin" /> : mode === 'login' ? <ShieldCheck size={16} /> : <KeyRound size={16} />}{mode === 'login' ? 'Entrar' : 'Enviar enlace'}</button>
     </form>
     <button type="button" className="link-button" onClick={() => { setMode(mode === 'login' ? 'forgot' : 'login'); setError(''); setNotice(''); }}>{mode === 'login' ? '¿Has olvidado tu contraseña?' : 'Volver a entrar'}</button>
+    <p className="card-meta" style={{ margin: 0, textAlign: 'center' }}><a href="/">← Ver las oportunidades sin entrar</a></p>
   </div></div>;
 }
 

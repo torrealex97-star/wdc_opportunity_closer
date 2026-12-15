@@ -14,6 +14,10 @@ export function startMocks({ authPort, enginePort }) {
     engineAlerts: [], // historial de salud del motor (tabla public.engine_alerts)
     alertsTableMissing: false, // simula la migración 20261029 sin aplicar (PostgREST devuelve 404 PGRST205)
     emails: [], // correos que Resend habría enviado
+    emailTemplates: new Map(), // plantillas guardadas: `${org_id}|${key}` → fila
+    emailTemplateVersions: [], // historial de versiones (más reciente primero)
+    emailLog: [], // registro de envíos (más reciente primero)
+    emailTablesMissing: false, // simula la migración 20261215_email_templates sin aplicar
   };
   const send = (res, code, body, extra = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...extra }); res.end(JSON.stringify(body)); };
   const read = req => new Promise(r => { let d = ''; req.on('data', c => d += c); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch { r({}); } }); });
@@ -52,6 +56,14 @@ export function startMocks({ authPort, enginePort }) {
       return send(res, 200, {});
     }
     if (url.pathname === '/auth/v1/logout') { state.tokens.delete(bearer); return send(res, 204, {}); }
+    // Enlace firmado de recuperación: mismo contrato que GoTrue (`action_link` y `properties.action_link`).
+    if (url.pathname === '/auth/v1/admin/generate_link' && req.method === 'POST') {
+      if (!state.users.has(body.email)) return send(res, 404, { msg: 'User not found' });
+      const t = 'rec-' + Math.random().toString(36).slice(2);
+      state.tokens.set(t, body.email); state.recoverTokens.set(body.email, t);
+      const action_link = `http://127.0.0.1:${authPort}/auth/v1/verify?token=${t}&type=${encodeURIComponent(body.type ?? 'recovery')}&redirect_to=${encodeURIComponent(body.redirect_to ?? '')}`;
+      return send(res, 200, { action_link, properties: { action_link } });
+    }
     if (url.pathname === '/auth/v1/admin/users' && req.method === 'POST') {
       if (!state.admins.some(a => a.email === body.email) && !(state.students ?? []).some(x => x.email === body.email && x.status !== 'paused')) return send(res, 500, { msg: 'signup_disabled' }); // espejo del trigger de BD
       if (state.users.has(body.email)) return send(res, 422, { msg: 'exists' });
@@ -240,7 +252,16 @@ export function startMocks({ authPort, enginePort }) {
     if (url.pathname === '/rest/v1/students') {
       state.students ??= []; const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
       let rows = state.students.filter(r => (!eqv('email') || r.email === eqv('email')) && (!eqv('id') || r.id === eqv('id')) && (q.status !== 'neq.paused' || r.status !== 'paused') && (!eqv('status') || r.status === eqv('status')) && (!q.user_id?.startsWith('in.(') || q.user_id.slice(4, -1).split(',').includes(r.user_id)));
-      if (req.method === 'POST') { if (state.students.some(r => r.email === body.email)) return send(res, 409, {}); state.students.unshift({ id: crypto.randomUUID(), user_id: null, status: 'invited', created_at: new Date().toISOString(), ...body }); return send(res, 201, {}); }
+      if (req.method === 'POST') {
+        // PostgREST admite una fila o un array de filas (alta por lotes).
+        const items = Array.isArray(body) ? body : [body]; const inserted = [];
+        for (const item of items) {
+          if (state.students.some(r => r.email === item.email)) return send(res, 409, {});
+          const row = { id: crypto.randomUUID(), user_id: null, status: 'invited', org_id: 'cloud-wdc', created_at: new Date().toISOString(), ...item };
+          state.students.unshift(row); inserted.push(row);
+        }
+        return send(res, 201, /return=representation/.test(req.headers.prefer ?? '') ? inserted : {});
+      }
       if (req.method === 'PATCH') { rows.forEach(r => Object.assign(r, body)); return send(res, 200, rows); }
       if (req.method === 'DELETE') { state.students = state.students.filter(r => !rows.includes(r)); return send(res, 204, {}); }
       // PostgREST real pagina: sin `offset`/`limit` el mock devolvía la misma página siempre y
@@ -411,6 +432,37 @@ export function startMocks({ authPort, enginePort }) {
       }
       if (apifyMatch[4]) return send(res, 200, { data: { status: state.apifyStatus, defaultDatasetId: 'DS1', usageTotalUsd: 0.07 } });
       if (apifyMatch[5]) { const o = Number(url.searchParams.get('offset')) || 0, l = Number(url.searchParams.get('limit')) || 100; return send(res, 200, state.apifyItems.slice(o, o + l)); }
+    }
+    // Plantillas de correo editables y su historial/registro. `emailTablesMissing` simula la migración sin aplicar.
+    if (url.pathname === '/rest/v1/email_templates') {
+      if (state.emailTablesMissing) return send(res, 404, { code: 'PGRST205', message: "Could not find the table 'public.email_templates' in the schema cache" });
+      const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
+      if (req.method === 'POST') {
+        const row = { org_id: body.org_id, key: body.key, subject: body.subject, preheader: body.preheader ?? '', html: body.html, text_body: body.text_body ?? null, updated_by: body.updated_by ?? null, updated_at: body.updated_at ?? new Date().toISOString() };
+        state.emailTemplates.set(`${row.org_id}|${row.key}`, row);
+        return send(res, 201, /return=representation/.test(req.headers.prefer ?? '') ? [row] : null);
+      }
+      if (req.method === 'DELETE') { for (const [k, v] of state.emailTemplates) if (v.org_id === eqv('org_id') && v.key === eqv('key')) state.emailTemplates.delete(k); return send(res, 204, {}); }
+      const rows = [...state.emailTemplates.values()].filter(r => (!eqv('org_id') || r.org_id === eqv('org_id')) && (!eqv('key') || r.key === eqv('key')));
+      return send(res, 200, rows.slice(0, Number(q.limit) || rows.length));
+    }
+    if (url.pathname === '/rest/v1/email_template_versions') {
+      if (state.emailTablesMissing) return send(res, 404, { code: 'PGRST205', message: "Could not find the table 'public.email_template_versions' in the schema cache" });
+      const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
+      if (req.method === 'POST') {
+        const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body };
+        state.emailTemplateVersions.unshift(row);
+        return send(res, 201, /return=representation/.test(req.headers.prefer ?? '') ? [row] : null);
+      }
+      const rows = state.emailTemplateVersions.filter(r => (!eqv('org_id') || r.org_id === eqv('org_id')) && (!eqv('template_key') || r.template_key === eqv('template_key')) && (!eqv('id') || r.id === eqv('id')));
+      return send(res, 200, rows.slice(0, Number(q.limit) || 15));
+    }
+    if (url.pathname === '/rest/v1/email_log') {
+      if (state.emailTablesMissing) return send(res, 404, { code: 'PGRST205', message: "Could not find the table 'public.email_log' in the schema cache" });
+      const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
+      if (req.method === 'POST') { state.emailLog.unshift({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body }); return send(res, 201, null); }
+      const rows = state.emailLog.filter(r => !eqv('org_id') || r.org_id === eqv('org_id'));
+      return send(res, 200, rows.slice(0, Number(q.limit) || 10));
     }
     // Resend simulando: solo una clave que empiece por `re_` puede enviar; el envío se registra con su destinatario.
     if (url.pathname === '/emails' && req.method === 'POST') {

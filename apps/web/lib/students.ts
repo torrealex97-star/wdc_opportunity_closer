@@ -1,5 +1,6 @@
 import { ORG, scrub } from './external';
-import { findAuthUserId, normalizeEmail, pagedRest, sendRecovery, serviceAuth, serviceRest, type PagedRows } from './supabaseAuth';
+import { ensureAuthUser, findAuthUserId, normalizeEmail, pagedRest, serviceAuth, serviceRest, type PagedRows } from './supabaseAuth';
+import { sendStudentAccessEmail } from './email';
 import { ROLE_LABELS } from './vocabulary';
 
 // Alumnas: acceso solo por invitación (tabla `students`, igual que `admin_users` para el panel). Aquí viven la lista,
@@ -34,12 +35,53 @@ export async function inviteStudent(emailIn: unknown, invitedBy: string, redirec
   const added = await serviceRest('students', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ org_id: ORG, email, invited_by: invitedBy }) });
   if (!added.ok) return { ok: false, detail: added.status === 409 ? 'Esa alumna ya está en la lista.' : 'No se pudo guardar la alumna.' };
   // Usuario de Auth sin contraseña (la regla de BD solo lo permite porque ya está invitada) y correo para fijarla.
-  const created = await serviceAuth('/auth/v1/admin/users', { method: 'POST', body: JSON.stringify({ email, email_confirm: true }) });
-  if (!created.ok && created.status !== 422) {
+  if (!await ensureAuthUser(email)) {
     await serviceRest(`students?org_id=eq.${ORG}&email=eq.${encodeURIComponent(email)}`, { method: 'DELETE' });
     return { ok: false, detail: 'No se pudo crear el usuario en Auth.' };
   }
-  return { ok: true, emailSent: await sendRecovery(email, redirectTo).catch(() => false) };
+  const sent = await sendStudentAccessEmail({ email, purpose: 'access', redirectTo });
+  return { ok: true, emailSent: sent.ok };
+}
+
+// Alta por lotes (para pegar la lista de alumnas): valida, no duplica y NO envía correos; cada alumna
+// puede pedir su enlace desde «¿Has olvidado tu contraseña?» o el panel se lo manda con «Enviar acceso».
+export async function addStudents(
+  emailsIn: unknown[], invitedBy: string,
+): Promise<{ ok: boolean; detail?: string; added: string[]; duplicates: string[]; invalid: string[] }> {
+  const raw = (Array.isArray(emailsIn) ? emailsIn : []).slice(0, 500);
+  const valid: string[] = []; const invalid: string[] = [];
+  for (const item of raw) {
+    const email = normalizeEmail(item);
+    if (!email) { if (typeof item === 'string' && item.trim()) invalid.push(item.trim().slice(0, 80)); continue; }
+    if (!valid.includes(email)) valid.push(email);
+  }
+  if (!valid.length) return { ok: false, detail: 'No hay emails válidos.', added: [], duplicates: [], invalid };
+  const existing = await pagedRest<{ email: string }>(`students?org_id=eq.${ORG}&select=email`, 'email.asc');
+  if (!existing) return { ok: false, detail: 'No se pudo leer la lista de alumnas para comprobar duplicados.', added: [], duplicates: [], invalid };
+  const have = new Set(existing.rows.map(row => row.email.toLowerCase()));
+  const duplicates = valid.filter(email => have.has(email));
+  const added = valid.filter(email => !have.has(email));
+  if (!added.length) return { ok: true, added, duplicates, invalid };
+  const rows = added.map(email => ({ org_id: ORG, email, invited_by: invitedBy }));
+  const response = await serviceRest('students', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(rows) }).catch(() => null);
+  if (!response?.ok) return { ok: false, detail: 'No se pudieron guardar las alumnas.', added: [], duplicates, invalid };
+  return { ok: true, added, duplicates, invalid };
+}
+
+export async function getStudent(id: string): Promise<StudentRow | null> {
+  if (!/^[0-9a-f-]{36}$/.test(id)) return null;
+  const r = await serviceRest(`students?org_id=eq.${ORG}&id=eq.${id}&select=id,email,user_id,status,invited_by,created_at&limit=1`);
+  const rows = r.ok ? await json(r) : null;
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+// «Enviar acceso» desde el panel: recrea el usuario si falta y manda el enlace con la plantilla editable.
+export async function sendStudentAccess(id: string, redirectTo: string): Promise<{ ok: boolean; detail: string; missing?: boolean; paused?: boolean }> {
+  const row = await getStudent(id);
+  if (!row) return { ok: false, missing: true, detail: 'Esa alumna no existe.' };
+  if (row.status === 'paused') return { ok: false, paused: true, detail: 'La alumna está pausada: reactívala antes de enviarle acceso.' };
+  const sent = await sendStudentAccessEmail({ email: row.email, purpose: 'access', redirectTo });
+  return { ok: sent.ok, detail: sent.detail };
 }
 
 export async function setStudentStatus(id: string, status: string): Promise<boolean> {
