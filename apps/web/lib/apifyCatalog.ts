@@ -299,8 +299,9 @@ const OVERRIDES: Record<string, { countries?: string[]; add?: Recipe[]; last?: R
   skool: { last: [{ actor: 'crustapi/skool-content-scraper', name: 'Buscador de Skool de repuesto',
     inputTemplate: { startUrls: '{{start_urls_text}}', scrapePosts: true, scrapeMembers: false, scrapeComments: false, scrapeClassroom: false, maxPosts: 10 } }], recipes: {} },
   // Telegram: sin `collectMessages` ni `scrapeLastNDays` el actor devolvía fichas de perfil (username/fullName/bio) sin título ni enlace;
-  // ahora se le piden mensajes de los últimos 7 días de los canales de «Direcciones a vigilar».
-  telegram: { recipes: { 'tri_angle/telegram-scraper': { profiles: '{{target_names}}', collectMessages: true, scrapeLastNDays: '7' } } },
+  // ahora se le piden mensajes de los últimos 7 días de los canales de «Direcciones a vigilar». El esquema del actor declara
+  // `scrapeLastNDays` como integer (15-dic verificado en `https://apify.com/tri_angle/telegram-scraper/input-schema`), no texto.
+  telegram: { recipes: { 'tri_angle/telegram-scraper': { profiles: '{{target_names}}', collectMessages: true, scrapeLastNDays: 7 } } },
 };
 const withOverrides = (p: Portal): Portal => {
   const o = OVERRIDES[p.id]; if (!o) return p;

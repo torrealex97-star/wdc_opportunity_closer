@@ -174,7 +174,9 @@ step('alcance de Upwork y Telegram: Upwork filtra por país objetivo y términos
   assert.ok(up.queries.some(q => /closer de ventas/.test(q)) && up.queries.some(q => /setter de ventas/.test(q)));
   assert.ok(!up.queries.some(q => /high ticket closer|cold calling/.test(q)), 'términos que solo traían ofertas fuera de objetivo');
   const tg = portalById('telegram').recipes.find(r => r.actor === 'tri_angle/telegram-scraper');
-  assert.deepEqual(fillTemplate(tg.inputTemplate, { ...vars(), target_names: ['closerjobs', 'ventas'] }), { profiles: ['closerjobs', 'ventas'], collectMessages: true, scrapeLastNDays: '7' });
+  const tgInput = fillTemplate(tg.inputTemplate, { ...vars(), target_names: ['closerjobs', 'ventas'] });
+  assert.deepEqual(tgInput, { profiles: ['closerjobs', 'ventas'], collectMessages: true, scrapeLastNDays: 7 });
+  assert.ok(Number.isInteger(tgInput.scrapeLastNDays), 'el esquema del actor declara scrapeLastNDays como integer');
 });
 
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);
