@@ -1,6 +1,6 @@
 import { spainSignal } from './esPlaces';
 import { fold } from './vocabulary';
-import { US_CITIES, US_COUNTRY, US_COUNTRY_SET, LATAM_COUNTRY_SET, US_ABBR_ISO_CLASH, usStateSegment, rawSegments, spainAlias, norm } from './usPlaces';
+import { US_CITIES, US_COUNTRY, US_COUNTRY_SET, LATAM_COUNTRY_SET, US_ABBR_ISO_CLASH, usStateSegment, rawSegments, spainAlias, norm, isForeignLocation } from './usPlaces';
 
 // Criterio de «está en español»: el mismo que usan la puntuación, la revisión automática y la vista de alumna.
 const SPANISH = /\b(?:de|la|el|los|las|para|con|en|y|que|una|un|experiencia|ventas|empresa|buscamos|incorporar|comercial|trabajo|oferta|requisitos|funciones|salario|jornada)\b/g;
@@ -134,6 +134,8 @@ export function marketFor(input: { title?: string | null; location?: string | nu
   const currency = currencyOf(input.salary, input.description);
   const latamRest = hit(locHay, LATAM_STRONG) || hit(locHay, LATAM_WEAK);
   if (usByLocation(location, latamRest)) return { market: 'US_LATINO', basis: 'ubicacion_estados_unidos', currency };
+  // País extranjero explícito (Canadá, Reino Unido, Francia, India…): ni España por el gazetteer ni LatAm por defecto. Queda sin mercado.
+  if (isForeignLocation(location) && !MX_STATE_ABBR.test(fold(location).trim())) return { market: null, basis: 'sin_senal', currency };
   if (hit(hay, LATAM_STRONG) || MX_STATE_ABBR.test(fold(location).trim())) return { market: 'LATAM', basis: 'ubicacion_latam', currency };
   const spain = spainSignal(placeOnly(input.title), placeOnly(location));
   if (spain === true || (location && spainAlias(location))) return { market: 'ES', basis: 'ubicacion_espana', currency };
