@@ -9,6 +9,7 @@ const future = new Date(now + 5 * 864e5).toISOString();
 const rows = new Map();
 const patches = [];
 let failReads = false;
+const failPatches = new Set();
 let lastGetQuery = null;
 
 const server = http.createServer((req, res) => {
@@ -21,6 +22,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'PATCH') {
       const id = url.searchParams.get('id')?.replace('eq.', '');
       const patch = JSON.parse(body || '{}');
+      if (failPatches.has(id)) return send(503, { message: 'escritura rechazada' });
       patches.push({ id, query: url.search, patch });
       const r = rows.get(id);
       if (r) Object.assign(r, patch);
@@ -49,7 +51,7 @@ const { reprocessOffers } = await import('../../apps/web/lib/reprocessOffers.ts'
 
 let passed = 0, failed = 0;
 const step = async (name, fn) => { try { await fn(); passed++; console.log(`PASS  ${name}`); } catch (err) { failed++; console.log(`FAIL  ${name}\n      ${err.message}`); } };
-const reset = () => { rows.clear(); patches.length = 0; failReads = false; lastGetQuery = null; };
+const reset = () => { rows.clear(); patches.length = 0; failReads = false; failPatches.clear(); lastGetQuery = null; };
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const description = 'We need an experienced remote sales professional to qualify leads and book calls for our coaching programme. You will work with our team on a commission basis. '.repeat(2);
 const base = (n, over = {}) => ({
@@ -102,6 +104,37 @@ await step('límite y cursor: corta con next_after y la siguiente llamada sigue 
   assert.equal(first.scanned, 2); assert.equal(first.changed, 2); assert.equal(first.truncated, true); assert.equal(first.next_after, id(2));
   const second = await reprocessOffers({ now, dryRun: true, limit: 2, after: first.next_after });
   assert.equal(second.scanned, 1); assert.equal(second.changed, 1); assert.equal(second.truncated, false); assert.equal(second.next_after, null);
+});
+
+await step('escritura fallida: el cursor no pasa de la fila fallida y la siguiente llamada la reintenta', async () => {
+  reset(); rows.set(base(1).id, base(1)); rows.set(base(2).id, base(2)); rows.set(base(3).id, base(3));
+  failPatches.add(id(2));
+  const first = await reprocessOffers({ now, dryRun: false, limit: 3 });
+  assert.equal(first.updated, 1); assert.equal(first.failed_writes, 1);
+  assert.equal(first.truncated, true, 'se corta para no saltar la fila fallida');
+  assert.equal(first.next_after, id(1), 'el cursor se queda en la última fila guardada, no en la fallida');
+  assert.equal(patches.length, 1);
+  assert.equal(rows.get(id(1)).market, null); assert.equal(rows.get(id(2)).market, 'ES', 'la fila fallida sigue pendiente');
+  assert.equal(rows.get(id(3)).market, 'ES', 'la fila posterior no se saltó');
+  failPatches.delete(id(2));
+  const second = await reprocessOffers({ now, dryRun: false, limit: 3, after: first.next_after });
+  assert.equal(second.scanned, 2); assert.equal(second.updated, 2); assert.equal(second.failed_writes, 0);
+  assert.equal(second.truncated, false); assert.equal(second.next_after, null);
+  assert.ok([1, 2, 3].every(n => rows.get(id(n)).market === null && rows.get(id(n)).spain === false), 'las tres quedan reprocesadas');
+});
+
+await step('escritura fallida en la primera fila: no devuelve un cursor de una fila sin guardar y se reintenta desde el principio', async () => {
+  reset(); rows.set(base(1).id, base(1)); rows.set(base(2).id, base(2));
+  failPatches.add(id(1));
+  const out = await reprocessOffers({ now, dryRun: false, limit: 2 });
+  assert.equal(out.updated, 0); assert.equal(out.failed_writes, 1);
+  assert.equal(out.truncated, true); assert.equal(out.next_after, null);
+  assert.equal(patches.length, 0);
+  assert.equal(rows.get(id(1)).market, 'ES');
+  failPatches.delete(id(1));
+  const retry = await reprocessOffers({ now, dryRun: false, limit: 2 });
+  assert.equal(retry.updated, 2); assert.equal(retry.failed_writes, 0); assert.equal(retry.truncated, false); assert.equal(retry.next_after, null);
+  assert.ok(rows.get(id(1)).market === null && rows.get(id(2)).market === null);
 });
 
 await step('la fuente de España correcta no cambia; un fallo de lectura devuelve null (no «0 cambiadas»)', async () => {

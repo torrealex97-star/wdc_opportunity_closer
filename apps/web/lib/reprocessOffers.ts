@@ -53,10 +53,10 @@ export async function reprocessOffers(opts: { dryRun?: boolean; limit?: number; 
     dry_run: dryRun, scanned: 0, truncated: page.truncated, next_after: null, changed: 0, updated: 0, failed_writes: 0,
     by_change: {}, by_source: {}, samples: [],
   };
+  let cursor = opts.after ?? null;
   for (const row of page.rows) {
     if (opts.deadline && timeLeft(opts.deadline) < 1_500) { out.truncated = true; break; }
     out.scanned++;
-    out.next_after = row.id;
     const e = enrich({ title: row.title, company: row.company, location: row.location, salary: row.salary, description: row.description, posted_at: row.posted_at, raw: row.raw ?? {} }, nowMs);
     const patch: Patch = { role: e.role, spain: e.spain, score: e.score, market: e.market, market_basis: e.market_basis, currency: e.currency };
     // Igual que al enriquecer la descripción: un hueco nuevo no borra lo que ya se sabía (p. ej. lo que propuso la IA).
@@ -75,19 +75,26 @@ export async function reprocessOffers(opts: { dryRun?: boolean; limit?: number; 
         after[key] = next;
       }
     }
-    if (!changedKeys.length) continue;
+    if (!changedKeys.length) { cursor = row.id; continue; }
     out.changed++;
     out.by_source[row.source] = (out.by_source[row.source] ?? 0) + 1;
     for (const key of changedKeys) out.by_change[key] = (out.by_change[key] ?? 0) + 1;
     if (out.samples.length < 20) out.samples.push({ id: row.id, source: row.source, title: row.title, before, after });
-    if (dryRun) continue;
+    if (dryRun) { cursor = row.id; continue; }
 
     // El estado editorial no viaja en el cuerpo ni en el filtro: el reproceso no revierte decisiones humanas.
     const saved = await serviceRest(`external_offers?org_id=eq.${ORG}&id=eq.${row.id}`, {
       method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch),
     }).catch(() => null);
-    if (!saved?.ok) out.failed_writes++; else out.updated++;
+    if (!saved?.ok) {
+      // No se avanza el cursor más allá de esta fila: la siguiente llamada con `after` la vuelve a pedir.
+      out.failed_writes++;
+      out.truncated = true;
+      break;
+    }
+    out.updated++;
+    cursor = row.id;
   }
-  if (!out.truncated) out.next_after = null;
+  out.next_after = out.truncated ? cursor : null;
   return out;
 }
