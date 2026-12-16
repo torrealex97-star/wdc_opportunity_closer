@@ -163,6 +163,22 @@ step('posts: una oferta de empleo normal (título, empresa, descripción) no cam
   assert.equal(mapItem({ title: 'Peluquero', company: 'Salón', url: 'https://x.test/j/2', description: 'Buscamos peluquero' }).title, 'Peluquero', 'una oferta con empresa no se filtra por rol aquí');
 });
 
+step('alcance de Upwork y Telegram: Upwork filtra por país objetivo y términos en español; Telegram pide mensajes, no perfiles', () => {
+  const up = portalById('upwork');
+  const recipe = up.recipes.find(r => r.actor === 'blackfalcondata/upwork-scraper');
+  const input = fillTemplate(recipe.inputTemplate, vars({ query: 'closer de ventas' }));
+  assert.equal(input.query, 'closer de ventas');
+  assert.ok(Array.isArray(input.location) && input.location.includes('Spain') && input.location.includes('Mexico') && input.location.includes('Colombia'));
+  for (const fuera of ['United States', 'Canada', 'India', 'United Kingdom']) assert.ok(!input.location.includes(fuera), fuera);
+  assert.equal(input.compact, false); assert.equal(input.maxResults, 10);
+  assert.ok(up.queries.some(q => /closer de ventas/.test(q)) && up.queries.some(q => /setter de ventas/.test(q)));
+  assert.ok(!up.queries.some(q => /high ticket closer|cold calling/.test(q)), 'términos que solo traían ofertas fuera de objetivo');
+  const tg = portalById('telegram').recipes.find(r => r.actor === 'tri_angle/telegram-scraper');
+  const tgInput = fillTemplate(tg.inputTemplate, { ...vars(), target_names: ['closerjobs', 'ventas'] });
+  assert.deepEqual(tgInput, { profiles: ['closerjobs', 'ventas'], collectMessages: true, scrapeLastNDays: 7 });
+  assert.ok(Number.isInteger(tgInput.scrapeLastNDays), 'el esquema del actor declara scrapeLastNDays como integer');
+});
+
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? '\n      ' + message : ''}`);
 const failed = results.filter(r => r[0] === 'FAIL').length;
 console.log(`\n${results.length - failed}/${results.length} pasos OK`);

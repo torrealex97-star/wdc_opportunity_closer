@@ -5,6 +5,7 @@ import { currencyOf, marketFor } from '../../apps/web/lib/market.ts';
 import { companyUrlIn, contactsIn } from '../../apps/web/lib/external.ts';
 import { inMarket } from '../../apps/web/lib/externalSurface.ts';
 import { judgeOffer } from '../../apps/web/lib/autoReview.ts';
+import { isForeignLocation } from '../../apps/web/lib/usPlaces.ts';
 
 const results = [];
 const step = async (name, fn) => { try { await fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, e.message.split('\n')[0]]); } };
@@ -122,7 +123,7 @@ await step('ubicaciones reales que se quedaban sin mercado (04-dic): departament
 });
 
 // Exactitud por lugar (04-dic, code review): el último tramo (estado/país) manda sobre los nombres de ciudad, el código de país de LatAm gana a
-// la abreviatura de estado, y lo que no encaja en España ni en EE. UU. se queda en LatAm.
+// la abreviatura de estado, lo que no encaja en España ni en EE. UU. se queda en LatAm y un país extranjero explícito queda sin mercado.
 await step('exactitud por lugar: el estado/país manda sobre la ciudad, el código de LatAm gana al de estado y lo que no encaja se queda en LatAm', async () => {
   const m = (location) => marketFor({ title: 'Closer', location }).market;
   const casos = {
@@ -131,7 +132,7 @@ await step('exactitud por lugar: el estado/país manda sobre la ciudad, el códi
       'Orlando, FL', 'Madison, WI', 'Sonora, CA', 'Lima, Ohio', 'Doral, FL'],
     LATAM: ['Buenos Aires, AR', 'Bogota, CO', 'Ciudad de Panamá, PA', 'Sonora, México', 'Durango, México', 'Xico, Ver.', 'Zapopan, Jal.', 'Mexico', 'Lima, Perú',
       'Medellín, Colombia', 'Cali, Valle del Cauca', 'San José, Costa Rica', 'Asunción, Paraguay', 'Santiago, Chile', 'Córdoba, Argentina', 'Pueblo Chico, Provincia X',
-      'London, UK', 'Toronto, ON', 'Quito', 'Sopetrán, Antioquia'],
+      'Quito', 'Sopetrán, Antioquia'],
     ES: ['Catalonia, Spain', 'Illes Balears', 'Islas Canarias', 'Canary Islands', 'Andalusia', 'Seville', 'Majorca', 'Comunidad de Madrid', 'Región de Murcia',
       'Castilla-La Mancha', 'Las Palmas de Gran Canaria', 'Durango, Bizkaia', 'Santander, Cantabria', 'Vigo, Pontevedra', 'Madrid · vía InfoJobs', 'A Coruña, Galicia',
       'Córdoba, España', 'Guadalajara, España'],
@@ -142,6 +143,31 @@ await step('exactitud por lugar: el estado/país manda sobre la ciudad, el códi
   assert.equal(m(null), null);
   // Una palabra de EE. UU. en el título no mueve la oferta si la ubicación es otra.
   assert.equal(marketFor({ title: 'Mobile sales closer', location: 'Bogotá, Colombia' }).market, 'LATAM');
+});
+
+await step('país extranjero explícito: ni España por el gazetteer (Canadá↔Cañada) ni LatAm por defecto; queda sin mercado', async () => {
+  // Caso medido: 72 ofertas de Upwork con location «Canada» clasificadas ES en 30 días (19 aprobadas).
+  for (const [loc, salary, currency] of [
+    ['Canada', '$3.000/mes', 'USD'], ['Toronto, ON', null, null], ['London, UK', '$90k', 'USD'], ['London, Ontario', null, null],
+    ['Paris, France', '30.000 €/año', 'EUR'], ['Berlin, Germany', null, null], ['India', null, null], ['Sydney, Australia', null, null],
+    ['Remote, Canada', null, null],
+  ]) assert.deepEqual(marketFor({ title: 'Closer', location: loc, salary }), { market: null, basis: 'sin_senal', currency }, loc);
+  assert.equal(marketFor({ title: 'Closer', location: 'Canada', description: 'Buscamos closer para el equipo comercial de la empresa.' }).market, null, 'el español no lo devuelve a LatAm');
+  assert.equal(marketFor({ title: 'Closer', location: 'Madrid, España' }).market, 'ES', 'la ubicación española sigue mandando');
+  assert.equal(marketFor({ title: 'Closer', location: 'Bogotá, Colombia' }).market, 'LATAM', 'LatAm sigue siendo mercado objetivo');
+});
+
+await step('extranjeros ambiguos: Toronto, CA y Tbilisi, Georgia no son EE. UU.; Belice, Jamaica y Dublín, IE no caen a LatAm; Cañada, Alicante sigue siendo España', async () => {
+  for (const loc of ['Toronto, CA', 'Tbilisi, Georgia', 'Belize', 'Jamaica', 'Dublín, IE', 'Dublin, IE']) {
+    assert.deepEqual(marketFor({ title: 'Closer', location: loc }), { market: null, basis: 'sin_senal', currency: null }, loc);
+    assert.equal(isForeignLocation(loc), true, loc);
+  }
+  assert.deepEqual(marketFor({ title: 'Closer', location: 'Toronto, CA', salary: '$3.000/mes' }), { market: null, basis: 'sin_senal', currency: 'USD' });
+  assert.deepEqual(marketFor({ title: 'Closer', location: 'Cañada, Alicante' }), { market: 'ES', basis: 'ubicacion_espana', currency: null });
+  assert.equal(isForeignLocation('Cañada, Alicante'), false);
+  assert.equal(isForeignLocation('Canada'), true, 'Canadá sigue siendo extranjero');
+  // La abreviatura de California y el estado de Georgia siguen siendo EE. UU.
+  for (const loc of ['Los Angeles, CA', 'San Francisco, CA', 'Atlanta, Georgia']) assert.equal(marketFor({ title: 'Closer', location: loc }).market, 'US_LATINO', loc);
 });
 
 for (const [s, n, m] of results) console.log(`${s}  ${n}${m ? '\n      ' + m : ''}`);

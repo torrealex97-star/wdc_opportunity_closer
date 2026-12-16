@@ -1,4 +1,8 @@
 import { ORG } from './external';
+import { DEFAULT_TEMPLATES } from './emailTemplates';
+import { fromAddress, offerEmailTemplate, renderOfferEmail } from './email';
+import { logEmailSend } from './emailTemplateStore';
+import { isEmailSuppressed, isFlowEnabled } from './emailFlowStore';
 import { getSecret } from './integrations';
 import { recommendForStudent } from './matching';
 import { pagedRest, serviceRest } from './supabaseAuth';
@@ -62,7 +66,7 @@ async function mark(id: string, status: 'sent' | 'failed', reason: string | null
 }
 
 export function resendSender(env: Record<string, string | undefined>, key: string, fetchImpl: typeof fetch = fetch): AlertDeps['send'] {
-  const from = (env.RESEND_FROM ?? '').trim() || 'onboarding@resend.dev', base = (env.RESEND_API_BASE ?? 'https://api.resend.com').replace(/\/$/, '');
+  const from = fromAddress(env), base = (env.RESEND_API_BASE ?? 'https://api.resend.com').replace(/\/$/, '');
   return async (to, message) => {
     try {
       const response = await fetchImpl(`${base}/emails`, { method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(EMAIL_TIMEOUT_MS), headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to: [to], subject: message.subject, text: message.text, html: message.html }) });
@@ -73,10 +77,26 @@ export function resendSender(env: Record<string, string | undefined>, key: strin
 }
 
 export async function liveAlertDeps(deadline: () => boolean, env: Record<string, string | undefined> = process.env, fetchImpl: typeof fetch = fetch): Promise<AlertDeps> {
-  const key = alertsEnabled(env) ? await getSecret('resend').catch(() => null) : null;
+  const [key, template] = await Promise.all([
+    alertsEnabled(env) ? getSecret('resend').catch(() => null) : null,
+    // La plantilla guardada en el panel manda; si la tabla no existe o falla, se usa la de por defecto.
+    offerEmailTemplate().catch(() => DEFAULT_TEMPLATES.offers),
+  ]);
+  const baseSend = key ? resendSender(env, key, fetchImpl) : null;
   return {
     env, now: () => Date.now(), hasKey: async () => Boolean(key), listOptedIn, recommend: userId => recommendForStudent(userId), existing, enqueue, claim, mark,
-    send: key ? resendSender(env, key, fetchImpl) : async () => ({ ok: false, detail: 'Sin clave de Resend.' }), deadline,
+    flowEnabled: () => isFlowEnabled('offers_alerts'),
+    render: input => renderOfferEmail(template, { offers: input.offers, unsubscribeUrl: input.unsubscribeUrl, env }),
+    send: baseSend ? async (to, message) => {
+      if (await isEmailSuppressed(to)) {
+        const detail = 'Correo bloqueado por un rebote o una queja (Correos → Salud y métricas).';
+        await logEmailSend({ template_key: 'offers', recipient: to, subject: message.subject, status: 'failed', detail }).catch(() => false);
+        return { ok: false, detail };
+      }
+      const result = await baseSend(to, message);
+      await logEmailSend({ template_key: 'offers', recipient: to, subject: message.subject, status: result.ok ? 'sent' : 'failed', detail: result.detail }).catch(() => false);
+      return result;
+    } : async () => ({ ok: false, detail: 'Sin clave de Resend.' }), deadline,
   };
 }
 

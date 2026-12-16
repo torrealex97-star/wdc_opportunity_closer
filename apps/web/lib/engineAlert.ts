@@ -1,5 +1,9 @@
 import { ENGINE_STATUS_TEXT, type EngineProbe, type EngineStatus, type NotifyKind, type NotifyStatus, engineBase, isOutage, isPause, probeEngine } from './engineHealth';
 import { ORG } from './external';
+import { engineAlertData, renderEmail } from './emailTemplates';
+import { fromAddress } from './email';
+import { loadEmailTemplate, logEmailSend } from './emailTemplateStore';
+import { isEmailSuppressed, isFlowEnabled } from './emailFlowStore';
 import { listAdmins, serviceRest } from './supabaseAuth';
 import { getSecret, listConnections } from './integrations';
 
@@ -142,28 +146,58 @@ export async function sendAlertEmail({
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
 }): Promise<EmailOutcome> {
-  const recipients = to ?? (await alertRecipients());
+  // Solo propietarios, incluso si quien llama intenta pasar otro destinatario a mano.
+  const owners = await alertRecipients();
+  const ownerSet = new Set(owners.map(email => email.toLowerCase()));
+  const requested = to ?? owners;
+  const recipients = [...new Set(requested.map(email => email.trim()).filter(email => ownerSet.has(email.toLowerCase())))];
   if (!recipients.length) return { attempted: false, sent: false, to: [], detail: 'No hay propietario en la lista de usuarios: no hay a quién avisar.' };
+  if (!(await isFlowEnabled('engine_alerts'))) return { attempted: false, sent: false, to: recipients, detail: 'Aviso del motor pausado en Correos → Flujos y recordatorios.' };
+  const deliverable: string[] = [];
+  for (const email of recipients) if (!(await isEmailSuppressed(email))) deliverable.push(email);
+  if (!deliverable.length) return { attempted: false, sent: false, to: recipients, detail: 'El correo del propietario está bloqueado por un rebote o queja (Correos → Salud y métricas).' };
+  recipients.splice(0, recipients.length, ...deliverable);
   const key = await getSecret('resend').catch(() => null);
   // «Por correo si hay clave»: sin clave guardada no se envía nada y se dice por qué.
   if (!key) return { attempted: false, sent: false, to: recipients, detail: 'Sin clave de Resend guardada (Panel → APIs): el aviso no sale por correo.' };
-  const from = (env.RESEND_FROM ?? '').trim() || 'onboarding@resend.dev';
+  const from = fromAddress(env);
   const base = (env.RESEND_API_BASE ?? 'https://api.resend.com').replace(/\/$/, '');
-  const { subject, text } = alertEmail(probe, kind, detectedAt, panelUrl(env));
+  const plain = alertEmail(probe, kind, detectedAt, panelUrl(env));
+  const headline = plain.subject.replace(/^\[WDC\]\s*/i, '');
+  const when = new Date(detectedAt).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  const pause = isPause(probe.status);
+  const what = kind === 'recovery'
+    ? 'El motor cloud de ofertas vuelve a responder (su catálogo se sirve otra vez).'
+    : pause ? `El motor está EN PAUSA por cuota de hosting (HTTP ${probe.http_status ?? 429}).`
+      : probe.status === 'timeout' ? 'El motor NO responde a tiempo (la sonda se rindió).'
+        : `El motor NO responde${probe.http_status ? ` (HTTP ${probe.http_status})` : ''}.`;
+  const impact = kind === 'recovery'
+    ? 'No hace falta que hagas nada; este aviso cierra el anterior.'
+    : pause ? 'No se pierde ninguna oferta: su catálogo sigue guardado y se reactiva al reiniciarse la cuota del mes. Mientras tanto las alumnas siguen viendo las ofertas externas aprobadas.'
+      : 'Mientras no responda, no se recogen ofertas nuevas ni se clasifica su catálogo; las alumnas siguen viendo las ofertas externas aprobadas.';
+  const template = (await loadEmailTemplate('engine_alert')).template;
+  const message = renderEmail(template, engineAlertData({
+    kind, headline, what, detail: kind === 'recovery' ? '' : probe.detail, when: kind === 'recovery' ? '' : when,
+    impact, panelUrl: `${panelUrl(env)}/admin`, siteUrl: panelUrl(env),
+  }));
   try {
     const response = await fetchImpl(`${base}/emails`, {
       method: 'POST',
       cache: 'no-store',
       signal: AbortSignal.timeout(EMAIL_TIMEOUT_MS),
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: recipients, subject, text }),
+      body: JSON.stringify({ from, to: recipients, subject: message.subject, text: message.text, html: message.html }),
     });
     const data = (await response.json().catch(() => null)) as { id?: string; message?: string } | null;
     // El resultado de la escritura SIEMPRE se consume: un envío fallido no se cuenta como aviso enviado.
     if (!response.ok) {
-      return { attempted: true, sent: false, to: recipients, detail: `Resend rechazó el aviso (HTTP ${response.status}${clean(data?.message) ? `: ${clean(data?.message)}` : ''}).` };
+      const detail = `Resend rechazó el aviso (HTTP ${response.status}${clean(data?.message) ? `: ${clean(data?.message)}` : ''}).`;
+      await logEmailSend({ template_key: 'engine_alert', recipient: recipients.join(', '), subject: message.subject, status: 'failed', detail }).catch(() => false);
+      return { attempted: true, sent: false, to: recipients, detail };
     }
-    return { attempted: true, sent: true, to: recipients, detail: `Aviso enviado a ${recipients.join(', ')}${data?.id ? ` (id ${data.id})` : ''}.` };
+    const detail = `Aviso enviado a ${recipients.join(', ')}${data?.id ? ` (id ${data.id})` : ''}.`;
+    await logEmailSend({ template_key: 'engine_alert', recipient: recipients.join(', '), subject: message.subject, status: 'sent', detail, provider_id: data?.id ?? null }).catch(() => false);
+    return { attempted: true, sent: true, to: recipients, detail };
   } catch {
     return { attempted: true, sent: false, to: recipients, detail: 'No se pudo contactar con Resend.' };
   }

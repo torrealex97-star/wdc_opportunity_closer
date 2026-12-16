@@ -41,7 +41,8 @@ step('la misma página no se mide dos veces (repo y motor)', () => {
 step('la lista semilla del motor tiene páginas medibles', () => {
   const seed = JSON.parse(readFileSync(new URL('../apps/api/career/data/company_targets.json', import.meta.url), 'utf8'));
   const pages = rowsOf(seed, 'Semilla');
-  assert.ok(pages.length >= 10, `solo ${pages.length} páginas con URL usable en la semilla`);
+  // 2026-12-15: Adalab, Factoría F5 y HACK A BOSS pasaron a manual tras medir 0 ofertas legibles; quedan 9 páginas verificadas.
+  assert.ok(pages.length >= 9, `solo ${pages.length} páginas con URL usable en la semilla`);
   assert.ok(pages.some(p => p.url.includes('teamtailor')), 'falta el feed de Teamtailor');
 });
 

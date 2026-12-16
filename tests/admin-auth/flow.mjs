@@ -2,6 +2,7 @@
 // con Supabase y motor simulados. Lo lanza run.sh, que arranca todo con las env correctas.
 import { startMocks } from './mock-services.mjs';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { FINAL_EXAM } from '../../apps/web/components/trainingContent.ts';
 const EXAM_KEY = Object.fromEntries(FINAL_EXAM.filter(q => q.type === 'multiple').map(q => [q.id, q.correctAnswer]));
 
@@ -534,6 +535,46 @@ await step('externas (panel): si el recuento por estado no se puede leer, es «d
   } finally { state.externalCountsFail = false; }
   const again = await call('/api/admin/external?status=draft');
   assert.ok(again.json.counts && typeof again.json.counts === 'object', 'con el recuento sano vuelve el objeto');
+});
+await step('reproceso: solo propietario; en seco no escribe; aplicado por lotes con cursor sin tocar estado editorial', async () => {
+  const stamp = new Date().toISOString();
+  const future = new Date(Date.now() + 5 * 864e5).toISOString();
+  const description = 'We need an experienced remote sales professional to qualify leads and book calls for our coaching programme. You will work with our team on a commission basis. '.repeat(2);
+  const mk = (n, over = {}) => {
+    const id = `00000000-0000-4000-8000-00000000a${String(n).padStart(3, '0')}`;
+    const row = {
+      id, source: 'reproceso-test', external_id: `rp-${n}`, title: 'Sales closer', company: 'Acme', location: 'Canada',
+      salary: '$3.000/mes', description, posted_at: stamp, raw: {}, role: 'closer', spain: true, score: 70,
+      market: 'ES', market_basis: 'ubicacion_espana', currency: 'USD', language: 'en', remote: null, pay_model: 'no_indicado',
+      editorial_status: 'approved', first_seen_at: stamp, last_seen_at: stamp, expires_at: future, url: 'https://example.com/rp', ...over,
+    };
+    state.external.set(`rp|${n}`, row);
+    return row;
+  };
+  const rows = [mk(1), mk(2), mk(3)];
+  try {
+    const saved = jar; jar = {}; await call('/api/admin/session', { method: 'POST', body: { email: 'adm@test.dev', password: 'Admin-pass-12345' } });
+    assert.equal((await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test' } })).status, 403, 'un administrador no puede reprocesar');
+    jar = saved;
+    const dry1 = await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test', limit: 2 } });
+    assert.equal(dry1.status, 200); assert.equal(dry1.json.dry_run, true); assert.equal(dry1.json.scanned, 2); assert.equal(dry1.json.changed, 2);
+    assert.equal(dry1.json.updated, 0); assert.equal(dry1.json.truncated, true); assert.equal(dry1.json.next_after, rows[1].id);
+    assert.equal(rows[0].market, 'ES', 'en seco no cambia la fila'); assert.equal(rows[0].editorial_status, 'approved');
+    const dry2 = await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test', limit: 2, after: dry1.json.next_after } });
+    assert.equal(dry2.status, 200); assert.equal(dry2.json.dry_run, true); assert.equal(dry2.json.scanned, 1); assert.equal(dry2.json.changed, 1);
+    assert.equal(dry2.json.truncated, false); assert.equal(dry2.json.next_after, null);
+    const app1 = await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test', limit: 2, dry_run: false } });
+    assert.equal(app1.status, 200); assert.equal(app1.json.dry_run, false); assert.equal(app1.json.updated, 2); assert.equal(app1.json.failed_writes, 0);
+    assert.equal(app1.json.truncated, true); assert.equal(app1.json.next_after, rows[1].id);
+    assert.equal(rows[0].market, null); assert.equal(rows[0].spain, false); assert.equal(rows[0].editorial_status, 'approved');
+    assert.equal(rows[2].market, 'ES', 'el tercero espera al cursor');
+    const app2 = await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test', limit: 2, dry_run: false, after: app1.json.next_after } });
+    assert.equal(app2.status, 200); assert.equal(app2.json.updated, 1); assert.equal(app2.json.truncated, false); assert.equal(app2.json.next_after, null);
+    assert.ok(rows.every(row => row.market === null && row.spain === false), 'las tres ofertas quedan reprocesadas');
+    assert.ok(rows.every(row => row.editorial_status === 'approved'), 'el estado editorial no se toca');
+  } finally {
+    for (const key of [...state.external.keys()]) if (String(key).startsWith('rp|')) state.external.delete(key);
+  }
 });
 await step('recogida de APIs oficiales: solo propietario; usa las claves guardadas y guarda borradores', async () => {
   for (const [provider, secret] of [['infojobs', 'cid:good-key-1234'], ['adzuna', 'aid:good-key-1234'], ['jooble', 'good-key-1234']]) {
@@ -1224,6 +1265,204 @@ await step('Direcciones a vigilar: exige sesión, valida por fuente, no duplica,
   assert.equal((await post('apify-telegram', '@otro_canal_ok')).status, 503);
   const unread = (await call('/api/admin/source-control')).json.items.find(i => i.source === 'apify-telegram'); assert.match(unread.cause, /no se pudieron leer/i);
   state.targetsMissing = false; state.targets = [];
+});
+await step('Correos editables: plantillas, versiones, prueba con Resend, acceso, alta por lotes y bienvenida', async () => {
+  state.emailTablesMissing = false; state.emailTemplates.clear(); state.emailTemplateVersions.length = 0; state.emailLog.length = 0; state.emails.length = 0;
+  assert.equal((await call('/api/admin/connections', { method: 'PUT', body: { provider: 'resend', secret: 're_correos-0123456789' } })).status, 200);
+  // Lectura: las 6 plantillas por defecto, metadatos, estado de Resend y registro vacío.
+  const g0 = await call('/api/admin/emails?key=access'); assert.equal(g0.status, 200);
+  assert.equal(g0.json.available, true); assert.equal(g0.json.templates.length, 6);
+  assert.deepEqual(g0.json.templates.map(t => t.key), ['access', 'recovery', 'welcome', 'offers', 'reminder', 'engine_alert']);
+  assert.equal(g0.json.flows.available, true); assert.equal(g0.json.flows.flows.length, 4); assert.ok(g0.json.health);
+  assert.ok(g0.json.templates.every(t => t.source === 'default' && t.subject.length > 0 && t.html.length > 0));
+  assert.equal(g0.json.resend.key_saved, true); assert.equal(g0.json.log.available, true); assert.deepEqual(g0.json.log.rows, []);
+  assert.ok(g0.json.history && g0.json.history.rows.length === 0);
+  // Escritura: sin sesión 401, origen ajeno 403, datos inválidos 422 y nada guardado.
+  const savedJar = jar; jar = {}; assert.equal((await call('/api/admin/emails')).status, 401); jar = savedJar;
+  assert.equal((await call('/api/admin/emails', { method: 'PUT', body: { key: 'access', subject: 'x', html: '<p>x</p>' }, headers: { origin: 'https://evil.test' } })).status, 403);
+  for (const bad of [{ key: 'access', subject: '', html: '<p>x</p>' }, { key: 'access', subject: 'Hola', html: '' }, { key: 'access', subject: 'Hola', html: '<p>x</p><script>alert(1)</script>' }, { key: 'desconocida', subject: 'Hola', html: '<p>x</p>' }]) assert.equal((await call('/api/admin/emails', { method: 'PUT', body: bad })).status, 422, JSON.stringify(bad));
+  assert.equal(state.emailTemplates.size, 0);
+  // Guardar una plantilla real de recuperación: queda versionada y con su autor.
+  const html = '<!doctype html><html><body><h1>Acceso especial {{email}}</h1><p>Entra: <a href="{{action_url}}">enlace</a></p><p>{{{site_url}}}</p></body></html>';
+  const put = await call('/api/admin/emails', { method: 'PUT', body: { key: 'recovery', subject: 'Tu acceso a WDC ({{email}})', preheader: 'Un clic y dentro', html, text_body: 'Hola {{email}}: {{action_url}}' } });
+  assert.equal(put.status, 200); assert.equal(put.json.template.source, 'db'); assert.equal(put.json.template.updated_by, 'owner@test.dev'); assert.equal(put.json.version_recorded, true); assert.equal(put.json.history.rows.length, 1);
+  // Una alumna añadida por lotes no recibe correo al añadirla; «Enviar acceso» sí lo manda; la recuperación usa la plantilla guardada.
+  const bulk = await call('/api/admin/students', { method: 'POST', body: { emails: ['lote1@alumna.dev', 'LOTE1@alumna.dev', 'lote2@alumna.dev', 'no-es-correo'] } });
+  assert.equal(bulk.status, 201); assert.deepEqual(bulk.json.added.slice().sort(), ['lote1@alumna.dev', 'lote2@alumna.dev']); assert.deepEqual(bulk.json.invalid, ['no-es-correo']); assert.equal(state.emails.length, 0, 'añadir por lotes no envía correos');
+  const bulk2 = await call('/api/admin/students', { method: 'POST', body: { emails: ['lote1@alumna.dev', 'lote3@alumna.dev'] } });
+  assert.equal(bulk2.status, 201); assert.deepEqual(bulk2.json.added, ['lote3@alumna.dev']); assert.deepEqual(bulk2.json.duplicates, ['lote1@alumna.dev']);
+  assert.equal((await call('/api/admin/students', { method: 'POST', body: { emails: ['   '] } })).status, 422);
+  const list = (await call('/api/admin/students')).json.students;
+  const l1 = list.find(s => s.email === 'lote1@alumna.dev'); const l2 = list.find(s => s.email === 'lote2@alumna.dev');
+  const sent = await call('/api/admin/students', { method: 'POST', body: { action: 'send_access', id: l1.id } });
+  assert.equal(sent.status, 200); assert.equal(sent.json.email_sent, true); assert.equal(state.emails.length, 1); assert.equal(state.emails[0].to[0], 'lote1@alumna.dev');
+  assert.equal(state.emails[0].subject, 'Tu acceso a Women Digital Closers: crea tu contraseña');
+  assert.ok(state.emails[0].html.includes('lote1@alumna.dev'));
+  assert.equal((await call('/api/student/auth/recover', { method: 'POST', cookies: false, body: { email: 'lote3@alumna.dev' } })).status, 200);
+  assert.equal(state.emails.length, 2); assert.equal(state.emails[1].subject, 'Tu acceso a WDC (lote3@alumna.dev)'); assert.match(state.emails[1].html, /Acceso especial lote3@alumna\.dev/); assert.match(state.emails[1].html, /auth\/v1\/verify\?token=rec-/);
+  // Aviso de intrusa: misma respuesta y ningún correo.
+  assert.equal((await call('/api/student/auth/recover', { method: 'POST', cookies: false, body: { email: 'intrusa-correo@x.dev' } })).status, 200); assert.equal(state.emails.length, 2);
+  // Pausada o inexistente no reciben «Enviar acceso».
+  assert.equal((await call('/api/admin/students', { method: 'PATCH', body: { id: l2.id, status: 'paused' } })).status, 200);
+  assert.equal((await call('/api/admin/students', { method: 'POST', body: { action: 'send_access', id: l2.id } })).status, 409);
+  assert.equal((await call('/api/admin/students', { method: 'POST', body: { action: 'send_access', id: '00000000-0000-4000-8000-000000000000' } })).status, 404);
+  // Prueba con el borrador sin guardar: va al propietario, con datos de ejemplo, y queda en el registro.
+  const test = await call('/api/admin/emails', { method: 'POST', body: { action: 'test', key: 'recovery', template: { key: 'recovery', subject: 'PRUEBA {{email}}', preheader: '', html: '<p>Prueba {{email}}</p>', text_body: '' } } });
+  assert.equal(test.status, 200); assert.equal(test.json.email_sent, true); assert.equal(test.json.subject, 'PRUEBA alumna@ejemplo.com', 'la prueba usa los datos de ejemplo aunque se mande al propietario');
+  assert.deepEqual(state.emails.at(-1).to, ['owner@test.dev']); assert.equal(state.emails.at(-1).subject, 'PRUEBA alumna@ejemplo.com');
+  const log = (await call('/api/admin/emails?key=recovery')).json.log; assert.ok(log.rows.some(r => r.kind === 'test' && r.status === 'sent' && r.recipient === 'owner@test.dev'));
+  // El aviso del motor es interno: una prueba a una alumna se rechaza y no sale nada; al propietario sí sale.
+  const guardCount = state.emails.length;
+  const engineBlocked = await call('/api/admin/emails', { method: 'POST', body: { action: 'test', key: 'engine_alert', to: 'alumna@alumna.dev' } });
+  assert.equal(engineBlocked.status, 403); assert.match(engineBlocked.json.detail, /propietario/i); assert.equal(state.emails.length, guardCount);
+  const engineOwner = await call('/api/admin/emails', { method: 'POST', body: { action: 'test', key: 'engine_alert' } });
+  assert.equal(engineOwner.status, 200); assert.deepEqual(state.emails.at(-1).to, ['owner@test.dev']); state.emails.length = 0;
+  // Segunda versión y restauración de la primera; restaurar una versión inexistente es 404; borrar vuelve a la de por defecto.
+  const put2 = await call('/api/admin/emails', { method: 'PUT', body: { key: 'recovery', subject: 'Versión dos', html: '<p>Dos</p>', preheader: '', text_body: '' } });
+  assert.equal(put2.status, 200); assert.equal(put2.json.history.rows.length, 2);
+  const restored = await call('/api/admin/emails', { method: 'POST', body: { action: 'restore', key: 'recovery', version_id: put2.json.history.rows[1].id } });
+  assert.equal(restored.status, 200); assert.equal(restored.json.template.subject, 'Tu acceso a WDC ({{email}})');
+  assert.equal((await call('/api/admin/emails', { method: 'POST', body: { action: 'restore', key: 'recovery', version_id: '00000000-0000-4000-8000-000000000000' } })).status, 404);
+  const del = await call('/api/admin/emails?key=recovery', { method: 'DELETE' }); assert.equal(del.status, 200); assert.equal(del.json.template.source, 'default');
+  // Un administrador que no es propietario lee y previsualiza, pero no guarda, restaura ni prueba.
+  jar = {}; await call('/api/admin/session', { method: 'POST', body: { email: 'adm@test.dev', password: 'Admin-pass-12345' } });
+  assert.equal((await call('/api/admin/emails')).status, 200);
+  assert.equal((await call('/api/admin/emails', { method: 'PUT', body: { key: 'access', subject: 'x', html: '<p>x</p>' } })).status, 403);
+  assert.equal((await call('/api/admin/emails', { method: 'POST', body: { action: 'test', key: 'access' } })).status, 403);
+  assert.equal((await call('/api/admin/emails?key=access', { method: 'DELETE' })).status, 403);
+  jar = savedJar;
+  // Bienvenida solo en la primera entrada (la ficha pasa de invitada a activa).
+  state.emails.length = 0;
+  const welcomeJar = jar; jar = {}; // el login de la alumna no debe dejar sus cookies en la sesión del operador
+  const token = state.recoverTokens.get('lote3@alumna.dev');
+  assert.equal((await call('/api/student/auth/reset', { method: 'POST', cookies: false, body: { access_token: token, password: 'Contraseña-lote-1' } })).status, 200);
+  const firstLogin = await call('/api/student/session', { method: 'POST', cookies: false, body: { email: 'lote3@alumna.dev', password: 'Contraseña-lote-1' } }); assert.equal(firstLogin.status, 200);
+  assert.equal(state.emails.length, 1); assert.equal(state.emails[0].to[0], 'lote3@alumna.dev'); assert.equal(state.emails[0].subject, 'Ya estás dentro de tu espacio WDC');
+  const secondLogin = await call('/api/student/session', { method: 'POST', cookies: false, body: { email: 'lote3@alumna.dev', password: 'Contraseña-lote-1' } }); assert.equal(secondLogin.status, 200);
+  assert.equal(state.emails.length, 1, 'la segunda entrada no repite la bienvenida');
+  jar = welcomeJar;
+  // Migración sin aplicar: se lee la plantilla por defecto, se declara el problema y no se guarda nada.
+  state.emailTablesMissing = true;
+  const miss = await call('/api/admin/emails?key=access'); assert.equal(miss.status, 200); assert.equal(miss.json.available, false); assert.match(miss.json.problem, /20261215_email_templates/); assert.equal(miss.json.templates[0].source, 'default');
+  assert.equal((await call('/api/admin/emails', { method: 'PUT', body: { key: 'access', subject: 'x', html: '<p>x</p>' } })).status, 503);
+  assert.equal((await call('/api/student/auth/recover', { method: 'POST', cookies: false, body: { email: 'lote1@alumna.dev' } })).status, 200, 'sin tabla de plantillas el acceso sigue saliendo con la plantilla por defecto');
+  assert.equal(state.emails.at(-1).subject, 'Recupera el acceso a tu espacio de Women Digital Closers');
+  state.emailTablesMissing = false;
+  // Limpieza de las alumnas de esta prueba.
+  for (const row of (await call('/api/admin/students')).json.students.filter(s => ['lote1@alumna.dev', 'lote2@alumna.dev', 'lote3@alumna.dev'].includes(s.email))) assert.equal((await call(`/api/admin/students?id=${row.id}`, { method: 'DELETE' })).status, 200);
+});
+await step('Flujos de correo, recordatorios con baja, webhook de rebotes, bloqueos y métricas', async () => {
+  // El paso de Correos deja la sesión del propietario activa. Todo empieza limpio y con la clave de Resend guardada.
+  state.emails.length = 0; state.emailLog.length = 0; state.emailFlows.clear(); state.emailEvents = []; state.emailSuppressions.clear(); state.studentEmailPrefs = []; state.activity = []; state.emailFlowTablesMissing = false;
+  assert.equal((await call('/api/admin/connections', { method: 'PUT', body: { provider: 'resend', secret: 're_correos-flujos-0123456789' } })).status, 200);
+  // Flujos por defecto: los transaccionales no se tocan; recordatorios nace apagado con retardo de 7 días.
+  const g0 = await call('/api/admin/emails?key=access'); assert.equal(g0.status, 200);
+  assert.equal(g0.json.flows.available, true); assert.equal(g0.json.flows.flows.length, 4);
+  const remFlow = g0.json.flows.flows.find(f => f.key === 'reminders'); assert.equal(remFlow.enabled, false); assert.equal(remFlow.delay_days, 7); assert.equal(remFlow.source, 'default');
+  assert.equal(g0.json.health.log_available, true); assert.equal(g0.json.health.events_available, true); assert.equal(g0.json.health.webhook_configured, true); assert.equal(g0.json.health.status, 'ok');
+
+  // Validación y guardado de flujos; sin tabla no se guarda y se declara.
+  assert.equal((await call('/api/admin/emails', { method: 'POST', body: { action: 'save_flow', flow_key: 'reminders', enabled: true, delay_days: 0 } })).status, 422);
+  assert.equal((await call('/api/admin/emails', { method: 'POST', body: { action: 'save_flow', flow_key: 'no_existe', enabled: true } })).status, 422);
+  const savedFlow = await call('/api/admin/emails', { method: 'POST', body: { action: 'save_flow', flow_key: 'reminders', enabled: true, delay_days: 3 } });
+  assert.equal(savedFlow.status, 200); assert.equal(savedFlow.json.flow.enabled, true); assert.equal(savedFlow.json.flow.delay_days, 3); assert.equal(savedFlow.json.flow.source, 'db');
+  assert.equal(savedFlow.json.flows.flows.find(f => f.key === 'reminders').enabled, true);
+  assert.equal(state.emailFlows.get('cloud-wdc|reminders').enabled, true);
+  assert.equal((await call('/api/admin/emails', { method: 'POST', body: { action: 'save_flow', flow_key: 'welcome', enabled: false } })).status, 200);
+  state.emailFlowTablesMissing = true;
+  const missingFlows = await call('/api/admin/emails?key=access'); assert.equal(missingFlows.status, 200); assert.equal(missingFlows.json.flows.available, false); assert.match(missingFlows.json.flows.problem, /20261216_email_flows_events/);
+  assert.equal((await call('/api/admin/emails', { method: 'POST', body: { action: 'save_flow', flow_key: 'reminders', enabled: true } })).status, 503);
+  const missingHealth = missingFlows.json.health; assert.equal(missingHealth.events_available, false); assert.equal(missingHealth.events, null); assert.equal(missingHealth.bounce_rate, null); assert.equal(missingHealth.status, 'unknown');
+  const missingCron = await call('/api/cron/reminders', { cookies: false, headers: { authorization: 'Bearer cron-secret-0123456789' } }); assert.equal(missingCron.status, 200); assert.equal(missingCron.json.enabled, false, 'sin tabla, recordatorios usa el valor por defecto apagado');
+  state.emailFlowTablesMissing = false;
+
+  // Alumnas de esta prueba: una inactiva, una activa y una invitada para comprobar la bienvenida apagada.
+  const U1 = 'aaaaaaaa-0000-4000-8000-000000000101', U2 = 'aaaaaaaa-0000-4000-8000-000000000102', U3 = 'aaaaaaaa-0000-4000-8000-000000000103';
+  const E1 = 'recordatorio-inactiva@alumna.dev', E2 = 'recordatorio-activa@alumna.dev', E3 = 'bienvenida-off@alumna.dev';
+  state.students ??= []; state.users.set(E1, { id: U1, password: 'Recordatorio-pass-1' }); state.users.set(E2, { id: U2, password: 'Recordatorio-pass-2' }); state.users.set(E3, { id: U3, password: 'Bienvenida-pass-3' });
+  const s1 = { id: globalThis.crypto.randomUUID(), org_id: 'cloud-wdc', email: E1, user_id: U1, status: 'active', created_at: new Date().toISOString() };
+  const s2 = { id: globalThis.crypto.randomUUID(), org_id: 'cloud-wdc', email: E2, user_id: U2, status: 'active', created_at: new Date().toISOString() };
+  const s3 = { id: globalThis.crypto.randomUUID(), org_id: 'cloud-wdc', email: E3, user_id: null, status: 'invited', created_at: new Date().toISOString() };
+  state.students.push(s1, s2, s3);
+  const firstLogin = await call('/api/student/session', { method: 'POST', cookies: false, body: { email: E3, password: 'Bienvenida-pass-3' } });
+  assert.equal(firstLogin.status, 200); assert.equal(state.emails.length, 0, 'con la bienvenida apagada no se envía nada en la primera entrada');
+  assert.equal((await call('/api/admin/emails', { method: 'POST', body: { action: 'save_flow', flow_key: 'welcome', enabled: true } })).status, 200);
+
+  // Preferencias de recordatorios: casilla propia, apagada por defecto, user_id de la sesión.
+  const withStudent = email => ({ cookies: false, headers: { cookie: `wdc_student_at=${state.issue(email).access_token}` } });
+  const h1 = withStudent(E1), h2 = withStudent(E2);
+  const sess1 = await call('/api/student/session', h1); assert.equal(sess1.status, 200); assert.equal(sess1.json.authenticated, true); assert.equal(sess1.json.reminder_opted_in, false); assert.equal(sess1.json.reminder_prefs_available, true);
+  assert.equal((await call('/api/student/reminders', { cookies: false })).status, 401);
+  assert.equal((await call('/api/student/reminders', { ...h1, method: 'POST', body: { enabled: true }, headers: { ...h1.headers, origin: 'https://evil.test' } })).status, 403);
+  assert.equal((await call('/api/student/reminders', { ...h1, method: 'POST', body: { enabled: 'si' } })).status, 422);
+  const on1 = await call('/api/student/reminders', { ...h1, method: 'POST', body: { enabled: true } }); assert.equal(on1.status, 200); assert.equal(on1.json.opted_in, true);
+  const on2 = await call('/api/student/reminders', { ...h2, method: 'POST', body: { enabled: true } }); assert.equal(on2.status, 200); assert.equal(on2.json.opted_in, true);
+  // La activa tiene actividad reciente; la inactiva no.
+  state.activity.push({ id: globalThis.crypto.randomUUID(), org_id: 'cloud-wdc', student_id: s2.id, user_id: U2, kind: 'session', ref: null, score: null, detail: {}, created_at: new Date().toISOString() });
+
+  // Cron de recordatorios: solo a la inactiva con consentimiento, con baja firmada; la activa se salta.
+  assert.equal((await call('/api/cron/reminders', { cookies: false })).status, 401);
+  let run = await call('/api/cron/reminders', { cookies: false, headers: { authorization: 'Bearer cron-secret-0123456789' } });
+  assert.equal(run.status, 200, JSON.stringify(run.json)); assert.equal(run.json.enabled, true); assert.equal(run.json.opted_in, 2); assert.equal(run.json.sent, 1); assert.equal(run.json.skipped_active, 1); assert.equal(run.json.failed, 0);
+  const reminderMail = state.emails.find(m => m.to[0] === E1); assert.ok(reminderMail); assert.match(reminderMail.subject, /Retomamos/); assert.match(reminderMail.html, /api\/email\/unsubscribe/);
+  assert.ok(state.emailLog.some(r => r.template_key === 'reminder' && r.status === 'sent' && r.recipient === E1));
+  assert.equal(state.emails.some(m => m.to[0] === E2), false, 'la alumna activa no recibe recordatorio');
+  run = await call('/api/cron/reminders', { cookies: false, headers: { authorization: 'Bearer cron-secret-0123456789' } });
+  assert.equal(run.json.sent, 0); assert.equal(run.json.skipped_recent, 1); assert.equal(run.json.skipped_active, 1);
+
+  // Baja desde el enlace del correo: GET no cambia nada, token ajeno no vale, POST da de baja.
+  const link = reminderMail.text.match(/https?:\/\/[^\s]+\/api\/email\/unsubscribe\?u=([0-9a-f-]+)&k=reminders&t=([0-9a-f]+)/); assert.ok(link, 'el correo lleva el enlace de baja');
+  const unsubPath = `/api/email/unsubscribe?u=${link[1]}&k=reminders&t=${link[2]}`;
+  const view = await fetch(BASE + unsubPath); assert.equal(view.status, 200); assert.match(await view.text(), /Darte de baja/);
+  assert.ok(state.studentEmailPrefs.find(p => p.user_id === U1).reminders_opted_in_at, 'abrir el enlace no da de baja');
+  assert.equal((await fetch(BASE + `/api/email/unsubscribe?u=${link[1]}&k=reminders&t=${'0'.repeat(40)}`)).status, 400);
+  const bye = await fetch(BASE + unsubPath, { method: 'POST' }); assert.equal(bye.status, 200); assert.match(await bye.text(), /Baja confirmada/);
+  assert.equal(state.studentEmailPrefs.find(p => p.user_id === U1).reminders_opted_in_at, null);
+  assert.equal((await call('/api/student/reminders', h1)).json.opted_in, false);
+  // Apagar el flujo detiene todos los recordatorios aunque haya alumnas activadas.
+  assert.equal((await call('/api/admin/emails', { method: 'POST', body: { action: 'save_flow', flow_key: 'reminders', enabled: false } })).status, 200);
+  run = await call('/api/cron/reminders', { cookies: false, headers: { authorization: 'Bearer cron-secret-0123456789' } });
+  assert.equal(run.status, 200); assert.equal(run.json.enabled, false); assert.equal(run.json.sent, 0);
+
+  // Webhook de Resend: firma Svix obligatoria, idempotencia y bloqueo automático de rebote duro/queja.
+  const webhookSecret = 'whsec_MDEyMzQ1Njc4OWFiY2RlZmdoaWprbA==';
+  const webhook = async (payload, id = 'msg-1', secret = webhookSecret) => {
+    const body = JSON.stringify(payload), ts = Math.floor(Date.now() / 1000);
+    const key = Buffer.from(secret.slice(6), 'base64');
+    const sig = createHmac('sha256', key).update(`${id}.${ts}.${body}`).digest('base64');
+    return fetch(BASE + '/api/webhooks/resend', { method: 'POST', headers: { 'content-type': 'application/json', 'svix-id': id, 'svix-timestamp': String(ts), 'svix-signature': `v1,${sig}` }, body });
+  };
+  const deliveredPayload = { type: 'email.delivered', created_at: new Date().toISOString(), data: { email_id: 'email-1', to: [E1], subject: 'Recordatorio' } };
+  const deliveredRes = await webhook(deliveredPayload, 'msg-delivered'); assert.equal(deliveredRes.status, 200);
+  const bouncePayload = { type: 'email.bounced', created_at: new Date().toISOString(), data: { email_id: 'email-2', to: ['rebota@alumna.dev'], subject: 'Acceso', bounce: { type: 'Permanent', message: 'Mailbox not found' } } };
+  const bounceRes = await webhook(bouncePayload, 'msg-bounced'); assert.equal(bounceRes.status, 200); assert.equal((await bounceRes.json()).suppressed, true);
+  const dup = await webhook(bouncePayload, 'msg-bounced'); assert.equal(dup.status, 200); assert.equal(state.emailEvents.filter(e => e.id === 'msg-bounced').length, 1);
+  const soft = await webhook({ type: 'email.bounced', created_at: new Date().toISOString(), data: { to: ['suave@alumna.dev'], bounce: { type: 'Transient' } } }, 'msg-soft'); assert.equal((await soft.json()).suppressed, false); assert.equal(state.emailSuppressions.has('cloud-wdc|suave@alumna.dev'), false, 'un rebote Transient no bloquea la dirección');
+  const complaint = await webhook({ type: 'email.complained', created_at: new Date().toISOString(), data: { to: ['queja@alumna.dev'] } }, 'msg-complaint'); assert.equal((await complaint.json()).suppressed, true);
+  assert.equal((await webhook(deliveredPayload, 'msg-bad', 'whsec_OTk5OTk5OTk5OTk5OTk5OTk5OTk5OQ==')).status, 400);
+  // Bloqueo manual y desbloqueo.
+  const manual = await call('/api/admin/emails', { method: 'POST', body: { action: 'suppress', email: 'manual@alumna.dev' } }); assert.equal(manual.status, 200); assert.ok(manual.json.health.suppressions.some(s => s.email === 'manual@alumna.dev' && s.reason === 'manual'));
+  const freed = await call('/api/admin/emails', { method: 'POST', body: { action: 'unsuppress', email: 'manual@alumna.dev' } }); assert.equal(freed.status, 200); assert.equal(freed.json.health.suppressions.some(s => s.email === 'manual@alumna.dev'), false);
+
+  // Métricas: rebotes, quejas y bloqueados visibles; una dirección bloqueada no recibe ni el acceso.
+  const healthRes = await call('/api/admin/emails?key=access'); assert.equal(healthRes.status, 200); const health = healthRes.json.health;
+  assert.equal(health.log_available, true); assert.equal(health.events_available, true);
+  assert.deepEqual(health.events, { delivered: 1, bounced: 2, hard_bounced: 1, complained: 1 });
+  assert.ok(health.totals.sent >= 1); assert.ok(health.bounce_rate > 0); assert.equal(health.status, 'watch');
+  assert.ok(health.suppressions.some(s => s.email === 'rebota@alumna.dev' && s.reason === 'bounce')); assert.ok(health.suppressions.some(s => s.email === 'queja@alumna.dev' && s.reason === 'complaint'));
+  assert.ok(health.alerts.some(a => /rebote/i.test(a)) && health.alerts.some(a => /queja/i.test(a)));
+  const bouncedStudent = { id: globalThis.crypto.randomUUID(), org_id: 'cloud-wdc', email: 'rebota@alumna.dev', user_id: null, status: 'invited', created_at: new Date().toISOString() };
+  state.students.push(bouncedStudent);
+  const emailsBefore = state.emails.length;
+  const blockedAccess = await call('/api/admin/students', { method: 'POST', body: { action: 'send_access', id: bouncedStudent.id } });
+  assert.equal(blockedAccess.status, 502); assert.match(blockedAccess.json.detail, /bloqueado/i); assert.equal(state.emails.length, emailsBefore, 'una dirección bloqueada no recibe ni el acceso');
+
+  // Limpieza de los datos de esta prueba.
+  state.students = state.students.filter(s => ![E1, E2, E3, 'rebota@alumna.dev'].includes(s.email));
+  for (const email of [E1, E2, E3]) state.users.delete(email);
+  state.emailFlows.clear(); state.emailEvents = []; state.emailSuppressions.clear(); state.studentEmailPrefs = []; state.emailLog.length = 0; state.emails.length = 0; state.activity = state.activity.filter(a => a.student_id !== s1.id && a.student_id !== s2.id);
+  // Las llamadas de alumnas de este paso no deben dejar sus cookies en la sesión del operador.
+  delete jar.wdc_student_at; delete jar.wdc_student_rt;
 });
 await step('Avisos rápidos: consentimiento aparte, un correo con ofertas de su perfil, sin repetir, baja firmada y sin enviar a quien no lo activó', async () => {
   state.alertsMissing = false; state.alertPrefs = []; state.alertRows = []; state.emails.length = 0;
