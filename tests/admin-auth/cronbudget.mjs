@@ -43,8 +43,8 @@ t += 20_000; assert.equal(b.expired(), true); assert.equal(b.remaining(), 0);
 b.cut('apis'); b.cut('apis'); b.cut('vigencia'); assert.deepEqual(b.truncated, ['apis', 'vigencia'], 'cortes sin duplicar');
 assert.equal(B.timeLeft(undefined), Infinity); assert.equal(B.callTimeout(20000, 1_005_000, () => 1_000_000), 5000); assert.equal(B.callTimeout(20000, undefined), 20000);
 assert.ok(Number.isInteger(B.callTimeout(20000, 1_014_000.6667, () => 1_000_000)), 'AbortSignal.timeout exige un entero (fallo real con deadline fraccionario)');
-assert.equal(B.totalFromEnv({}), 45_000); assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: '25000' }), 25_000); assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: '90000' }), 45_000, 'fuera de rango: valor seguro');
-assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: 'x' }), 45_000);
+assert.equal(B.totalFromEnv({}), 46_000); assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: '25000' }), 25_000); assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: '90000' }), 46_000, 'fuera de rango: valor seguro');
+assert.equal(B.totalFromEnv({ CRON_BUDGET_MS: 'x' }), 46_000);
 console.log('PASS  reloj: fin por paso y global, recortes, cortes sin duplicar y límites de la variable');
 
 // 1b) Reserva para Apify (2026-11-28): el cron anotaba «0 de 15 arrancó · sin tiempo en el presupuesto» porque las etapas anteriores, con techos que
@@ -76,21 +76,28 @@ console.log('PASS  reloj: fin por paso y global, recortes, cortes sin duplicar y
     let now = 9_000_000; const c3 = () => now;
     const r = B.createBudget(40_000, c3);
     const plan = B.reservePlan(apify);
-    assert.equal(plan.start, (apify ? B.APIFY_RESERVE_MS : 0) + B.REVIEW_RESERVE_MS, 'al empezar se guardan Apify (si lanza) y la revisión');
+    assert.equal(plan.start, (apify ? B.APIFY_RESERVE_MS : 0) + B.REVIEW_RESERVE_MS + B.DETAIL_RESERVE_MS, 'al empezar se guardan Apify (si lanza), la revisión y el enriquecimiento');
     r.reserve(plan.start);
     now += r.remaining(); // las etapas gratuitas agotan todo lo que ven
-    r.reserve(plan.atApify); // turno de Apify: la revisión sigue guardada
-    assert.equal(r.remaining(), apify ? B.APIFY_RESERVE_MS : 0, 'Apify, vigencia y descripciones ven solo su parte');
+    r.reserve(plan.atApify); // turno de Apify: la revisión y el enriquecimiento siguen guardados
+    assert.equal(r.remaining(), apify ? B.APIFY_RESERVE_MS : 0, 'Apify y vigencia ven solo su parte');
     now += r.remaining(); // y también la agotan
+    r.reserve(plan.atDetail); // turno del enriquecimiento: recupera su parte; la revisión sigue guardada
+    assert.ok(r.remaining() >= B.DETAIL_RESERVE_MS, `el enriquecimiento arranca con ${r.remaining()} ms (antes: 0)`);
+    assert.ok(r.deadline(B.DETAIL_RESERVE_MS) <= r.end - B.REVIEW_RESERVE_MS, 'su fin no invade la revisión');
+    now += r.remaining();
     r.release(); // justo antes de la revisión
     assert.ok(r.remaining() >= B.REVIEW_RESERVE_MS, `la revisión arranca con ${r.remaining()} ms (antes: 0)`);
     assert.ok(r.remaining() >= B.MIN_STEP_MS, 'supera el mínimo de paso: no se salta');
   }
-  const atApify = src.indexOf('budget.reserve(reserve.atApify)'), release = src.lastIndexOf('budget.release()'), auto = src.indexOf('await runAutoReview(');
+  const atApify = src.indexOf('budget.reserve(reserve.atApify)'), atDetail = src.indexOf('budget.reserve(reserve.atDetail)'), detailCall = src.indexOf('await enrichDescriptions('), release = src.lastIndexOf('budget.release()'), auto = src.indexOf('await runAutoReview(');
   assert.ok(src.includes('budget.reserve(reserve.start)'), 'el cron reserva con el plan al empezar');
   assert.ok(atApify > 0 && atApify < auto, 'en el turno de Apify mantiene la reserva de la revisión (antes la soltaba entera)');
+  assert.ok(atDetail > atApify && atDetail < detailCall, 'el enriquecimiento recupera su reserva justo antes de leer');
+  assert.ok(detailCall < release && release < auto, 'la revisión conserva la suya hasta el final');
   assert.ok(release > atApify && release < auto, 'la libera justo antes de juzgar');
   assert.ok(/id: 'auto_review'/.test(src), 'la revisión deja su etapa en el registro (hoy no había forma de ver que no corrió)');
+  assert.ok(/id: 'detail'/.test(src), 'el enriquecimiento deja su etapa con checked/enriched/truncated');
   console.log('PASS  reserva de la revisión: con o sin Apify, la revisión arranca con ≥ 6 s aunque las etapas previas agoten su parte; y deja rastro');
 }
 console.log('PASS  reserva: las etapas previas no se comen el tiempo de Apify, y liberada se recupera entera');

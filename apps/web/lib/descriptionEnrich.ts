@@ -22,7 +22,7 @@ const STATUSES = 'draft,needs_review,approved';
 // Enlaces que nunca llevan a la ficha (una búsqueda de Google Jobs): no se pide nada, se declara el motivo.
 const NO_DETAIL_HOST = /(^|\.)google\.[a-z.]+$/i;
 
-type Row = { id: string; title: string; company: string | null; location: string | null; salary: string | null; description: string | null; posted_at: string | null; url: string; editorial_status: string; auto_review: { why?: string } | null; raw: Record<string, unknown> | null };
+type Row = { id: string; title: string; company: string | null; location: string | null; salary: string | null; description: string | null; posted_at: string | null; url: string; editorial_status: string; auto_review: { why?: string } | null; raw: Record<string, unknown> | null; score: number | null };
 
 /** Intentos hechos (la marca antigua `detail_checked_at` sin contador cuenta como 1). */
 export const attemptsOf = (raw: Record<string, unknown> | null): number => Number(raw?.detail_attempts ?? (raw?.detail_checked_at ? 1 : 0)) || 0;
@@ -50,9 +50,22 @@ export async function enrichDescriptions(deps: { deadline?: number; max?: number
   const now = encodeURIComponent(new Date().toISOString());
   // Ofertas vivas con perfil comercial y sin descripción útil, en borrador, en la cola humana o ya publicadas. Se piden más filas de las que se leen porque
   // las que no tocan todavía (reintento a las 24 h, 3 intentos agotados) se saltan.
-  const response = await serviceRest(`external_offers?org_id=eq.${ORG}&editorial_status=in.(${STATUSES})&expires_at=gt.${now}&role=not.is.null&or=(description.is.null,description.eq.)&select=id,title,company,location,salary,description,posted_at,url,editorial_status,auto_review,raw&order=score.desc.nullslast&limit=${max * 5}`);
-  const rows = response.ok ? await response.json().catch(() => null) as Row[] | null : null;
-  if (!Array.isArray(rows)) return { ...out, truncated: true };
+  // Dos consultas: (1) sin descripción o vacía; (2) descripción corta (1-39), que antes no entraba nunca. PostgREST no filtra por
+  // longitud, así que la corta se pide con una expresión regular; no va dentro de `or` porque la coma de `{1,39}` rompería la lista.
+  const base = `external_offers?org_id=eq.${ORG}&editorial_status=in.(${STATUSES})&expires_at=gt.${now}&role=not.is.null`;
+  const select = 'select=id,title,company,location,salary,description,posted_at,url,editorial_status,auto_review,raw,score';
+  const order = `order=score.desc.nullslast&limit=${max * 5}`;
+  const queries = [
+    `${base}&or=(description.is.null,description.eq.)&${select}&${order}`,
+    `${base}&description=imatch.^.{1,${SHORT - 1}}$&${select}&${order}`,
+  ];
+  const lists = (await Promise.all(queries.map(q => serviceRest(q).then(r => (r.ok ? r.json().catch(() => null) : null)).catch(() => null))))
+    .filter((list): list is Row[] => Array.isArray(list));
+  if (!lists.length) return { ...out, truncated: true };
+  const seen = new Set<string>();
+  const rows = lists.flat()
+    .filter(row => (seen.has(row.id) ? false : (seen.add(row.id), true)))
+    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
   for (const row of rows) {
     if (out.checked >= max) break;
     if (timeLeft(deps.deadline) < 4_000) { out.truncated = true; break; }
