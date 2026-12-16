@@ -10,6 +10,7 @@ import { assessOffer } from '../../../../lib/offerRisk';
 import { offerTags } from '../../../../lib/offerTags';
 import { approvalsToday, approveTop, countsByStatus, listOffersPage, pausedSources, recentRuns, setSourceEnabled, setStatus, statsBySource, verifyOffer, type PageQuery } from '../../../../lib/external';
 import { DAILY_CAP, runAutoReview } from '../../../../lib/autoReview';
+import { reprocessOffers } from '../../../../lib/reprocessOffers';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -59,8 +60,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => ({})) as { action?: unknown; provider?: unknown; ids?: unknown; n?: unknown; filters?: Record<string, string> };
-  const { auth, error } = await gate(request, body.action === 'collect' || body.action === 'ai_review' || body.action === 'ai_undo' || body.action === 'auto_review');
+  const body = await request.json().catch(() => ({})) as { action?: unknown; provider?: unknown; ids?: unknown; n?: unknown; filters?: Record<string, string>; dry_run?: unknown; limit?: unknown; source?: unknown; after?: unknown };
+  const { auth, error } = await gate(request, body.action === 'collect' || body.action === 'ai_review' || body.action === 'ai_undo' || body.action === 'auto_review' || body.action === 'reprocess');
   if (error) return error;
   if (body.action === 'auto_review') {
     // Mismo camino que el cron, con su reloj y su tope: aprobar a mano desde el panel no gasta otra cuota.
@@ -86,6 +87,16 @@ export async function POST(request: NextRequest) {
       ...(fallback && out.length ? { fallback } : {}),
       ...((outcomes.some(o => o.truncated) || googleJobs?.truncated || fallback?.truncated) ? { truncated: true } : {}),
     });
+  }
+  if (body.action === 'reprocess') {
+    // Recalcular mercado/idioma/score de ofertas guardadas. En seco por defecto: solo escribe si se manda `dry_run: false`.
+    const source = typeof body.source === 'string' && /^[a-z0-9-]{2,40}$/.test(body.source) ? body.source : undefined;
+    if (body.source !== undefined && !source) return Response.json({ detail: 'Fuente no válida.' }, { status: 422 });
+    const limitNum = Number(body.limit);
+    const limit = Number.isFinite(limitNum) && limitNum >= 1 ? Math.min(Math.floor(limitNum), 500) : undefined;
+    const after = typeof body.after === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(body.after) ? body.after : undefined;
+    const summary = await reprocessOffers({ dryRun: body.dry_run !== false, limit, source, after, deadline: createBudget(45_000).deadline(42_000) });
+    return summary ? reply(auth!, summary) : Response.json({ detail: 'No se pudo leer las ofertas para reprocesar.' }, { status: 503 });
   }
   if (body.action === 'ai_review') return reply(auth!, await runAiReview({ deadline: createBudget(45_000).deadline(42_000), env: await envWithAiMode() }));
   if (body.action === 'ai_undo') return reply(auth!, { undone: await undoAiDecisions(auth!.admin.email) });

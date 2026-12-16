@@ -99,8 +99,10 @@ const realFetch = globalThis.fetch;
 let bodies = { adzuna: adzunaBody, jooble: joobleBody };
 globalThis.fetch = async (url, init) => {
   const target = String(url);
-  if (target.startsWith('https://api.adzuna.com') || target.startsWith('https://es.jooble.org')) {
-    const provider = target.includes('adzuna') ? 'adzuna' : 'jooble';
+  let host = '';
+  try { host = new URL(target).hostname; } catch { host = ''; }
+  if (host === 'api.adzuna.com' || host === 'es.jooble.org') {
+    const provider = host === 'api.adzuna.com' ? 'adzuna' : 'jooble';
     calls.push({ provider, target, init });
     return new Response(JSON.stringify(bodies[provider]), { status: 200, headers: { 'content-type': 'application/json' } });
   }

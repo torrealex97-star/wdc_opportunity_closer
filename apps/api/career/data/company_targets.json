@@ -673,7 +673,8 @@
   "careers_url": "https://www.hackaboss.com/ofertas-empleo",
   "priority": 2,
   "score": 2,
-  "monitoring": "careers_page"
+  "monitoring": "manual",
+  "note": "Revisada el 2026-12-15: la página incrusta un listado Softr (boost-talent.softr.app) sobre Airtable (base appSSbFMcIffZiKFV, tabla «Vacantes página web»); el HTML no trae ofertas y la API de Airtable exige clave. Queda en manual hasta tener clave o exportación CSV de esa vista; mientras tanto se cubre con InfoJobs y LinkedIn."
  },
  {
   "slug": "ebis-business-techschool",
@@ -697,7 +698,8 @@
   "careers_url": "https://www.infojobs.net/adalab/em-i10356555455554965100971018163596301058",
   "priority": 2,
   "score": 2,
-  "monitoring": "careers_page"
+  "monitoring": "manual",
+  "note": "Revisada el 2026-12-15: el perfil de InfoJobs no muestra enlaces de oferta legibles (0 enlaces); se retira de la vigilancia por página para no pedir una página sin ofertas. Las ofertas de Adalab en InfoJobs las recoge la fuente oficial de InfoJobs."
  },
  {
   "slug": "tripleten",
@@ -733,7 +735,8 @@
   "careers_url": "https://www.tecnoempleo.com/factoria-f5/re-195355",
   "priority": 2,
   "score": 1,
-  "monitoring": "careers_page"
+  "monitoring": "manual",
+  "note": "Revisada el 2026-12-15: el perfil de Tecnoempleo devuelve «0 Ofertas de Empleo»; se retira de la vigilancia por página hasta que publique ofertas."
  },
  {
   "slug": "conquista-tu-maternidad-s-l",

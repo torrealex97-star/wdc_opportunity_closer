@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, publicBaseUrl, withCookies } from '../../../../lib/adminAuth';
-import { inviteStudent, listStudents, removeStudent, setStudentStatus } from '../../../../lib/students';
+import { addStudents, inviteStudent, listStudents, removeStudent, sendStudentAccess, setStudentStatus } from '../../../../lib/students';
 import { listOrgApplicationStatuses } from '../../../../lib/applications';
 import { periodDays, readActivity, summarize, type ActivityRow } from '../../../../lib/studentActivity';
 import { directReview, idleNudge } from '../../../../lib/studentRetention';
@@ -55,7 +55,24 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const { auth, error } = await gate(request, true);
   if (error) return error;
-  const body = await request.json().catch(() => ({})) as { email?: unknown };
+  const body = await request.json().catch(() => ({})) as { email?: unknown; emails?: unknown; action?: unknown; id?: unknown };
+  // «Enviar acceso» a una alumna que ya está en la lista (crea el usuario de Auth si falta y manda el enlace).
+  if (body.action === 'send_access') {
+    if (typeof body.id !== 'string') return Response.json({ detail: 'Falta la alumna.' }, { status: 422 });
+    const out = await sendStudentAccess(body.id, `${publicBaseUrl(request)}/alumna/reset`);
+    if (out.missing) return Response.json({ detail: out.detail }, { status: 404 });
+    if (out.paused) return Response.json({ detail: out.detail }, { status: 409 });
+    return reply(auth!, { ok: out.ok, email_sent: out.ok, detail: out.detail }, out.ok ? 200 : 502);
+  }
+  // Alta por lotes: solo crea los accesos (no envía correos; cada alumna puede pedir su enlace o el panel lo manda).
+  if (Array.isArray(body.emails)) {
+    const out = await addStudents(body.emails, auth!.admin.email);
+    if (!out.ok) {
+      const status = out.detail === 'No hay emails válidos.' ? 422 : 503;
+      return Response.json({ detail: out.detail, ...out }, { status });
+    }
+    return reply(auth!, { ok: true, added: out.added, duplicates: out.duplicates, invalid: out.invalid }, 201);
+  }
   const out = await inviteStudent(body.email, auth!.admin.email, `${publicBaseUrl(request)}/alumna/reset`);
   return out.ok ? reply(auth!, { ok: true, email_sent: out.emailSent === true }, 201) : Response.json({ detail: out.detail }, { status: out.detail?.includes('no válido') ? 422 : 409 });
 }

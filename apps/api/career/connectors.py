@@ -18,8 +18,17 @@ class ProviderError(Exception):
     pass
 
 
+SENSITIVE_PARAM_KEYS = {"api_key", "apikey", "key", "token", "access_token"}
+
+
+def cache_key(url: str, params: dict | None) -> str:
+    """Clave de caché sin secretos: la clave de API no se resume ni se guarda."""
+    safe = {k: ("***" if str(k).lower() in SENSITIVE_PARAM_KEYS else v) for k, v in (params or {}).items()}
+    return hashlib.blake2b((url + json.dumps(safe, sort_keys=True)).encode(), digest_size=32).hexdigest()
+
+
 async def fetch(url: str, params: dict | None = None, ttl: int = 900, user_agent: str | None = None) -> str:
-    key = hashlib.sha256((url + json.dumps(params, sort_keys=True)).encode()).hexdigest()
+    key = cache_key(url, params)
     with connect() as db:
         cached = db.execute("SELECT payload FROM provider_cache WHERE key=? AND expires_at>?", (key, time.time())).fetchone()
     if cached:

@@ -12,7 +12,7 @@ node tests/withdraw-preview.mjs
 export PORT=3199
 SUPABASE_URL=http://127.0.0.1:8791 SUPABASE_PUBLISHABLE_KEY=anon-key SUPABASE_SERVICE_ROLE_KEY=service-key \
 CAREER_ENGINE_URL=http://127.0.0.1:8792 CAREER_ADMIN_TOKEN=engine-token ADMIN_PUBLIC_URL=https://app.test.dev \
-URL_GUARD_TEST_ALLOW=127.0.0.1:8792 STUDENT_ALERTS_ENABLED=1 ALERTS_SECRET=alerts-secret-0123456789abcdef STUDENT_AUTH_CACHE_MS=0 APIFY_MONTHLY_BUDGET_USD=5 INGEST_TOKEN=ingest-token-0123456789abcdef0123 CRON_SECRET=cron-secret-0123456789 INFOJOBS_API_BASE=http://127.0.0.1:8791 ADZUNA_API_BASE=http://127.0.0.1:8791 JOOBLE_API_BASE=http://127.0.0.1:8791 APIFY_API_BASE=http://127.0.0.1:8791 SERPAPI_API_BASE=http://127.0.0.1:8791 BRIGHTDATA_API_BASE=http://127.0.0.1:8791 BRIGHTDATA_PROBE_WAITS_MS=300,300 SERPAPI_JOBS_MAX_DORKS=0 COMPANY_PAGES_MAX=0 COMPANY_REVIEW_FIXTURE="$PWD/tests/fixtures/bastida-careers.html" GROQ_API_BASE=http://127.0.0.1:8791 OPENAI_API_BASE=http://127.0.0.1:8791 RESEND_API_BASE=http://127.0.0.1:8791 \
+URL_GUARD_TEST_ALLOW=127.0.0.1:8792 STUDENT_ALERTS_ENABLED=1 ALERTS_SECRET=alerts-secret-0123456789abcdef RESEND_WEBHOOK_SECRET=whsec_MDEyMzQ1Njc4OWFiY2RlZmdoaWprbA== STUDENT_AUTH_CACHE_MS=0 APIFY_MONTHLY_BUDGET_USD=5 INGEST_TOKEN=ingest-token-0123456789abcdef0123 CRON_SECRET=cron-secret-0123456789 INFOJOBS_API_BASE=http://127.0.0.1:8791 ADZUNA_API_BASE=http://127.0.0.1:8791 JOOBLE_API_BASE=http://127.0.0.1:8791 APIFY_API_BASE=http://127.0.0.1:8791 SERPAPI_API_BASE=http://127.0.0.1:8791 BRIGHTDATA_API_BASE=http://127.0.0.1:8791 BRIGHTDATA_PROBE_WAITS_MS=300,300 SERPAPI_JOBS_MAX_DORKS=0 COMPANY_PAGES_MAX=0 COMPANY_REVIEW_FIXTURE="$PWD/tests/fixtures/bastida-careers.html" GROQ_API_BASE=http://127.0.0.1:8791 OPENAI_API_BASE=http://127.0.0.1:8791 RESEND_API_BASE=http://127.0.0.1:8791 \
   npx --no-install next start apps/web --hostname 127.0.0.1 --port "$PORT" > /tmp/admin-auth-next.log 2>&1 &
 NEXT_PID=$!
 trap 'kill $NEXT_PID 2>/dev/null || true' EXIT
@@ -41,6 +41,10 @@ node tests/admin-auth/urlsubstring.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/autoreview.mjs
 # Auditoría del catálogo (SOLO LECTURA): lo ya aprobado que la regla retiraría, con su motivo y sin escribir nada.
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/ruleaudit.mjs
+# Reproceso de ofertas guardadas: recalcula mercado/idioma/score en seco o aplicado, sin tocar el estado editorial.
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/reprocess.mjs
+# Botón de Fuentes: reproceso en seco y aplicado por lotes con el cursor, nunca con estado editorial.
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/reprocess-run.mjs
 # Diccionario único de estados y dueños de cada cifra: ninguna pantalla re-evalúa la definición.
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/offerstates.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/metrics.mjs
@@ -86,6 +90,10 @@ node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/spendpace.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/employer.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/alerts.mjs
+# Plantillas de correo editables: motor puro, variables, validación, valores por defecto y datos de ejemplo.
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/email-templates.mjs
+# Bloques visuales, salud de correo, webhook firmado y recordatorios con baja.
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/email-flows.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/apifyerror.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/commandcenter.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/runoutcome.mjs
@@ -120,6 +128,8 @@ node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/tavily.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/brightdatafeeds.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/apify-inputs.mjs
+# Cascada de Upwork: la receta que arranca de verdad y su repuesto llevan el filtro de España + LatAm.
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/apify-upwork-cascade.mjs
 # Sonda de páginas de empleo: filtros de URL y lista semilla del motor (la lectura real va aparte).
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/probe-company-pages.mjs
 # Panel: los conectores del motor se cruzan con el catálogo por portal (Himalayas no es «fuera del cloud»).
