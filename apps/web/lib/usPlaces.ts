@@ -107,7 +107,8 @@ const FOREIGN_PLACES = [
   'australia', 'new zealand', 'nueva zelanda', 'tbilisi', 'india', 'pakistan', 'bangladesh', 'sri lanka', 'nepal', 'philippines', 'filipinas', 'indonesia', 'malaysia', 'malasia',
   'vietnam', 'thailand', 'tailandia', 'cambodia', 'myanmar', 'singapore', 'singapur', 'china', 'hong kong', 'macau', 'taiwan', 'japan', 'japon', 'south korea', 'corea del sur',
   'mongolia', 'kazakhstan', 'uzbekistan', 'armenia', 'azerbaijan', 'turkey', 'turquia', 'israel', 'qatar', 'kuwait', 'bahrain', 'oman', 'jordan', 'lebanon', 'iraq', 'iran',
-  'united arab emirates', 'uae', 'emiratos arabes unidos', 'saudi arabia', 'arabia saudi', 'egypt', 'egipto', 'morocco', 'marruecos', 'algeria', 'argelia', 'tunisia',
+  // Emiratos Árabes Unidos (Dubái) no se descarta por ubicación: una oferta en español allí es buena oferta (orden del propietario, 2026-12-16).
+  'saudi arabia', 'arabia saudi', 'egypt', 'egipto', 'morocco', 'marruecos', 'algeria', 'argelia', 'tunisia',
   'south africa', 'sudafrica', 'nigeria', 'kenya', 'ghana', 'ethiopia', 'uganda', 'tanzania', 'zimbabwe', 'zambia', 'cameroon', 'senegal', 'mozambique', 'angola', 'botswana', 'namibia',
 ] as const;
 export const FOREIGN_PLACE_SET = new Set<string>(FOREIGN_PLACES.map(normForeign));
