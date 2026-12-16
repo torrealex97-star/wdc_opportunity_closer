@@ -1,7 +1,8 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
 branch: fix/ubicacion-canada-andorra-20261216
+pr: 270
 touches: apps/web/lib/usPlaces.ts, apps/web/lib/market.ts, apps/web/lib/offerScore.ts, tests/admin-auth/market.mjs, tests/admin-auth/freelance.mjs, tests/admin-auth/reprocess.mjs, tests/admin-auth/flow.mjs, docs/STATUS.md
 date: 2026-12-16
 ---
