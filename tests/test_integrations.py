@@ -282,3 +282,14 @@ def test_migration_backfills_legacy_provider_without_rewriting_raw(api):
     assert client.get('/v1/ai/analyses/' + record['id']).json()['provider'] == 'openai'
     with connect() as db:
         assert [tuple(row) for row in db.execute('SELECT * FROM raw_items')] == raws
+
+
+def test_facebook_group_url_exige_el_host_exacto():
+    """Un `/groups/` en la ruta no basta: el host tiene que ser facebook.com."""
+    from career.integrations import is_facebook_group_url
+    assert is_facebook_group_url('https://www.facebook.com/groups/closers') is True
+    assert is_facebook_group_url('https://m.facebook.com/groups/closers?ref=1') is True
+    assert is_facebook_group_url('https://evil.com/groups/closers') is False
+    assert is_facebook_group_url('https://facebook.com.evil.com/groups/closers') is False
+    assert is_facebook_group_url('https://evil.com/?next=/groups/closers') is False
+    assert is_facebook_group_url('https://www.facebook.com/closers') is False
