@@ -1,7 +1,8 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
 branch: fix/ubicacion-dubai-20261216
+pr: 271
 touches: apps/web/lib/usPlaces.ts, tests/admin-auth/market.mjs, docs/STATUS.md, docs/handoff/archive/2026-12.md
 date: 2026-12-16
 ---
