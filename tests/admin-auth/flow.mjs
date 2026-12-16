@@ -1121,7 +1121,7 @@ await step('Waterfall: el cron para al cumplir el objetivo y lo declara; con hue
   assert.equal(stopped.json.waterfall.target, 0); assert.equal(stopped.json.waterfall.gap_before, 0);
   // «unlocker» (páginas de empleo de empresas) lee gratis aunque el objetivo esté cumplido; lo que no puede hacer es pagar.
   // «auto_review» (2026-12-02) es la revisión por reglas: no gasta y corre siempre que haya reloj; no es una etapa de pago.
-  const paidStages = stopped.json.waterfall.stages.filter(s => s.id !== 'unlocker' && s.id !== 'auto_review');
+  const paidStages = stopped.json.waterfall.stages.filter(s => s.id !== 'unlocker' && s.id !== 'auto_review' && s.id !== 'detail');
   const review = stopped.json.waterfall.stages.find(s => s.id === 'auto_review');
   assert.ok(review && /juzgada\(s\)/.test(review.why), `la revisión deja su etapa en el registro del cron: ${JSON.stringify(review)}`);
   const detailStage = stopped.json.waterfall.stages.find(s => s.id === 'detail');
