@@ -928,7 +928,7 @@ await step('privacidad: página pública con borrador visible, sin inventar dato
   const html = await res.text();
   for (const t of ['Borrador pendiente de revisión legal', 'No enviamos tu perfil, tu CV ni tus datos de contacto a modelos de inteligencia artificial', 'No subimos ni guardamos tu vídeo', 'No guardamos el texto de tus conversaciones', 'Groq', 'Práctica por voz (cuando se active)', 'v3-borrador', '[pendiente de completar]']) assert.ok(html.includes(t), t);
   assert.ok(!html.includes('No enviamos tus datos personales a modelos de inteligencia artificial'), 'ya no afirma algo falso: el texto de la sala sí va al proveedor de IA');
-  assert.ok(!/undefined|null/.test(html.replace(/<script[\s\S]*?<\/script>/g, '')), 'sin valores vacíos visibles');
+  assert.ok(!/undefined|null/.test(html.replace(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>/gi, '')), 'sin valores vacíos visibles');
   assert.equal(res.headers.get('x-frame-options'), 'DENY');
 });
 await step('términos y condiciones: página pública, borrador visible y sin promesas de resultados', async () => {
@@ -936,7 +936,7 @@ await step('términos y condiciones: página pública, borrador visible y sin pr
   const html = await res.text();
   for (const t of ['Borrador pendiente de revisión legal', 'No garantizamos resultados', 'no es una certificación oficial ni un título', 'Eres tú quien revisa, completa y envía', 'v1-borrador', '[pendiente de completar]', 'Pendiente de revisión legal']) assert.ok(html.includes(t), t);
   assert.ok(!/2\.000|2000 ?€|en 90 días/.test(html), 'no promete ingresos ni plazos');
-  assert.ok(!/undefined|null/.test(html.replace(/<script[\s\S]*?<\/script>/g, '')), 'sin valores vacíos visibles');
+  assert.ok(!/undefined|null/.test(html.replace(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>/gi, '')), 'sin valores vacíos visibles');
   assert.equal(res.headers.get('x-frame-options'), 'DENY');
   assert.ok((await (await fetch(BASE + '/privacidad')).text()).includes('href="/terminos"'), 'la privacidad enlaza los términos');
 });
@@ -944,7 +944,7 @@ await step('voz: cookies (borrador, sin banner), términos y privacidad con el l
   const cookies = await fetch(BASE + '/cookies'); assert.equal(cookies.status, 200);
   const html = await cookies.text();
   for (const t of ['Borrador pendiente de revisión legal', 'wdc_student_at', 'wdc_admin_at', 'no usa cookies de publicidad', 'v1-borrador']) assert.ok(html.includes(t), t);
-  assert.ok(!/undefined|null/.test(html.replace(/<script[\s\S]*?<\/script>/g, '')), 'sin valores vacíos visibles');
+  assert.ok(!/undefined|null/.test(html.replace(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>/gi, '')), 'sin valores vacíos visibles');
   assert.equal(cookies.headers.get('x-frame-options'), 'DENY');
   for (const page of ['/terminos', '/privacidad']) { const text = await (await fetch(BASE + page)).text(); assert.ok(text.includes('10 minutos'), `${page}: dice el límite de voz`); assert.ok(text.includes('href="/cookies"'), `${page}: enlaza cookies`); }
   assert.ok((await (await fetch(BASE + '/privacidad')).text()).includes('ElevenLabs, OpenAI y Deepgram'), 'la privacidad nombra los candidatos sin darlos por elegidos');
