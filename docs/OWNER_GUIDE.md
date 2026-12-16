@@ -129,7 +129,7 @@ git push origin --delete \
 **Enlaces**: [Precios](https://resend.com/pricing) · [Dominios](https://resend.com/domains) · [API keys](https://resend.com/api-keys) · [Correo entrante](https://resend.com/docs/dashboard/receiving/introduction) · [Webhook email.received](https://resend.com/docs/webhooks/emails/received) · [migración del aviso](https://github.com/torrealex97-star/closer-ia-ops/blob/main/supabase/migrations/20261029_engine_alerts.sql) · [prueba de BD del aviso](https://github.com/torrealex97-star/closer-ia-ops/blob/main/tests/db/engine_alerts.sql) · [ADR-016](https://github.com/torrealex97-star/closer-ia-ops/blob/main/docs/decisions/ADR-016-avisos-del-motor-por-correo.md)
 1. Mira el plan: gratis = 3.000 correos/mes y 100/día, y lo **recibido cuenta igual** que lo enviado (según su documentación). ⚠️ Confirma cifras vigentes.
    **Comprueba**: que el plan que enseña la página cubre lo que vas a enviar. El tope es de la **cuenta**, no de cada dominio.
-2. **Domains → Add Domain**: `careers.womendigitalclosers.com` (o el subdominio que decidas). Copia los registros DNS (SPF, DKIM y MX para recibir) a tu proveedor de DNS y pulsa **Verify**.
+2. **Domains → Add Domain**: `womendigitalclosers.com` (el remitente de la app es `oportunidades@app.womendigitalclosers.com`). Copia los registros DNS (SPF, DKIM y MX para recibir) a tu proveedor de DNS y pulsa **Verify**.
    **Comprueba**: ⚠️ el dominio aparece «Verified» y los tres registros en verde. Si tu DNS es Cloudflare, ⚠️ déjalos en «DNS only», no en «Proxied».
 3. **API Keys → Create API Key**: «Sending access» para empezar; cópiala (se muestra una vez).
    **Comprueba**: ⚠️ la lista enseña la clave con su permiso y su fecha. Si la pierdes, crea otra y borra la vieja: no hay forma de volver a verla.
@@ -139,8 +139,8 @@ git push origin --delete \
    **Comprueba** en el SQL Editor: `select to_regclass('public.engine_alerts');` devuelve la tabla (si devuelve `null`, la migración no está).
 6. ✅ **Prueba de BD pasada**: `tests/db/engine_alerts.sql` corrió con `BEGIN…ROLLBACK` sin ningún `FALLO` y dejó 0 filas.
    **Comprueba** ahora: `select count(*) from public.engine_alerts;`. Las filas que haya son avisos **reales** ya registrados, no restos de la prueba.
-7. **Remitente**: por defecto se usa `onboarding@resend.dev`, que Resend solo deja escribir al correo de tu propia cuenta. Con el dominio verificado, añade en Vercel `RESEND_FROM=avisos@careers.womendigitalclosers.com` y haz redeploy.
-   **Comprueba**: tras el redeploy, el correo de prueba sale con ese remitente. Si Resend lo rechaza, el dominio aún no está verificado: vuelve al paso 2.
+7. **Remitente**: los correos de la app salen de `oportunidades@app.womendigitalclosers.com`. Verifica ese dominio en Resend (paso 2); `RESEND_FROM` es opcional y solo sirve para cambiarlo.
+   **Comprueba**: en Correos del panel, «Sale desde» muestra ese remitente y el correo de prueba sale con él. Si Resend lo rechaza, el dominio aún no está verificado: vuelve al paso 2.
 8. **Pruébalo**: en Panel, si el motor está mal verás la banda con «Comprobar ahora»; al pulsarlo se registra la comprobación y, si toca, sale el correo. La pantalla dice a quién se envió o por qué no.
    **Comprueba**: la fila nueva en `public.engine_alerts` y el correo en tu bandeja. Va **solo al propietario** de la lista de usuarios del panel, nunca a alumnas; si no llega, la pantalla del aviso dice la causa.
 9. **Frecuencia**: la comprobación va con la recogida diaria (06:00 UTC). Con **Vercel Pro** se puede pasar a cada hora: pídemelo y añado la entrada del cron (el plan gratuito solo admite crons diarios).

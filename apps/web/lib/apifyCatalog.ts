@@ -39,6 +39,12 @@ export type Portal = {
   inputTemplate?: Record<string, unknown>;
 };
 
+// Países admitidos por los buscadores de Upwork: España + LatAm hispana (esquemas públicos leídos el 2026-12-15).
+const UPWORK_LOCATIONS = [
+  'Spain', 'Mexico', 'Colombia', 'Argentina', 'Chile', 'Peru', 'Ecuador', 'Venezuela', 'Uruguay', 'Paraguay',
+  'Bolivia', 'Guatemala', 'Costa Rica', 'Panama', 'Dominican Republic', 'Puerto Rico', 'Honduras', 'El Salvador', 'Nicaragua', 'Cuba',
+] as const;
+
 const CURATED: Portal[] = [
   {
     // Indeed: las tres recetas están auditadas (`apps/api/career/source_audit.json`) y su esquema se leyó en la página pública de
@@ -157,15 +163,18 @@ const CURATED: Portal[] = [
     // Upwork: proyectos freelance de closer/setter/cold calling (cuentan igual que un empleo, decisión del dueño 2026-11-23). Una
     // ejecución = un término, rotando por día. `cookies` y `sessionToken` se dejan VACÍOS (ADR-011: nunca credenciales de cuentas).
     // El presupuesto de un proyecto no es un sueldo (P04B). Esquemas leídos en la página pública de entrada (2026-11-23).
+    // 2026-12-15: la descripción ya llega al 100 % y las aprobadas seguían en 1-5 por pasada; la causa medida era el alcance (inglés, fuera de
+    // España y LatAm). Se buscan términos en español e inglés y las dos recetas filtran por país (España + LatAm hispana):
+    // `location` es una lista de países en ambos esquemas, así que da igual cuál arranque primero en la cascada.
     id: 'upwork', source: 'apify-upwork', name: 'Upwork', maxItems: 50, testItems: 10, query: 'sales closer',
-    queries: ['sales closer', 'appointment setter', 'cold caller', 'high ticket closer', 'cold calling', 'setter'],
+    queries: ['sales closer', 'closer de ventas', 'appointment setter', 'setter de ventas', 'cold caller'],
     plain: 'Proyectos freelance de closer, setter y cold calling en Upwork. El presupuesto es por proyecto, no un sueldo.',
     caution: 'Upwork limita el uso automático en sus condiciones. Se busca poco volumen y nunca con cuentas ni cookies (ADR-011).',
     recipes: [
       { actor: 'neatrat/upwork-job-scraper', name: 'Buscador de Upwork A',
-        inputTemplate: { query: '{{query}}', pagesToScrape: 1, perPage: 20, maxJobAge: 7 } },
+        inputTemplate: { query: '{{query}}', location: [...UPWORK_LOCATIONS], pagesToScrape: 1, perPage: 20, maxJobAge: 7 } },
       { actor: 'blackfalcondata/upwork-scraper', name: 'Buscador de Upwork B',
-        inputTemplate: { query: '{{query}}', maxResults: '{{max_items}}', compact: false, skipReposts: true } }, // 2026-12-08: experimento, `compact: true` dejaba las 100 filas sin descripción; vuelta atrás: volver a true
+        inputTemplate: { query: '{{query}}', location: [...UPWORK_LOCATIONS], maxResults: '{{max_items}}', compact: false, skipReposts: true } }, // 2026-12-08: `compact: false` para que llegue la descripción; 2026-12-15: `location` acota a España + LatAm hispana
     ],
   },
   {
@@ -289,6 +298,10 @@ const OVERRIDES: Record<string, { countries?: string[]; add?: Recipe[]; last?: R
   // 3,5 USD por pasada y solo el tope de 2 USD por ejecución lo cortaría a mitad. 10 publicaciones ≈ 0,35 USD.
   skool: { last: [{ actor: 'crustapi/skool-content-scraper', name: 'Buscador de Skool de repuesto',
     inputTemplate: { startUrls: '{{start_urls_text}}', scrapePosts: true, scrapeMembers: false, scrapeComments: false, scrapeClassroom: false, maxPosts: 10 } }], recipes: {} },
+  // Telegram: sin `collectMessages` ni `scrapeLastNDays` el actor devolvía fichas de perfil (username/fullName/bio) sin título ni enlace;
+  // ahora se le piden mensajes de los últimos 7 días de los canales de «Direcciones a vigilar». El esquema del actor declara
+  // `scrapeLastNDays` como integer (15-dic verificado en `https://apify.com/tri_angle/telegram-scraper/input-schema`), no texto.
+  telegram: { recipes: { 'tri_angle/telegram-scraper': { profiles: '{{target_names}}', collectMessages: true, scrapeLastNDays: 7 } } },
 };
 const withOverrides = (p: Portal): Portal => {
   const o = OVERRIDES[p.id]; if (!o) return p;

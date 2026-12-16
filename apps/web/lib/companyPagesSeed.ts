@@ -11,9 +11,6 @@ export const COMPANY_PAGES_SEED: readonly CompanyPageSeed[] = [
   { slug: "le-wagon", name: "Le Wagon", monitoring: "ats_page", url: "https://lewagon.teamtailor.com/jobs" },
   { slug: "big-school", name: "BIG school", monitoring: "careers_page", url: "https://thebigschool.com/carreras/" },
   { slug: "medical-hair", name: "Medical Hair", monitoring: "careers_page", url: "https://www.medicalhair.es/trabaja-con-nosotros/" },
-  { slug: "hack-a-boss", name: "HACK A BOSS", monitoring: "careers_page", url: "https://www.hackaboss.com/ofertas-empleo" },
-  { slug: "adalab", name: "Adalab", monitoring: "careers_page", url: "https://www.infojobs.net/adalab/em-i10356555455554965100971018163596301058" },
   { slug: "tripleten", name: "TripleTen", monitoring: "ats_page", url: "https://www.comeet.com/jobs/tripleten/98.008" },
   { slug: "conquer-blocks-conquerx", name: "Conquer Blocks / ConquerX", monitoring: "careers_page", url: "https://www.conquerx.com/en/unete-a-nosotros" },
-  { slug: "factoria-f5", name: "Factoría F5", monitoring: "careers_page", url: "https://www.tecnoempleo.com/factoria-f5/re-195355" },
 ];
