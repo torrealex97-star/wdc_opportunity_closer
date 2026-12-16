@@ -20,7 +20,8 @@ def test_module_is_regenerated():
 
 def test_only_public_watched_pages_without_repeats():
     rows = build()
-    assert len(rows) >= 10, 'la semilla trae al menos una decena de páginas de empleo'
+    # 2026-12-15: Adalab, Factoría F5 y HACK A BOSS pasaron a manual tras medir 0 ofertas legibles; quedan 9 páginas verificadas.
+    assert len(rows) >= 9, 'la semilla trae al menos 9 páginas de empleo verificadas'
     urls = [row['url'] for row in rows]
     assert len(urls) == len(set(urls))
     for row in rows:
