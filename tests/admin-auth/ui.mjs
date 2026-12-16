@@ -119,7 +119,7 @@ await step('Fuentes: control de fuentes con titular «X de N», estados medidos 
 await step('Menú en cuatro módulos: un botón por módulo, sus pantallas como pestañas, y «Equipo» aparte', async () => {
   const nav = page.getByRole('navigation', { name: 'Secciones del panel' });
   for (const module of ['Centro de mando', 'Bandeja de revisión', 'Motor de fuentes', 'Reglas e infraestructura', 'Voz']) await nav.getByRole('button', { name: module, exact: true }).waitFor();
-  assert.equal(await nav.getByRole('button').count(), 5 + 3, 'cinco módulos (Voz aparte) y las tres secciones de Equipo, no trece destinos sueltos');
+  assert.equal(await nav.getByRole('button').count(), 5 + 4, 'cinco módulos (Voz aparte) y las cuatro secciones de Equipo, no trece destinos sueltos');
   // Un módulo abre su primera pantalla y enseña las demás como pestañas.
   await nav.getByRole('button', { name: 'Bandeja de revisión', exact: true }).click();
   const tabs = page.getByRole('tablist', { name: 'Pantallas de Bandeja de revisión' });
@@ -362,6 +362,7 @@ await step('Fuentes: cualificación por fuente con ventana, motivos y tendencia'
   const panel = page.getByTestId('qualification');
   await panel.waitFor();
   // El embudo se pinta UNA vez en Fuentes, en «Cómo va la selección», y aquí no se repite como tarjetas.
+  await page.getByTestId('cc-funnel').waitFor();
   assert.equal(await page.getByTestId('cc-funnel').count(), 1, 'un solo embudo en la pantalla');
   assert.equal(await panel.locator('.dash-kpi').count(), 0, 'la cualificación no repite las cifras del embudo');
   assert.match(await panel.getByTestId('qualification-totals-note').innerText(), /recibidas en los últimos 7 días antes de deduplicar/);
@@ -764,6 +765,107 @@ await step('avisos del motor: aparece en CUALQUIER pestaña, con su causa, sin t
   await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
   await page.getByTestId('engine-alert').waitFor({ state: 'detached', timeout: 8000 });
   assert.equal(await page.getByTestId('engine-alert').count(), 0);
+});
+
+await step('Correos: editor por bloques sin HTML, aviso del motor marcado interno, flujos y salud con métricas', async () => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openTab(page, 'emails');
+  await page.getByTestId('emails-tab').waitFor();
+  await page.getByTestId('email-block-editor').waitFor();
+  assert.ok(await page.locator('.email-block-handle').count() >= 3, 'bloques reordenables con arrastrar y soltar');
+  const beforeBlocks = await page.locator('.email-block-card').count();
+  await page.locator('.email-block-palette button', { hasText: 'Párrafo' }).click();
+  assert.equal(await page.locator('.email-block-card').count(), beforeBlocks + 1, 'añadir un bloque desde la paleta');
+  // El aviso del motor se marca como interno y el HTML queda en modo avanzado (no a la vista por defecto).
+  await page.getByRole('tab', { name: 'Aviso del motor' }).click();
+  await page.getByText(/Correo interno:/).waitFor();
+  assert.equal(await page.getByLabel('Diseño HTML').count(), 0, 'el HTML no es lo primero que se ve');
+  await page.getByRole('button', { name: 'HTML avanzado' }).click();
+  await page.getByLabel('Diseño HTML').waitFor();
+  await page.getByRole('button', { name: 'Editor visual' }).click();
+  // Flujos: el de recordatorios existe, se activa y se guarda.
+  await page.getByTestId('emails-section-flows').click();
+  const remindersFlow = page.getByTestId('flow-reminders');
+  await remindersFlow.waitFor();
+  assert.match(await remindersFlow.innerText(), /Recordatorios de práctica/);
+  const toggle = remindersFlow.getByRole('checkbox');
+  assert.equal(await toggle.isChecked(), false, 'los recordatorios nacen apagados');
+  await toggle.check();
+  await remindersFlow.getByRole('button', { name: /Guardar flujo/ }).click();
+  await page.getByRole('status').filter({ hasText: /Flujo «Recordatorios de práctica» guardado/ }).waitFor();
+  // Salud: KPIs visibles y sin desbordar en móvil.
+  await page.getByTestId('emails-section-health').click();
+  await page.getByTestId('emails-health').waitFor();
+  assert.match(await page.getByTestId('emails-health').innerText(), /Métricas de correo/);
+  for (const id of ['health-sent', 'health-failed', 'health-bounces', 'health-complaints', 'health-suppressed']) await page.getByTestId(id).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Correos sin scroll horizontal en móvil');
+  await page.setViewportSize({ width: 1280, height: 900 });
+});
+
+await step('Fuentes: el propietario ve «Reprocesar en seco»; cancelar no aplica y confirmar aplica por lotes con cursor sin estado editorial', async () => {
+  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+  const calls = [];
+  const fixture = over => ({ dry_run: true, scanned: 2, truncated: false, next_after: null, changed: 1, updated: 0, failed_writes: 0,
+    by_change: { market: 1 }, by_source: { 'apify-upwork': 1 },
+    samples: [{ id: 'rp-1', source: 'apify-upwork', title: 'Sales closer', before: { market: 'ES', spain: true }, after: { market: null, spain: false } }], ...over });
+  const handler = async route => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.continue();
+    let body = null; try { body = request.postDataJSON(); } catch { /* sin cuerpo */ }
+    if (body?.action !== 'reprocess') return route.continue();
+    calls.push(body);
+    const dry = body.dry_run !== false, first = !body.after;
+    const out = dry
+      ? (first ? fixture({ dry_run: true, scanned: 2, changed: 2, updated: 0, truncated: true, next_after: 'cursor-2' })
+        : fixture({ dry_run: true, scanned: 1, changed: 0, updated: 0, by_change: {}, by_source: {}, samples: [], truncated: false, next_after: null }))
+      : (first ? fixture({ dry_run: false, scanned: 2, changed: 2, updated: 2, truncated: true, next_after: 'cursor-2' })
+        : fixture({ dry_run: false, scanned: 1, changed: 0, updated: 0, by_change: {}, by_source: {}, samples: [], truncated: false, next_after: null }));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(out) });
+  };
+  await page.route('**/api/admin/external', handler);
+  try {
+    const panel = page.getByTestId('reprocess-sources'); await panel.waitFor();
+    const button = page.getByTestId('reprocess-dry-run');
+    assert.ok(await button.isVisible(), 'el propietario ve el botón de reproceso en Fuentes');
+    await button.click(); await page.getByTestId('reprocess-preview').waitFor();
+    const dryCalls = calls.slice();
+    assert.deepEqual(dryCalls.map(call => [call.dry_run, call.after ?? null]), [[true, null], [true, 'cursor-2']], 'el en seco recorre el cursor');
+    assert.ok(dryCalls.every(call => !('editorial_status' in call)), 'la petición no lleva estado editorial');
+    assert.equal(calls.filter(call => call.dry_run === false).length, 0, 'en seco no aplica nada');
+    assert.match(await page.getByTestId('reprocess-preview-summary').innerText(), /3\s*revisadas/);
+    await page.getByTestId('reprocess-cancel').click();
+    await page.getByTestId('reprocess-cancelled').waitFor();
+    assert.equal(calls.filter(call => call.dry_run === false).length, 0, 'cancelar no aplica nada');
+    await button.click(); await page.getByTestId('reprocess-preview').waitFor();
+    await page.getByTestId('reprocess-apply').click(); await page.getByTestId('reprocess-result').waitFor();
+    const applyCalls = calls.filter(call => call.dry_run === false);
+    assert.deepEqual(applyCalls.map(call => [call.dry_run, call.after ?? null]), [[false, null], [false, 'cursor-2']], 'al confirmar aplica por lotes con el cursor');
+    assert.ok(calls.every(call => !('editorial_status' in call)), 'ninguna petición lleva estado editorial');
+    assert.match(await page.getByTestId('reprocess-result-summary').innerText(), /2\s*actualizadas/);
+    await page.unroute('**/api/admin/external', handler);
+    // El error se dice y no se confunde con «0 cambios».
+    const failing = route => route.request().method() === 'POST' && route.request().postDataJSON()?.action === 'reprocess'
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudo leer las ofertas para reprocesar.' }) })
+      : route.continue();
+    await page.route('**/api/admin/external', failing);
+    await button.click(); await page.getByTestId('reprocess-error').waitFor();
+    assert.match(await page.getByTestId('reprocess-error').innerText(), /No se pudo leer las ofertas para reprocesar/);
+    await page.unroute('**/api/admin/external', failing);
+  } finally {
+    await page.unroute('**/api/admin/external', handler).catch(() => {});
+  }
+  // El botón no existe para un administrador (no propietario).
+  state.users.set('adm@test.dev', { id: 'ui-admin', password: 'Admin-pass-12345' });
+  state.admins.push({ email: 'adm@test.dev', role: 'admin', invited_by: 'owner@test.dev', created_at: new Date().toISOString() });
+  await page.getByRole('button', { name: 'Salir' }).click();
+  await page.getByRole('heading', { name: 'Panel de administración' }).waitFor();
+  await page.getByLabel('Email').fill('adm@test.dev'); await page.getByLabel('Contraseña').fill('Admin-pass-12345');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Salir' }).waitFor();
+  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+  assert.equal(await page.getByTestId('reprocess-sources').count(), 0, 'un administrador no ve el panel de reproceso');
+  assert.equal(await page.getByTestId('reprocess-dry-run').count(), 0, 'el botón es solo del propietario');
 });
 
 await browser.close(); close();
