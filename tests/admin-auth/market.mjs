@@ -159,6 +159,14 @@ await step('país extranjero explícito: Canadá va al mercado en dólares; Ando
     ['London, UK', '$90k', 'USD'], ['Paris, France', '30.000 €/año', 'EUR'], ['Berlin, Germany', null, null], ['India', null, null], ['Sydney, Australia', null, null],
     ['Tbilisi, Georgia', null, null], ['Dublín, IE', null, null], ['Dublin, IE', null, null],
   ]) assert.deepEqual(marketFor({ title: 'Closer', location: loc, salary }), { market: null, basis: 'sin_senal', currency }, loc);
+  // Dubái/Emiratos en español son buenas ofertas (orden del propietario, 2026-12-16): no se descartan por ubicación.
+  for (const loc of ['Dubai, UAE', 'Dubái, Emiratos Árabes Unidos', 'Abu Dhabi, United Arab Emirates']) {
+    assert.equal(marketFor({ title: 'Closer de ventas', location: loc, description: 'Buscamos closer con experiencia en ventas para el equipo comercial de la empresa.' }).market, 'LATAM', loc);
+    assert.equal(marketFor({ title: 'Closer', location: loc, salary: '$3.000/mes' }).market, 'US_LATINO', loc);
+    assert.equal(marketFor({ title: 'Closer', location: loc, salary: '3.000 €/mes' }).market, 'ES', loc);
+    assert.equal(isForeignLocation(loc), false, loc);
+  }
+  assert.equal(marketFor({ title: 'Closer', location: 'Riyadh, Saudi Arabia' }).market, null, 'Arabia Saudí sigue fuera de mercado');
   assert.equal(marketFor({ title: 'Closer', location: 'Madrid, España' }).market, 'ES', 'la ubicación española sigue mandando');
   assert.equal(marketFor({ title: 'Closer', location: 'Bogotá, Colombia' }).market, 'LATAM', 'LatAm sigue siendo mercado objetivo');
 });

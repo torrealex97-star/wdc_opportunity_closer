@@ -1,3 +1,11 @@
+## Dubái/Emiratos en español son buenas ofertas — 2026-12-16
+
+- **Petición del propietario**: las ofertas de Andorra y Dubái en español son buenas ofertas.
+- **Cambio**: `apps/web/lib/usPlaces.ts` saca `united arab emirates`, `uae` y `emiratos arabes unidos` de `FOREIGN_PLACES`; así una oferta de Dubái/Emiratos ya no queda con `market=null` y sigue el mercado por moneda o el defecto LatAm (en español). Andorra ya estaba en España desde la PR #270.
+- **Medición real (Supabase, lectura, 16-dic)**: no hay ofertas aprobadas vivas con ubicación de Dubái/Emiratos; las que había en los últimos 7 días están en `needs_review` o `withdrawn` (6 filas, en inglés). El cambio se prueba con casos sintéticos.
+- **Pruebas (mocks, 16-dic)**: `market.mjs` **13/13** (con Dubái/UAE en español → LATAM, con USD → US_LATINO, con EUR → ES; Arabia Saudí sigue fuera), `freelance.mjs` **6/6**, `reprocess.mjs` **7/7**, `score.mjs`, `parity.mjs`, `autoreview.mjs` OK; `tsc --noEmit` OK.
+- *limits*: sin escribir en Supabase ni aplicar reproceso; el efecto en ofertas reales se verá al desplegar y en la próxima pasada.
+
 ## Canadá al mercado en dólares, Andorra a España y Belice/Jamaica a LatAm — 2026-12-16
 
 - **Petición del propietario**: Canadá como US, Andorra añadida a España y las demás (Belice y Jamaica) como LatAm.
