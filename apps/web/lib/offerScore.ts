@@ -1,5 +1,5 @@
 import { spainSignal } from './esPlaces';
-import { isForeignLocation } from './usPlaces';
+import { isCanadaLocation, isForeignLocation } from './usPlaces';
 import { freelanceRole } from './freelanceRole';
 import { marketFor, spanishWords, type Currency, type Market, type MarketBasis } from './market';
 export { spanishWords };
@@ -30,7 +30,7 @@ export function enrich(c: Scorable, now = Date.now()): Enrichment {
   // del dueño, 2026-11-23). Se trabaja en remoto para clientes de cualquier país: el país del cliente NO es una señal de «fuera de España».
   const freelance = c.raw?.kind === 'freelance_project';
   const role = roleFromTitle(c.title) ?? (freelance ? freelanceRole(c.title) : null);
-  const spain = isForeignLocation(c.location) ? false : spainSignal(c.title, c.location);
+  const spain = isForeignLocation(c.location) || isCanadaLocation(c.location) ? false : spainSignal(c.title, c.location);
   const text = `${c.title} ${c.description ?? ''}`;
   let score = role ? ROLE_POINTS[role] : 0;
   if (VERTICAL.test(text.slice(0, 800))) score += 5;

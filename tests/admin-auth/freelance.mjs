@@ -34,7 +34,7 @@ await step('el MISMO título como empleo (no proyecto) conserva la penalización
 await step('cold calling y closer en proyecto también cuentan; un proyecto que no es comercial no', () => {
   const cold = enrich(project({ title: 'Cold Call Expert needed', location: 'India' }), now); assert.equal(cold.role, 'cold_caller');
   const closer = enrich(project({ title: 'Sales closer for high ticket offer', location: 'Canada' }), now); assert.equal(closer.role, 'closer'); assert.ok(closer.score >= MIN_SCORE);
-  assert.equal(closer.market, 'US_LATINO'); assert.equal(closer.market_basis, 'sin_senal'); assert.equal(closer.spain, false, 'un cliente de Canadá ya no se marca España');
+  assert.equal(closer.market, 'US_LATINO'); assert.equal(closer.market_basis, 'ubicacion_estados_unidos'); assert.equal(closer.spain, false, 'un cliente de Canadá ya no se marca España');
   const dev = enrich(project({ title: 'React developer for dashboard', location: 'United States' }), now); assert.equal(dev.role, null);
 });
 

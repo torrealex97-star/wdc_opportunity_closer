@@ -71,42 +71,57 @@ const ES_EXTRA = new Set([
   'seville', 'saragossa', 'majorca', 'mallorca', 'minorca', 'ibiza', 'tenerife', 'gran canaria', 'las palmas de gran canaria', 'las palmas', 'la coruna', 'a coruna',
   'corunna', 'san sebastian', 'donostia', 'pamplona', 'iruna', 'vitoria gasteiz', 'gasteiz', 'cordova spain', 'cadiz', 'malaga', 'marbella', 'costa del sol',
   'costa blanca', 'costa brava', 'sevilla', 'valencia spain', 'alicante', 'benidorm', 'torremolinos', 'fuengirola', 'barcelona', 'madrid', 'bilbao',
+  // Andorra (orden del propietario, 2026-12-16): cuenta como España.
+  'andorra', 'andorra la vella', 'encamp', 'canillo', 'ordino', 'la massana', 'escaldes-engordany', 'sant julia de loria',
 ].map(norm));
 export const spainAlias = (location: string) => rawSegments(location).some(p => ES_EXTRA.has(norm(p)));
 export const US_COUNTRY_SET = new Set<string>([...US_COUNTRY, 'us', 'u s', 'u s a'].map(norm));
 // Países de LatAm como tramo completo de la ubicación: con ellos delante, un código de dos letras no es un estado de EE. UU.
 export const LATAM_COUNTRY_SET = new Set<string>(['mexico', 'colombia', 'argentina', 'chile', 'peru', 'ecuador', 'uruguay', 'venezuela', 'guatemala', 'costa rica', 'panama',
-  'bolivia', 'paraguay', 'republica dominicana', 'dominican republic', 'el salvador', 'honduras', 'nicaragua', 'puerto rico', 'cuba', 'brasil', 'brazil', 'latam',
+  'bolivia', 'paraguay', 'republica dominicana', 'dominican republic', 'el salvador', 'honduras', 'nicaragua', 'puerto rico', 'cuba', 'brasil', 'brazil', 'belize', 'belice', 'belize city', 'jamaica', 'latam',
   'latinoamerica', 'latin america', 'america latina', 'centroamerica', 'sudamerica', 'suramerica', 'cdmx', 'ciudad de mexico', 'mexico city'].map(norm));
 
-// Países, provincias y ciudades que NO son mercado objetivo (ni España, ni LatAm, ni EE. UU.). Sin esto, `Canada` se colaba como España porque el
-// gazetteer municipal pliega «Cañada» a `canada`, y cualquier país extranjero caía a LatAm por el defecto de ubicación desconocida.
-// Ciudades como Toronto o Tbilisi se incluyen porque su abreviatura/estado (`CA`, `Georgia`) choca con una abreviatura o estado de EE. UU.;
-// los países de LatAm y EE. UU. se comprueban aparte en `marketFor`/`offerScore`.
+// Normaliza sin perder la tilde de la ñ: «Cañada» (Alicante) no es «Canada», pero «Canadá» sí.
+const foldForeign = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, ch => (ch === '\u0303' ? ch : '')).normalize('NFC').toLowerCase();
+const normForeign = (s: string) => foldForeign(s).replace(/[.]/g, ' ').replace(/\s+/g, ' ').trim();
+// Canadá es mercado en dólares (orden del propietario, 2026-12-16), no país extranjero descartado. Se compara con `normForeign` para que
+// «Cañada, Alicante» siga siendo España. Las provincias y ciudades se incluyen porque su abreviatura (`CA`, `ON`) o nombre choca con EE. UU.
+const CANADA_PLACES = [
+  'canada', 'canadá', 'ontario', 'quebec', 'british columbia', 'alberta', 'manitoba', 'saskatchewan', 'nova scotia', 'new brunswick', 'newfoundland',
+  'newfoundland and labrador', 'prince edward island', 'northwest territories', 'yukon', 'nunavut', 'toronto', 'montreal', 'ottawa', 'calgary', 'edmonton', 'winnipeg', 'quebec city',
+] as const;
+const CANADA_PLACE_SET = new Set<string>(CANADA_PLACES.map(normForeign));
+const CANADA_ABBR = new Set(['ON', 'QC', 'BC', 'AB', 'MB', 'SK', 'NS', 'NB', 'NL', 'YT', 'NT', 'NU']);
+
+// Países, provincias y ciudades que NO son mercado objetivo (ni España, ni LatAm, ni EE. UU. ni Canadá). Sin esto, `Canada` se colaba como España
+// porque el gazetteer municipal pliega «Cañada» a `canada`, y cualquier país extranjero caía a LatAm por el defecto de ubicación desconocida.
+// Ciudades como Tbilisi se incluyen porque su estado (`Georgia`) choca con un estado de EE. UU.; los países de LatAm y EE. UU. se comprueban
+// aparte en `marketFor`/`offerScore`.
 const FOREIGN_PLACES = [
-  'canada', 'ontario', 'quebec', 'british columbia', 'alberta', 'manitoba', 'saskatchewan', 'nova scotia', 'new brunswick', 'newfoundland', 'yukon', 'nunavut',
-  'toronto',
   'united kingdom', 'uk', 'reino unido', 'great britain', 'gran bretana', 'england', 'inglaterra', 'scotland', 'escocia', 'wales', 'gales', 'northern ireland', 'irlanda del norte',
   'ireland', 'irlanda', 'france', 'francia', 'germany', 'alemania', 'netherlands', 'paises bajos', 'belgium', 'belgica', 'luxembourg', 'luxemburgo',
-  'switzerland', 'suiza', 'austria', 'italy', 'italia', 'portugal', 'greece', 'grecia', 'malta', 'cyprus', 'chipre', 'andorra', 'iceland', 'islandia',
+  'switzerland', 'suiza', 'austria', 'italy', 'italia', 'portugal', 'greece', 'grecia', 'malta', 'cyprus', 'chipre', 'iceland', 'islandia',
   'denmark', 'dinamarca', 'sweden', 'suecia', 'norway', 'noruega', 'finland', 'finlandia', 'poland', 'polonia', 'czech republic', 'czechia', 'republica checa',
   'slovakia', 'eslovaquia', 'slovenia', 'eslovenia', 'hungary', 'hungria', 'romania', 'rumania', 'bulgaria', 'croatia', 'croacia', 'serbia', 'bosnia', 'macedonia',
   'montenegro', 'albania', 'moldova', 'ukraine', 'ucrania', 'belarus', 'bielorrusia', 'russia', 'rusia', 'lithuania', 'lituania', 'latvia', 'letonia', 'estonia',
-  'australia',   'new zealand', 'nueva zelanda', 'belize', 'belice', 'belize city', 'jamaica', 'tbilisi', 'india', 'pakistan', 'bangladesh', 'sri lanka', 'nepal', 'philippines', 'filipinas', 'indonesia', 'malaysia', 'malasia',
+  'australia', 'new zealand', 'nueva zelanda', 'tbilisi', 'india', 'pakistan', 'bangladesh', 'sri lanka', 'nepal', 'philippines', 'filipinas', 'indonesia', 'malaysia', 'malasia',
   'vietnam', 'thailand', 'tailandia', 'cambodia', 'myanmar', 'singapore', 'singapur', 'china', 'hong kong', 'macau', 'taiwan', 'japan', 'japon', 'south korea', 'corea del sur',
   'mongolia', 'kazakhstan', 'uzbekistan', 'armenia', 'azerbaijan', 'turkey', 'turquia', 'israel', 'qatar', 'kuwait', 'bahrain', 'oman', 'jordan', 'lebanon', 'iraq', 'iran',
   'united arab emirates', 'uae', 'emiratos arabes unidos', 'saudi arabia', 'arabia saudi', 'egypt', 'egipto', 'morocco', 'marruecos', 'algeria', 'argelia', 'tunisia',
   'south africa', 'sudafrica', 'nigeria', 'kenya', 'ghana', 'ethiopia', 'uganda', 'tanzania', 'zimbabwe', 'zambia', 'cameroon', 'senegal', 'mozambique', 'angola', 'botswana', 'namibia',
 ] as const;
-// Normaliza sin perder la tilde de la ñ: «Cañada» (Alicante) no es «Canada», pero «Canadá» sí.
-const foldForeign = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, ch => (ch === '\u0303' ? ch : '')).normalize('NFC').toLowerCase();
-const normForeign = (s: string) => foldForeign(s).replace(/[.]/g, ' ').replace(/\s+/g, ' ').trim();
 export const FOREIGN_PLACE_SET = new Set<string>(FOREIGN_PLACES.map(normForeign));
-// Abreviaturas de Canadá y códigos ISO de otros países extranjeros que no chocan con estados de EE. UU. ni países objetivo.
-// Se leen con mayúscula; fuera «PE» (Perú), «CO»/«AR»/«PA» (LatAm), «CA» (California) y los códigos que coinciden con estados de EE. UU.
-const FOREIGN_ABBR = new Set(['ON', 'QC', 'BC', 'AB', 'MB', 'SK', 'NS', 'NB', 'NL', 'YT', 'NT', 'NU', 'IE', 'BZ', 'JM', 'GE']);
+// Códigos ISO de países extranjeros que no chocan con estados de EE. UU. ni países objetivo. Se leen con mayúscula; fuera «PE» (Perú),
+// «CO»/«AR»/«PA» (LatAm), «CA» (California), «IE» de Dublín y los códigos que coinciden con estados de EE. UU.
+const FOREIGN_ABBR = new Set(['IE', 'GE']);
 
-/** ¿La ubicación nombra un país, provincia o ciudad que no es mercado objetivo? `false` si está vacía o no se reconoce. */
+/** ¿La ubicación nombra Canadá? `false` si está vacía o no se reconoce. */
+export function isCanadaLocation(location: string | null | undefined): boolean {
+  if (!location) return false;
+  return rawSegments(location).some(seg => CANADA_PLACE_SET.has(normForeign(seg)) || CANADA_ABBR.has(seg.replace(/[.\s]/g, '').toUpperCase()));
+}
+
+/** ¿La ubicación nombra un país, provincia o ciudad que no es mercado objetivo? `false` si está vacía, es Canadá o no se reconoce. */
 export function isForeignLocation(location: string | null | undefined): boolean {
   if (!location) return false;
   return rawSegments(location).some(seg => FOREIGN_PLACE_SET.has(normForeign(seg)) || FOREIGN_ABBR.has(seg.replace(/[.\s]/g, '').toUpperCase()));

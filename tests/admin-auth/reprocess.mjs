@@ -65,13 +65,13 @@ const good = (n, over = {}) => {
   return { ...row, role: e.role, spain: e.spain, score: e.score, market: e.market, market_basis: e.market_basis, currency: e.currency, language: e.language ?? row.language, remote: e.remote, pay_model: e.pay_model };
 };
 
-await step('en seco: detecta Canadá→España y no escribe nada', async () => {
+await step('en seco: detecta Canadá→EE. UU. (mercado en dólares) y no escribe nada', async () => {
   reset(); const r = base(1); rows.set(r.id, r);
   const out = await reprocessOffers({ now, dryRun: true });
   assert.equal(out.dry_run, true); assert.equal(out.scanned, 1); assert.equal(out.changed, 1); assert.equal(out.updated, 0);
   assert.equal(patches.length, 0, 'sin PATCH en seco');
   assert.equal(out.samples[0].before.spain, true); assert.equal(out.samples[0].before.score, 70); assert.equal(out.samples[0].before.market, 'ES'); assert.equal(out.samples[0].before.market_basis, 'ubicacion_espana');
-  assert.equal(out.samples[0].after.market, null); assert.equal(out.samples[0].after.market_basis, 'sin_senal');
+  assert.equal(out.samples[0].after.market, 'US_LATINO'); assert.equal(out.samples[0].after.market_basis, 'ubicacion_estados_unidos');
   assert.equal(out.samples[0].after.spain, false); assert.ok(out.samples[0].after.score < 70);
   assert.equal(rows.get(r.id).market, 'ES', 'la fila sigue intacta');
   assert.ok(lastGetQuery.includes('expires_at=gt.'), 'solo ofertas vivas');
@@ -82,9 +82,9 @@ await step('aplicado: guarda los campos corregidos sin tocar el estado editorial
   const out = await reprocessOffers({ now, dryRun: false });
   assert.equal(out.updated, 1); assert.equal(out.failed_writes, 0); assert.equal(patches.length, 1);
   const p = patches[0];
-  assert.equal(p.patch.market, null); assert.equal(p.patch.market_basis, 'sin_senal'); assert.equal(p.patch.spain, false);
+  assert.equal(p.patch.market, 'US_LATINO'); assert.equal(p.patch.market_basis, 'ubicacion_estados_unidos'); assert.equal(p.patch.spain, false);
   assert.ok(!('editorial_status' in p.patch), 'el cuerpo no incluye el estado'); assert.ok(!p.query.includes('editorial_status'), 'el filtro no incluye el estado');
-  assert.equal(rows.get(r.id).editorial_status, 'approved'); assert.equal(rows.get(r.id).market, null); assert.equal(rows.get(r.id).spain, false);
+  assert.equal(rows.get(r.id).editorial_status, 'approved'); assert.equal(rows.get(r.id).market, 'US_LATINO'); assert.equal(rows.get(r.id).spain, false);
   const again = await reprocessOffers({ now, dryRun: false });
   assert.equal(again.changed, 0); assert.equal(again.updated, 0); assert.equal(patches.length, 1, 'una fila ya correcta no se vuelve a escribir');
 });
@@ -114,13 +114,13 @@ await step('escritura fallida: el cursor no pasa de la fila fallida y la siguien
   assert.equal(first.truncated, true, 'se corta para no saltar la fila fallida');
   assert.equal(first.next_after, id(1), 'el cursor se queda en la última fila guardada, no en la fallida');
   assert.equal(patches.length, 1);
-  assert.equal(rows.get(id(1)).market, null); assert.equal(rows.get(id(2)).market, 'ES', 'la fila fallida sigue pendiente');
+  assert.equal(rows.get(id(1)).market, 'US_LATINO'); assert.equal(rows.get(id(2)).market, 'ES', 'la fila fallida sigue pendiente');
   assert.equal(rows.get(id(3)).market, 'ES', 'la fila posterior no se saltó');
   failPatches.delete(id(2));
   const second = await reprocessOffers({ now, dryRun: false, limit: 3, after: first.next_after });
   assert.equal(second.scanned, 2); assert.equal(second.updated, 2); assert.equal(second.failed_writes, 0);
   assert.equal(second.truncated, false); assert.equal(second.next_after, null);
-  assert.ok([1, 2, 3].every(n => rows.get(id(n)).market === null && rows.get(id(n)).spain === false), 'las tres quedan reprocesadas');
+  assert.ok([1, 2, 3].every(n => rows.get(id(n)).market === 'US_LATINO' && rows.get(id(n)).spain === false), 'las tres quedan reprocesadas');
 });
 
 await step('escritura fallida en la primera fila: no devuelve un cursor de una fila sin guardar y se reintenta desde el principio', async () => {
@@ -134,7 +134,7 @@ await step('escritura fallida en la primera fila: no devuelve un cursor de una f
   failPatches.delete(id(1));
   const retry = await reprocessOffers({ now, dryRun: false, limit: 2 });
   assert.equal(retry.updated, 2); assert.equal(retry.failed_writes, 0); assert.equal(retry.truncated, false); assert.equal(retry.next_after, null);
-  assert.ok(rows.get(id(1)).market === null && rows.get(id(2)).market === null);
+  assert.ok(rows.get(id(1)).market === 'US_LATINO' && rows.get(id(2)).market === 'US_LATINO');
 });
 
 await step('la fuente de España correcta no cambia; un fallo de lectura devuelve null (no «0 cambiadas»)', async () => {
