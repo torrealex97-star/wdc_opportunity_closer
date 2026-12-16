@@ -1,6 +1,6 @@
 import { spainSignal } from './esPlaces';
 import { fold } from './vocabulary';
-import { US_CITIES, US_COUNTRY, US_COUNTRY_SET, LATAM_COUNTRY_SET, US_ABBR_ISO_CLASH, usStateSegment, rawSegments, spainAlias, norm, isForeignLocation } from './usPlaces';
+import { US_CITIES, US_COUNTRY, US_COUNTRY_SET, LATAM_COUNTRY_SET, US_ABBR_ISO_CLASH, usStateSegment, rawSegments, spainAlias, norm, isCanadaLocation, isForeignLocation } from './usPlaces';
 
 // Criterio de «está en español»: el mismo que usan la puntuación, la revisión automática y la vista de alumna.
 const SPANISH = /\b(?:de|la|el|los|las|para|con|en|y|que|una|un|experiencia|ventas|empresa|buscamos|incorporar|comercial|trabajo|oferta|requisitos|funciones|salario|jornada)\b/g;
@@ -44,6 +44,8 @@ const LATAM = [
   'republica dominicana', 'santo domingo', 'el salvador', 'san salvador', 'honduras', 'tegucigalpa',
   'nicaragua', 'managua', 'puerto rico', 'san juan de puerto rico',
   'brasil', 'brazil', 'sao paulo', 'rio de janeiro', 'belo horizonte', 'porto alegre', 'curitiba',
+  // Belice y Jamaica son LatAm (orden del propietario, 2026-12-16). El resto de países extranjeros sigue sin mercado.
+  'belize', 'belice', 'belize city', 'jamaica',
   'jalisco', 'nuevo leon', 'cuba', 'la habana', 'havana', 'santiago de cuba', 'panama', 'david panama', 'san pedro sula', 'ciudad de guatemala',
   'heredia', 'alajuela', 'cusco', 'piura', 'santiago de los caballeros', 'punta cana',
   'ciudad del este', 'montevideo', 'punta del este', 'la plata', 'mar del plata', 'tucuman', 'neuquen',
@@ -133,10 +135,13 @@ export function marketFor(input: { title?: string | null; location?: string | nu
   const locHay = fold(location).replace(/\b(?:new|nuevo) mexico\b/g, 'newmexico');
   const currency = currencyOf(input.salary, input.description);
   const latamRest = hit(locHay, LATAM_STRONG) || hit(locHay, LATAM_WEAK);
-  // País, provincia o ciudad extranjera explícita (Canadá, Reino Unido, Francia, India…): ni España por el gazetteer ni LatAm por defecto,
-  // y tampoco EE. UU. por una abreviatura o estado ambiguo («Toronto, CA», «Tbilisi, Georgia»). Queda sin mercado.
-  // La abreviatura mexicana («N.L.») se comprueba antes para no confundir Nuevo León con Terranova.
-  const foreign = isForeignLocation(location) && !MX_STATE_ABBR.test(fold(location).trim());
+  // Canadá es mercado en dólares (orden del propietario, 2026-12-16): va antes que el extranjero para que «Toronto, CA» o «Toronto, ON»
+  // no caigan en California ni queden sin mercado. La abreviatura mexicana («N.L.») se sigue comprobando antes.
+  const mxAbbr = MX_STATE_ABBR.test(fold(location).trim());
+  if (isCanadaLocation(location) && !mxAbbr) return { market: 'US_LATINO', basis: 'ubicacion_estados_unidos', currency };
+  // País, provincia o ciudad extranjera explícita (Reino Unido, Francia, India…): ni España por el gazetteer ni LatAm por defecto,
+  // y tampoco EE. UU. por una abreviatura o estado ambiguo («Tbilisi, Georgia»). Queda sin mercado.
+  const foreign = isForeignLocation(location) && !mxAbbr;
   if (foreign) return { market: null, basis: 'sin_senal', currency };
   if (usByLocation(location, latamRest)) return { market: 'US_LATINO', basis: 'ubicacion_estados_unidos', currency };
   if (hit(hay, LATAM_STRONG) || MX_STATE_ABBR.test(fold(location).trim())) return { market: 'LATAM', basis: 'ubicacion_latam', currency };
@@ -158,7 +163,7 @@ export function marketFor(input: { title?: string | null; location?: string | nu
 export const MARKET_BASIS_LABEL: Record<MarketBasis, string> = {
   ubicacion_espana: 'Ubicación: España',
   ubicacion_latam: 'Ubicación: LatAm',
-  ubicacion_estados_unidos: 'Ubicación: EE. UU.',
+  ubicacion_estados_unidos: 'Ubicación: EE. UU. o Canadá',
   moneda_eur: 'Importe en euros (sin ubicación)',
   moneda_usd: 'Importe en dólares (sin ubicación)',
   sin_senal: 'Sin ubicación ni importe',

@@ -566,11 +566,11 @@ await step('reproceso: solo propietario; en seco no escribe; aplicado por lotes 
     const app1 = await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test', limit: 2, dry_run: false } });
     assert.equal(app1.status, 200); assert.equal(app1.json.dry_run, false); assert.equal(app1.json.updated, 2); assert.equal(app1.json.failed_writes, 0);
     assert.equal(app1.json.truncated, true); assert.equal(app1.json.next_after, rows[1].id);
-    assert.equal(rows[0].market, null); assert.equal(rows[0].spain, false); assert.equal(rows[0].editorial_status, 'approved');
+    assert.equal(rows[0].market, 'US_LATINO'); assert.equal(rows[0].spain, false); assert.equal(rows[0].editorial_status, 'approved');
     assert.equal(rows[2].market, 'ES', 'el tercero espera al cursor');
     const app2 = await call('/api/admin/external', { method: 'POST', body: { action: 'reprocess', source: 'reproceso-test', limit: 2, dry_run: false, after: app1.json.next_after } });
     assert.equal(app2.status, 200); assert.equal(app2.json.updated, 1); assert.equal(app2.json.truncated, false); assert.equal(app2.json.next_after, null);
-    assert.ok(rows.every(row => row.market === null && row.spain === false), 'las tres ofertas quedan reprocesadas');
+    assert.ok(rows.every(row => row.market === 'US_LATINO' && row.spain === false), 'las tres ofertas quedan reprocesadas');
     assert.ok(rows.every(row => row.editorial_status === 'approved'), 'el estado editorial no se toca');
   } finally {
     for (const key of [...state.external.keys()]) if (String(key).startsWith('rp|')) state.external.delete(key);
