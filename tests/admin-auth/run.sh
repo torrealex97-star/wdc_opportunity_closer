@@ -35,6 +35,8 @@ node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/aireview.mjs
 # Guardián SSRF sin APIs de Node: allowlist medida, IP literales y redirecciones revalidadas salto a salto.
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/urlguard.mjs
+# Ningún host se compara por subcadena (`includes`/`startsWith`): el fallo de CodeQL no vuelve.
+node tests/admin-auth/urlsubstring.mjs
 # Cualificación automática: lo claro se aprueba y lo dudoso ACABA en la cola humana (no en borrador).
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/autoreview.mjs
 # Auditoría del catálogo (SOLO LECTURA): lo ya aprobado que la regla retiraría, con su motivo y sin escribir nada.
