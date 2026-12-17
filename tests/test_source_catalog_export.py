@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -76,6 +77,69 @@ def test_panel_catalog_follows_cloud_engine_reality():
 # Motor real: el chequeo en vivo usa el mismo embudo que el panel, con `?cb=` para saltar la caché de
 # borde (sin el bypass se lee la medición anterior al deploy).
 ENGINE = os.environ.get('WDC_ENGINE_URL', 'https://closer-engine.women-digital-closers.workers.dev')
+TRANSIENT_HTTP = {408, 425, 429, 500, 502, 503, 504}
+
+
+def _fetch_funnel(url, *, attempts=3, wait_seconds=5, timeout=60, urlopen=None, sleep=time.sleep):
+    """Lee `/api/funnel` con reintentos acotados; un 4xx no se reintenta.
+
+    El 2026-12-17 dos lecturas de 25 s fallaron en verify con HTTP 503 por D1 sobrecargada
+    (run 50086336647): el motor sí servía respuesta al insistir, así que la prueba debe
+    reintentar lo transitorio en vez de convertir una sobrecarga en un fallo de catálogo.
+    """
+    request_ = urllib.request.Request(url, headers={'User-Agent': 'wdc-check/1.0 (+tests)', 'Accept': 'application/json'})
+    reader = urlopen or urllib.request.urlopen
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        try:
+            with reader(request_, timeout=timeout) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            last_error = error
+            if error.code not in TRANSIENT_HTTP or attempt == attempts:
+                break
+        except Exception as error:  # noqa: BLE001 - se reintenta y, si no, se falla con la causa
+            last_error = error
+            if attempt == attempts:
+                break
+        sleep(wait_seconds * attempt)
+    raise AssertionError(f'no se pudo leer el embudo real en {url}: {last_error}')
+
+
+def test_funnel_reader_retries_503_and_does_not_retry_404():
+    calls, waits = [], []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"ok": true}'
+
+    def flaky(request_, timeout):
+        calls.append(timeout)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError(request_.full_url, 503, 'Service Unavailable', None, None)
+        return Response()
+
+    assert _fetch_funnel('https://motor.test/api/funnel', urlopen=flaky, sleep=waits.append, wait_seconds=1) == {'ok': True}
+    assert len(calls) == 3 and waits == [1, 2] and all(t == 60 for t in calls)
+
+    calls.clear()
+
+    def not_found(request_, timeout):
+        calls.append(timeout)
+        raise urllib.error.HTTPError(request_.full_url, 404, 'Not Found', None, None)
+
+    try:
+        _fetch_funnel('https://motor.test/api/funnel', urlopen=not_found, sleep=lambda _: None)
+        raise AssertionError('un 404 no debe devolver datos')
+    except AssertionError as error:
+        assert 'HTTP Error 404' in str(error)
+    assert len(calls) == 1
 
 
 def test_every_operational_card_produced_in_the_panel_window():
@@ -88,20 +152,7 @@ def test_every_operational_card_produced_in_the_panel_window():
     """
     url = f'{ENGINE.rstrip("/")}/api/funnel?cb={int(time.time() * 1000)}'
     # Cloudflare corta el User-Agent por defecto de urllib con 403; el chequeo no debe depender de eso.
-    request_ = urllib.request.Request(url, headers={'User-Agent': 'wdc-check/1.0 (+tests)', 'Accept': 'application/json'})
-    data = None
-    last_error = None
-    # Dos intentos: el embudo hace una consulta cara y puede tardar; un fallo de red no debe parecer un cero.
-    for attempt in (1, 2):
-        try:
-            with urllib.request.urlopen(request_, timeout=25) as response:  # noqa: S310 - URL propia y fija
-                data = json.load(response)
-            break
-        except Exception as error:  # noqa: BLE001 - se reintenta y, si no, se falla con la causa
-            last_error = error
-            if attempt == 1:
-                time.sleep(3)
-    assert data is not None, f'no se pudo leer el embudo real en {url}: {last_error}'
+    data = _fetch_funnel(url)
     ventana = data['totales']['fuentes_gratis']['ventana_7d']
     sin_ofertas = set(ventana.get('ceros') or []) | set(ventana.get('sin_dato') or [])
     rows = json.loads(OUT.read_text(encoding='utf-8'))

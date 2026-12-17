@@ -114,25 +114,51 @@ function buildReport({ payload, checks, objetivo }) {
   return lines.join('\n');
 }
 
-// D1 devuelve «overloaded» a ratos (medido el 2026-12-10 tres veces en una hora, también al CI) y el
-// motor sirve entonces su última copia con `stale: true`. Una copia vieja NO es una medida, pero tampoco
-// es motivo para dictaminar en rojo sin volver a intentarlo: se reintenta la lectura —el dato es el mismo,
-// no se relaja nada— y si sigue vieja el dictamen falla como siempre.
-async function fetchFunnel(engineUrl, { attempts = 3, waitMs = 10000 } = {}) {
-  const url = `${engineUrl.replace(/\/$/, '')}/api/funnel?cb=${Date.now()}`;
+// D1 devuelve «overloaded» a ratos (medido el 2026-12-10 tres veces en una hora, también al CI; el
+// 2026-12-17 la revisión diaria salió en rojo con HTTP 503 a la primera) y el motor sirve entonces su
+// última copia con `stale: true`. Ninguna de las dos cosas es una medida, pero tampoco es motivo para
+// dictaminar sin volver a intentarlo: se reintenta la lectura —el dato es el mismo, no se relaja nada—
+// y si sigue vieja o fallando el dictamen falla como siempre. Un 4xx no se reintenta: no mejora esperando.
+const TRANSIENT_HTTP = new Set([408, 425, 429, 500, 502, 503, 504]);
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+
+export async function fetchFunnel(engineUrl, { attempts = 3, waitMs = 10000, timeoutMs = 60000 } = {}) {
+  const base = `${engineUrl.replace(/\/$/, '')}/api/funnel`;
   let last = null;
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    const res = await fetch(url.replace(/cb=\d+/, `cb=${Date.now()}`), { headers: { 'User-Agent': UA, Accept: 'application/json' } });
-    if (!res.ok) throw new Error(`GET /api/funnel → HTTP ${res.status}`);
-    const payload = await res.json();
-    last = payload;
-    if (!payload?.stale) {
-      if (attempt > 1) console.log(`lectura fresca en el intento ${attempt} (antes: copia vieja)`);
-      return payload;
-    }
-    if (attempt < attempts) {
-      console.log(`copia vieja en el intento ${attempt} (${String(payload.stale_cause ?? '').slice(0, 120)}): se reintenta en ${waitMs / 1000} s`);
-      await new Promise(done => setTimeout(done, waitMs));
+    try {
+      const res = await fetch(`${base}?cb=${Date.now()}`, {
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        const error = new Error(`GET /api/funnel → HTTP ${res.status}`);
+        error.transient = TRANSIENT_HTTP.has(res.status);
+        throw error;
+      }
+      const payload = await res.json();
+      last = payload;
+      if (!payload?.stale) {
+        if (attempt > 1) console.log(`lectura fresca en el intento ${attempt} (antes: copia vieja o error transitorio)`);
+        return payload;
+      }
+      if (attempt < attempts) {
+        console.log(`copia vieja en el intento ${attempt} (${String(payload.stale_cause ?? '').slice(0, 120)}): se reintenta en ${waitMs / 1000} s`);
+        await sleep(waitMs);
+      }
+    } catch (error) {
+      const httpError = /^GET \/api\/funnel → HTTP \d{3}$/.test(String(error?.message ?? ''));
+      const transient = error?.transient === true || !httpError;
+      if (!transient) throw error;
+      if (attempt >= attempts) {
+        if (last) {
+          console.log(`lectura falló en el intento ${attempt} (${String(error?.message ?? error).slice(0, 120)}): se dictamina la copia vieja`);
+          return last;
+        }
+        throw error;
+      }
+      console.log(`lectura falló en el intento ${attempt} (${String(error?.message ?? error).slice(0, 120)}): se reintenta en ${waitMs / 1000} s`);
+      await sleep(waitMs);
     }
   }
   return last;

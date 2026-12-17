@@ -42,11 +42,33 @@ export function judgePassAge(medicion, { now = Date.now(), staleHours = STALE_HO
   return { ok, horas, necesitaPasada, motivo, run_id: medicion?.run_id ?? null, created_at: created };
 }
 
-async function readFunnel(engine) {
-  const url = `${engine.replace(/\/$/, '')}/api/funnel?cb=${Date.now()}`;
-  const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(60000) });
-  if (!res.ok) throw new Error(`GET /api/funnel → HTTP ${res.status}`);
-  return res.json();
+// El motor puede responder 503 mientras D1 está sobrecargada (medido el 2026-12-17: el vigilante salió
+// en rojo a la primera con `GET /api/funnel → HTTP 503`). Se reintenta solo lo transitorio
+// (5xx/408/429 y fallos de red o de reloj); un 4xx falla sin repetir porque no mejora esperando.
+export async function readFunnel(engine, { attempts = 3, waitMs = 10000, timeoutMs = 60000 } = {}) {
+  const TRANSIENT_HTTP = new Set([408, 425, 429, 500, 502, 503, 504]);
+  const url = `${engine.replace(/\/$/, '')}/api/funnel`;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const res = await fetch(`${url}?cb=${Date.now()}`, {
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        const error = new Error(`GET /api/funnel → HTTP ${res.status}`);
+        error.transient = TRANSIENT_HTTP.has(res.status);
+        throw error;
+      }
+      return await res.json();
+    } catch (error) {
+      const httpError = /^GET \/api\/funnel → HTTP \d{3}$/.test(String(error?.message ?? ''));
+      const transient = error?.transient === true || !httpError;
+      if (!transient || attempt >= attempts) throw error;
+      console.log(`lectura falló en el intento ${attempt} (${String(error?.message ?? error).slice(0, 120)}): se reintenta en ${waitMs / 1000} s`);
+      await new Promise(done => setTimeout(done, waitMs));
+    }
+  }
+  throw new Error('lectura del embudo sin intentos');
 }
 
 async function askForPass(engine) {

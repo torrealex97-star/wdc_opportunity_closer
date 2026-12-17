@@ -14,7 +14,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { judgePassAge } from '../../scripts/engine-watchdog.mjs';
+import { judgePassAge, readFunnel } from '../../scripts/engine-watchdog.mjs';
 
 const ahora = Date.parse('2026-12-10T18:00:00Z');
 const conEdad = horas => ({ run_id: 'run-x', created_at: new Date(ahora - horas * 3600000).toISOString() });
@@ -68,4 +68,20 @@ const conEdad = horas => ({ run_id: 'run-x', created_at: new Date(ahora - horas 
   assert.match(salida, /9,0 h/);
 }
 
-console.log('PASS  vigilante: 1 h al día, 7 h pide pasada sin alarma, 9 h alarma con su cifra y sin created_at no inventa una edad');
+// 6) Lectura con 503 pasajero: `readFunnel` reintenta y devuelve el embudo; un 4xx no se reintenta.
+{
+  const realFetch = globalThis.fetch;
+  try {
+    let calls = 0;
+    globalThis.fetch = async () => { calls += 1; if (calls === 1) return new Response('', { status: 503 }); return Response.json({ totales: { medicion: conEdad(1) } }); };
+    const payload = await readFunnel('https://motor.test', { attempts: 3, waitMs: 1, timeoutMs: 1000 });
+    assert.equal(calls, 2, 'un 503 pasajero se reintenta una vez');
+    assert.equal(payload.totales.medicion.run_id, 'run-x');
+    calls = 0;
+    globalThis.fetch = async () => { calls += 1; return new Response('', { status: 404 }); };
+    await assert.rejects(() => readFunnel('https://motor.test', { attempts: 3, waitMs: 1, timeoutMs: 1000 }), /HTTP 404/);
+    assert.equal(calls, 1, 'un 404 no se reintenta');
+  } finally { globalThis.fetch = realFetch; }
+}
+
+console.log('PASS  vigilante: 1 h al día, 7 h pide pasada sin alarma, 9 h alarma con su cifra, sin created_at no inventa una edad y un 503 pasajero se reintenta');

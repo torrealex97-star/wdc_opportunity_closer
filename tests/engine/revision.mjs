@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // La revisión diaria del motor (`scripts/engine-review.mjs`) decide con el embudo real y tiene que decir
 // la verdad en los casos que importan: sana, por debajo del umbral, copia vieja, pasada corta, pasada
-// vieja y embudo sin gratuitas. Además, el CLI tiene que salir en rojo: un dictamen que no cambia el
-// estado del cron es un adorno.
+// vieja, embudo sin gratuitas y lectura con un 503 pasajero. Además, el CLI tiene que salir en rojo: un
+// dictamen que no cambia el estado del cron es un adorno.
 //
 // Sin red: los embudos son fixtures. Uso:
 //   node tests/engine/revision.mjs
@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { reviewFunnel } from '../../scripts/engine-review.mjs';
+import { reviewFunnel, fetchFunnel } from '../../scripts/engine-review.mjs';
 
 const TEMP = mkdtempSync(join(tmpdir(), 'revision-'));
 const AHORA = Date.UTC(2026, 11, 10, 20, 0, 0);
@@ -123,5 +123,27 @@ const check = (verdict, id) => verdict.checks.find(c => c.id === id);
   console.log('PASS  CLI: 0 con una pasada sana, 1 con el 66,7 %');
 }
 
+// 8) Lectura del motor con un 503 pasajero: se reintenta y devuelve el embudo bueno; un 4xx no se
+//    reintenta y un 503 persistente sale con su causa. Sin red: `fetch` se sustituye por un doble.
+{
+  const realFetch = globalThis.fetch;
+  try {
+    let calls = 0;
+    globalThis.fetch = async () => { calls += 1; if (calls === 1) return new Response('', { status: 503 }); return Response.json(embudo({ base: Date.now() })); };
+    const payload = await fetchFunnel('https://motor.test', { attempts: 3, waitMs: 1, timeoutMs: 1000 });
+    assert.equal(calls, 2, 'un 503 pasajero se reintenta una vez');
+    assert.ok(payload.totales?.fuentes_gratis, 'devuelve el embudo bueno');
+    calls = 0;
+    globalThis.fetch = async () => { calls += 1; return new Response('', { status: 404 }); };
+    await assert.rejects(() => fetchFunnel('https://motor.test', { attempts: 3, waitMs: 1, timeoutMs: 1000 }), /HTTP 404/);
+    assert.equal(calls, 1, 'un 404 no se reintenta');
+    calls = 0;
+    globalThis.fetch = async () => { calls += 1; return new Response('', { status: 503 }); };
+    await assert.rejects(() => fetchFunnel('https://motor.test', { attempts: 3, waitMs: 1, timeoutMs: 1000 }), /HTTP 503/);
+    assert.equal(calls, 3, 'un 503 persistente se intenta 3 veces y falla');
+    console.log('PASS  lectura del motor: 503 pasajero se reintenta, 404 no y 503 persistente falla');
+  } finally { globalThis.fetch = realFetch; }
+}
+
 rmSync(TEMP, { recursive: true, force: true });
-console.log('\n7 bloques OK');
+console.log('\n8 bloques OK');
