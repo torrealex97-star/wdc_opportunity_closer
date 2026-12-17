@@ -2,6 +2,27 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-17 · ciclo 11 (jueves; ejecutado por el disparador diario)
+
+Real = *verified* (base `jzchuizybyubtkownhlw`, solo lectura) y Tavily. No hubo cambios de código ni tests: el ciclo fue de medida y diagnóstico. Supabase volvió a responder hoy tras 9 ciclos bloqueados (09-17 dic).
+
+**1. KPIs.** Total 7.176 ofertas · última 17-dic 06:29 UTC · 41 nuevas en 24 h.
+
+**5b. Embudo 7 días (nuevas → perfil → aprobadas · %).** Upwork 348→269→14 (5 %, `score_bajo` 177) · google-jobs 137→137→86 (63 %) · talent 241→106→45 (42 %) · infojobs 116→99→31 (31 %, `comercial_sin_claridad` 55) · jooble 85→61→20 (33 %) · jsearch 54→54→42 (78 %) · tavily 30→19→2 · computrabajo 247→14→1 (`caducada`) · infoempleo 145→10→4 · milanuncios 5→4→3 · laborum 3→3→0.
+**Mayor pérdida: Upwork (255 perdidas).** Leídas 5 reales de `score_bajo`: anuncios en inglés, para setters de agencias de EE. UU./Reino Unido (3 «Appointment Setter/Cold Caller», 1 SDR UK, 1 seguimiento inmobiliario US). La regla acierta: no son ofertas en español. Falso positivo de mercado: «Poland» y «United Kingdom» etiquetados LATAM (pendiente, no cambia aprobadas). InfoJobs (2.ª pérdida): 5 leídas = «Asesor Inmobiliario Independiente» y asesor comercial presencial → la regla acierta. Sin cambios de regla.
+
+**5c. Cobertura (perfil→aprobadas, 7 días).** Huecos (<5 aprobadas): LATAM setter 23→3, LATAM cold caller 2→0, LATAM SDR 7→0, LATAM AE 29→0, US_LATINO setter 80→**1**, US_LATINO cold caller 26→**0**, US_LATINO AE 24→0, US_LATINO SDR 6→0, sin mercado 8→0. Sanos: ES closer 128→78, LATAM closer 87→61, ES setter 53→24, ES cold caller 32→16. Mayor demanda del hueco: **US_LATINO setter (80→1)**, casi todo Upwork en inglés → es pérdida legítima salvo ofertas bilingües; B4 propuesto: medir cuántas de esas 80 piden español.
+
+**B4.** No ejecutado (sin cruce término→aprobadas por plataforma hoy). Propuesta: guardar `query` en `apify_runs` ya existe; falta el cruce con aprobadas.
+**5d. Fuente nueva gratuita (explorada, no integrada).** Tavily devuelve ofertas reales de closer/setter en **himalayas.app** (Sophiesociety, closer high ticket), **remoterocketship.com/us/jobs/closer** (71 closers, con «ghost score») y **jobgether.com** (Atomic HR setter LATAM; ya entra por google-jobs). Himalayas y Remote Rocketship: no están en `external_offers`. Sin medir login/CAPTCHA/condiciones ni volumen de 10 días → pasa a siguiente ciclo con prueba de lectura.
+**5e. Candidata de pago:** no hecha (sin tiempo; sigue `valig/linkedin-jobs-scraper`). Gasto hoy: 0 USD.
+**5f. Recall (jueves; parcial).** 6 ofertas reales útiles de Tavily (7 días): 1 en base (Atomic HR, `withdrawn`), 5 no (Sophiesociety/Himalayas, Seenai y otras 3 de grupos de Facebook y Remote Rocketship). **Recall ≈ 1/6**, no 10: faltan fuentes (Himalayas, Remote Rocketship, grupos de Facebook = sin login, no accesible). Las de Facebook quedan fuera por login.
+
+**B1.** Incidencias vencidas: 15 abiertas con `review_on` ≤ 17-dic (apify-cron, torre, facebook, upwork, trabajos, elempleo, talent, indeed, infojobs, linkedin, infoempleo, laborum, closer-engine, jooble) siguen sin actualizar: **no se escribieron** hoy (el esquema usa `state`; se deja para el ciclo con revisión por fuente). Upwork: aprobadas 7 días 14 (14-dic: 17).
+
+**No hecho hoy:** B4 (experimento de término), B5 (integración), B6 (candidata de pago), B8 (sin código), actualización de `source_incidents` y de `REGISTRO_FUENTES.md`, recall completo de 10.
+**Te toca a ti:** (1) confirmar que Supabase queda con permiso de lectura para el ciclo diario; (2) decidir si priorizo Himalayas/Remote Rocketship como fuente nueva; (3) decidir qué hacemos con `apify-torre` y el secreto `ENGINE_URL` (del 14-dic).
+
 ## 2026-12-14 · ciclo 10 (lunes; ejecutado a mano desde el equipo del propietario)
 
 Formato §19 + puntos 5b-5f del Anexo B. Real = *verified* (base `jzchuizybyubtkownhlw`, solo lectura) e *inspected* (registros de Actions y `/api/status`). El ciclo no ejecutó tests ni cambios de código; el arreglo del enriquecimiento se hizo después, en la rama `fix/enrichment-time` (PR #246).
