@@ -509,6 +509,44 @@ await step('embudo (panel): exige sesión y devuelve totales, filas por fuente×
   assert.ok(Array.isArray(r.json.rows) && r.json.totals && typeof r.json.totals.new24 === 'number' && typeof r.json.truncated === 'boolean');
   assert.ok(r.json.ingest === null || Array.isArray(r.json.ingest), 'ingesta: lista o null (hueco), nunca un 0 inventado');
 });
+await step('coste por cualificada (panel): exige sesión, definición del embudo y gasto registrado completo (Apify + notas)', async () => {
+  assert.equal((await call('/api/admin/qualified-cost', { cookies: false })).status, 401);
+  const before = (await call('/api/admin/qualified-cost?days=7')).json;
+  assert.equal(before.days, 7); assert.ok(Array.isArray(before.by_market) && Array.isArray(before.by_source));
+  assert.equal(before.by_market.reduce((n, m) => n + m.qualified, 0), before.qualified, 'las cualificadas por mercado suman el total');
+  assert.equal(before.by_source.reduce((n, s) => n + s.qualified, 0), before.qualified, 'las cualificadas por fuente suman el total');
+  const ago = d => new Date(Date.now() - d * 864e5).toISOString();
+  const ext = [
+    ['cc-test-src', 'cc-q1', { role: 'closer', editorial_status: 'approved', reviewed_at: ago(1) }],
+    ['cc-test-src', 'cc-q2', { role: 'account_executive', editorial_status: 'approved', reviewed_at: ago(1) }],
+    ['cc-test-src', 'cc-q3', { role: 'setter', editorial_status: 'published', reviewed_at: ago(10) }],
+  ];
+  for (const [source, external_id, over] of ext) state.external.set(`${source}|${external_id}`, { id: globalThis.crypto.randomUUID(), source, external_id, title: 'Closer de ventas', company: 'Acme', location: 'Madrid', salary: null, role: 'closer', score: 80, spain: true, editorial_status: 'approved', reviewed_by: 'auto-reglas', auto_review: null, first_seen_at: ago(1), last_seen_at: ago(1), expires_at: ago(-5), market: 'ES', market_basis: 'ubicacion_espana', url: 'https://example.com/cc', raw: {}, ...over });
+  state.apifyActors.push({ id: 'cc-actor', org_id: 'cloud-wdc', source: 'cc-test-src' });
+  state.apifyRuns.push(
+    { id: 'cc-run-1', org_id: 'cloud-wdc', actor_id: 'cc-actor', cost_usd: 1.2, started_at: ago(1), status: 'SUCCEEDED' },
+    { id: 'cc-run-2', org_id: 'cloud-wdc', actor_id: 'cc-actor', cost_usd: 0.6, started_at: ago(10), status: 'SUCCEEDED' },
+  );
+  state.ingestRuns.push(
+    { id: 'cc-note-1', source: 'cc-test-src', note: 'proveedor=brightdata · 2 petición(es) · coste_usd=0.300000', created_at: ago(2) },
+    { id: 'cc-note-2', source: 'cc-test-src', note: 'proveedor=tavily · 1 petición(es) · coste_usd=0.200000', created_at: ago(10) },
+  );
+  try {
+    const after = await call('/api/admin/qualified-cost?days=7'); assert.equal(after.status, 200);
+    const row = after.json.by_source.find(s => s.source === 'cc-test-src');
+    assert.deepEqual(row, { source: 'cc-test-src', qualified: 1, spend_usd: 1.5, cost_per_qualified: 1.5 }, 'solo perfiles del embudo aprobados; gasto = Apify + notas');
+    assert.equal(after.json.qualified, before.qualified + 1);
+    assert.equal(after.json.previous.qualified, before.previous.qualified + 1);
+    if (before.spend_usd !== null) assert.equal(after.json.spend_usd, Math.round((before.spend_usd + 1.5) * 1e6) / 1e6);
+    if (before.previous.spend_usd !== null) assert.equal(after.json.previous.spend_usd, Math.round((before.previous.spend_usd + 0.8) * 1e6) / 1e6);
+  } finally {
+    for (const [source, external_id] of ext) state.external.delete(`${source}|${external_id}`);
+    state.apifyActors = state.apifyActors.filter(a => a.id !== 'cc-actor');
+    state.apifyRuns = state.apifyRuns.filter(r => !String(r.id ?? '').startsWith('cc-run-'));
+    state.ingestRuns = state.ingestRuns.filter(n => !String(n.id ?? '').startsWith('cc-note-'));
+  }
+  assert.equal((await call('/api/admin/qualified-cost?days=abc')).json.days, 7, 'una ventana no válida cae a 7 días');
+});
 await step('acuerdo IA/humano (panel): exige sesión y devuelve pares con veredicto', async () => {
   assert.equal((await call('/api/admin/ai-agreement', { cookies: false })).status, 401);
   const r = await call('/api/admin/ai-agreement'); assert.equal(r.status, 200);

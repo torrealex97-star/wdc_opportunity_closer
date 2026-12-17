@@ -48,6 +48,7 @@ await step('Centro de mando: embudo, mercados, reparto y gasto con su propio est
   assert.equal(await funnel.locator('li').count(), 5, 'cinco pasos del embudo');
   assert.match(await funnel.innerText(), /recogidas nuevas[\s\S]*retiradas por reglas[\s\S]*aprobadas[\s\S]*a criterio humano[\s\S]*visibles ahora/);
   await page.getByTestId('cc-markets').waitFor(); await page.getByTestId('cc-split').waitFor(); await page.getByTestId('cc-spend').waitFor();
+  await page.getByTestId('cc-qualified-cost').waitFor();
   // El centro de mando vive ahora en Fuentes y se monta al cambiar de pestaña: se espera su dato, no solo el bloque.
   await page.getByTestId('cc-spend').getByText(/Gasto del mes: /).waitFor({ timeout: 15000 });
   assert.match(await page.getByTestId('cc-markets').innerText(), /No hay una meta por mercado fijada/, 'no se inventa una meta');
@@ -55,7 +56,7 @@ await step('Centro de mando: embudo, mercados, reparto y gasto con su propio est
   // Filtros de fecha, categoría y mercado: cada cambio pide el embudo con sus parámetros y el título dice la ventana.
   const filters = page.getByTestId('cc-filters');
   assert.equal(await filters.getByRole('button', { name: '7 días' }).getAttribute('aria-pressed'), 'true', 'abre en 7 días');
-  const asked = []; page.on('request', r => { if (r.url().includes('/api/admin/funnel')) asked.push(new URL(r.url()).searchParams); });
+  const asked = [], costAsked = []; page.on('request', r => { if (r.url().includes('/api/admin/funnel')) asked.push(new URL(r.url()).searchParams); if (r.url().includes('/api/admin/qualified-cost')) costAsked.push(new URL(r.url()).searchParams); });
   await filters.getByRole('button', { name: '30 días' }).click(); await page.waitForFunction(() => /ÚLTIMOS 30 DÍAS/.test(document.querySelector('[data-testid="cc-range"]')?.textContent ?? ''));
   await page.getByTestId('cc-trend').waitFor(); assert.ok(await page.getByTestId('cc-trend').getByRole('img').getAttribute('aria-label').then(t => /por día/.test(t)), 'gráfico por día con su resumen accesible');
   await page.getByTestId('cc-trend').getByText('Ver tabla').click(); assert.equal(await page.getByTestId('cc-trend-table').locator('tbody tr').count(), 30);
@@ -64,6 +65,7 @@ await step('Centro de mando: embudo, mercados, reparto y gasto con su propio est
   await filters.getByLabel('Categoría').selectOption('setter'); await filters.getByLabel('Mercado').selectOption('ES');
   await page.waitForFunction(() => true); await page.waitForTimeout(500);
   const last = asked.at(-1); assert.equal(last.get('days'), '365'); assert.equal(last.get('role'), 'setter'); assert.equal(last.get('market'), 'ES');
+  assert.equal(costAsked.at(-1)?.get('days'), '365', 'el coste por cualificada sigue la misma ventana');
   await filters.getByRole('button', { name: 'Hoy' }).click(); await page.waitForFunction(() => /LAS ÚLTIMAS 24 HORAS/.test(document.querySelector('[data-testid="cc-range"]')?.textContent ?? ''));
   await page.getByTestId('cc-trend').waitFor({ state: 'detached', timeout: 10000 }); // hoy no tiene tendencia: es un solo tramo
   await filters.getByLabel('Categoría').selectOption(''); await filters.getByLabel('Mercado').selectOption(''); await filters.getByRole('button', { name: '7 días' }).click();
@@ -76,6 +78,63 @@ await step('Centro de mando: embudo, mercados, reparto y gasto con su propio est
   await page.getByRole('button', { name: /Resolver excepciones ahora/ }).click(); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   await openTab(page, 'summary');
+});
+await step('Centro de mando: coste por oferta cualificada con comparación y desglose por mercado y fuente', async () => {
+  const now = Date.now(), ago = d => new Date(now - d * 864e5).toISOString();
+  const norm = t => t.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  const mkExt = (src, id, over) => state.external.set(`${src}|${id}`, { id: crypto.randomUUID(), source: src, external_id: id, title: 'Closer de ventas', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, role: 'closer', score: 80, spain: true, editorial_status: 'approved', reviewed_by: 'auto-reglas', auto_review: null, first_seen_at: ago(2), last_seen_at: ago(1), expires_at: new Date(now + 5 * 864e5).toISOString(), market: 'ES', market_basis: 'ubicacion_espana', verified_result: null, ...over });
+  const seededOffers = [
+    ['apify-upwork', 'cc-u1', { role: 'closer', market: 'US_LATINO', market_basis: null, reviewed_at: ago(1) }],
+    ['apify-upwork', 'cc-u2', { role: 'sdr', market: 'US_LATINO', market_basis: null, editorial_status: 'published', reviewed_at: ago(4) }],
+    ['google-jobs', 'cc-u3', { role: 'setter', market: 'ES', market_basis: 'ubicacion_espana', reviewed_at: ago(2) }],
+    ['google-jobs', 'cc-u4', { role: 'cold_caller', market: 'LATAM', market_basis: 'ubicacion_latam', reviewed_at: ago(3) }],
+    ['google-jobs', 'cc-u5', { role: 'closer', market: 'ES', market_basis: 'ubicacion_espana', reviewed_at: ago(10) }], // periodo anterior
+    ['google-jobs', 'cc-u6', { role: 'account_executive', reviewed_at: ago(1) }], // perfil extra: no cualifica
+    ['google-jobs', 'cc-u7', { role: 'closer', editorial_status: 'needs_review', reviewed_at: ago(1) }], // no aprobada
+  ];
+  for (const [src, id, over] of seededOffers) mkExt(src, id, over);
+  const prevActors = [...state.apifyActors], prevRuns = [...state.apifyRuns], prevIngest = [...state.ingestRuns];
+  state.apifyActors.push({ id: 'cc-actor', org_id: 'cloud-wdc', source: 'apify-upwork' });
+  state.apifyRuns.push(
+    { id: 'cc-run-1', org_id: 'cloud-wdc', actor_id: 'cc-actor', cost_usd: 1, started_at: ago(1), status: 'SUCCEEDED' },
+    { id: 'cc-run-2', org_id: 'cloud-wdc', actor_id: 'cc-actor', cost_usd: 0.5, started_at: ago(10), status: 'SUCCEEDED' },
+  );
+  state.ingestRuns.push(
+    { id: 'cc-note-1', source: 'google-jobs', note: 'ruta google · proveedor=brightdata · 2 petición(es) · coste_usd=0.300000', created_at: ago(1) },
+    { id: 'cc-note-2', source: 'google-jobs', note: 'respaldo SerpApi · 2 búsqueda(s), 0.100 USD', created_at: ago(2) },
+    { id: 'cc-note-3', source: 'rapidapi-jsearch', note: 'ruta jsearch · proveedor=rapidapi · 1 petición(es) · coste_usd=0.100000', created_at: ago(10) },
+  );
+  try {
+    await page.reload(); await openTab(page, 'sources');
+    const card = page.getByTestId('cc-qualified-cost'); await card.waitFor();
+    await card.getByTestId('cc-cost-kpi').waitFor({ timeout: 15000 });
+    const kpi = norm(await card.innerText());
+    assert.match(kpi, /0,3500 US\$por oferta cualificada/, 'coste por cualificada del periodo (1,4 / 4)');
+    assert.match(kpi, /4cualificadas/); assert.match(kpi, /1,40 US\$gasto registrado completo/);
+    const compare = norm(await card.getByTestId('cc-cost-compare').innerText());
+    assert.match(compare, /Antes \(periodo anterior\): 0,6000 US\$ por cualificada · 1 cualificadas · 0,60 US\$ de gasto · cambia -41,7 % \(-0,2500 US\$\)/);
+    const marketRows = (await card.getByTestId('cc-cost-markets').locator('tbody tr').allInnerTexts()).map(norm);
+    assert.deepEqual(marketRows, ['España 1 0,20 US$ 0,2000 US$', 'LATAM 1 0,20 US$ 0,2000 US$', 'EE. UU. / dólares 2 1,00 US$ 0,5000 US$'], 'gasto repartido por fuente entre sus cualificadas por mercado');
+    const sourceRows = (await card.getByTestId('cc-cost-sources').locator('tbody tr').allInnerTexts()).map(norm);
+    assert.deepEqual(sourceRows, ['apify-upwork 1,00 US$ 2 0,5000 US$', 'google-jobs 0,40 US$ 2 0,2000 US$'], 'gasto registrado y cualificadas por fuente');
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'coste por cualificada sin scroll horizontal en móvil');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // El bloque tiene su propio error con reintentar: no tumba el resto del Centro de mando.
+    await page.route('**/api/admin/qualified-cost*', r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudo leer el coste ahora.' }) }));
+    await page.reload(); await openTab(page, 'sources');
+    const cardErr = page.getByTestId('cc-qualified-cost'); await cardErr.getByRole('alert').waitFor();
+    assert.match(await cardErr.innerText(), /No se pudo leer el coste ahora/);
+    await page.unroute('**/api/admin/qualified-cost*');
+    await cardErr.getByRole('button', { name: 'Reintentar' }).click();
+    await cardErr.getByTestId('cc-cost-kpi').waitFor({ timeout: 15000 });
+  } finally {
+    for (const [src, id] of seededOffers) state.external.delete(`${src}|${id}`);
+    state.apifyActors = prevActors; state.apifyRuns = prevRuns; state.ingestRuns = prevIngest;
+    await page.unroute('**/api/admin/qualified-cost*').catch(() => {});
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.reload(); await openTab(page, 'sources');
+  }
 });
 // Vuelve a Resumen como una persona: pulsa el módulo «Centro de mando». Forzar #summary por hash no siempre cambia de pestaña (lo hizo fallar en CI
 // el 2026-11-24, PR #176/#177: la última espera de `source-control` agotaba 30 s). Si la tarjeta no sale, el error dice la pantalla real, no un tiempo agotado mudo.
@@ -690,7 +749,7 @@ await step('móvil: menú en una sola franja desplazable (no ocupa la pantalla) 
   await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
   const more = page.getByRole('button', { name: /^Mostrar \d+ más$/ }).first();
   await more.waitFor();
-  const rows = () => page.locator('table').first().locator('tbody tr').count();
+  const rows = () => page.getByTestId('sources-catalog').locator('tbody tr').count();
   const before = await rows(); await more.click();
   assert.ok(await rows() > before, 'al pulsar «Mostrar más» aparecen más fuentes');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

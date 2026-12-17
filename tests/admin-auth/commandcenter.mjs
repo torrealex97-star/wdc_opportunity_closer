@@ -36,5 +36,84 @@ await step('sin ninguna aprobada el porcentaje es null, no 0 %', () => {
   assert.equal(paidFreeSplit([], true).paid_share, null);
 });
 
+const { computeQualifiedCost, marketOf } = await import('../../apps/web/lib/commandCenter.ts');
+
+await step('coste por cualificada: definición del embudo, gasto registrado completo (Apify + notas) y comparación con el periodo anterior', () => {
+  const now = new Date('2026-12-17T12:00:00Z');
+  const ago = d => new Date(now.getTime() - d * 864e5).toISOString();
+  const offer = o => ({ source: 'google-jobs', role: 'closer', market: 'ES', market_basis: 'ubicacion_espana', editorial_status: 'approved', reviewed_at: ago(1), ...o });
+  const offers = [
+    offer({}), // actual: closer ES aprobada
+    offer({ source: 'apify-upwork', role: 'setter', market: 'US_LATINO', market_basis: null, editorial_status: 'published', reviewed_at: ago(2) }),
+    offer({ source: 'google-jobs', role: 'sdr', market: 'LATAM', market_basis: 'ubicacion_latam', reviewed_at: ago(3) }),
+    offer({ source: 'google-jobs', role: 'cold_caller', market: 'LATAM', market_basis: 'sin_senal', reviewed_at: ago(4) }),
+    offer({ source: 'google-jobs', role: 'account_executive', reviewed_at: ago(1) }), // perfil extra: no cuenta
+    offer({ source: 'google-jobs', role: 'closer', editorial_status: 'needs_review', reviewed_at: ago(1) }),
+    offer({ source: 'google-jobs', role: 'closer', editorial_status: 'withdrawn', reviewed_at: ago(1) }),
+    offer({ source: 'google-jobs', role: 'closer', reviewed_at: ago(8) }), // periodo anterior
+    offer({ source: 'apify-upwork', role: 'closer', market: 'US_LATINO', market_basis: null, reviewed_at: ago(13) }), // periodo anterior
+    offer({ source: 'google-jobs', role: 'closer', reviewed_at: ago(20) }), // fuera de ambos
+  ];
+  const actors = [{ id: 'a-up', source: 'apify-upwork' }, { id: 'a-google', source: 'google-jobs' }];
+  const runs = [
+    { actor_id: 'a-up', cost_usd: 2, started_at: ago(1) }, // actual
+    { actor_id: 'a-google', cost_usd: 1, started_at: ago(2) }, // actual
+    { actor_id: 'a-up', cost_usd: 0.5, started_at: ago(10) }, // anterior
+    { actor_id: 'desconocido', cost_usd: 0.25, started_at: ago(1) }, // actual, sin fuente conocida
+    { actor_id: 'a-up', cost_usd: 99, started_at: ago(30) }, // fuera de las dos ventanas
+  ];
+  const notes = [
+    { source: 'google-jobs', note: 'ruta google · proveedor=brightdata · 2 petición(es) · coste_usd=0.400000', created_at: ago(1) }, // actual
+    { source: 'google-jobs', note: 'respaldo SerpApi · 2 búsqueda(s), 0.100 USD', created_at: ago(2) }, // actual, formato antiguo
+    { source: 'rapidapi-jsearch', note: 'ruta jsearch · proveedor=rapidapi · 1 petición(es) · coste_usd=0.250000', created_at: ago(10) }, // anterior
+    { source: 'rapidapi-jsearch', note: 'nota sin importe', created_at: ago(1) }, // se ignora
+    { source: 'google-jobs', note: 'ruta google · coste_usd=0.500000', created_at: ago(30) }, // fuera
+  ];
+  const r = computeQualifiedCost({ offers, actors, runs, notes, now, days: 7 });
+  assert.equal(r.qualified, 4, 'solo aprobadas/publicadas de closer, setter, cold caller y SDR en la ventana');
+  assert.equal(r.previous.qualified, 2);
+  assert.equal(r.spend_usd, 3.75, 'Apify 3,25 + notas 0,50');
+  assert.equal(r.previous.spend_usd, 0.75);
+  assert.equal(r.cost_per_qualified, 0.9375);
+  assert.equal(r.previous.cost_per_qualified, 0.375);
+  assert.equal(r.change_usd, 0.5625);
+  assert.equal(r.change_pct, 150);
+  assert.equal(r.unattributed_spend_usd, 0.25);
+  const src = s => r.by_source.find(x => x.source === s);
+  assert.deepEqual(src('apify-upwork'), { source: 'apify-upwork', qualified: 1, spend_usd: 2, cost_per_qualified: 2 });
+  assert.deepEqual(src('google-jobs'), { source: 'google-jobs', qualified: 3, spend_usd: 1.5, cost_per_qualified: 0.5 });
+  const mkt = m => r.by_market.find(x => x.market === m);
+  assert.equal(mkt('ES').qualified, 1); assert.equal(mkt('ES').spend_usd, 0.5); assert.equal(mkt('ES').cost_per_qualified, 0.5);
+  assert.equal(mkt('LATAM').cost_per_qualified, 0.5);
+  assert.equal(mkt('LATAM_DEFECTO').qualified, 1); assert.equal(mkt('LATAM_DEFECTO').cost_per_qualified, 0.5, 'LATAM por defecto va aparte');
+  assert.equal(mkt('US_LATINO').spend_usd, 2); assert.equal(mkt('US_LATINO').cost_per_qualified, 2);
+  assert.equal(r.unallocated_spend_usd, 0.25, 'la ejecución sin actor no se reparte entre mercados');
+  assert.equal(marketOf({ market: 'LATAM', market_basis: 'sin_senal' }), 'LATAM_DEFECTO');
+});
+
+await step('coste por cualificada: un hueco no es un cero, sin cualificadas no se divide y las fuentes sin cualificadas cuentan en el total', () => {
+  const now = new Date('2026-12-17T12:00:00Z');
+  const ago = d => new Date(now.getTime() - d * 864e5).toISOString();
+  const offers = [{ source: 'a', role: 'closer', market: 'ES', market_basis: 'ubicacion_espana', editorial_status: 'approved', reviewed_at: ago(1) }];
+  const actors = [{ id: 'x', source: 'a' }, { id: 'y', source: 'b' }];
+  const runs = [{ actor_id: 'x', cost_usd: 4, started_at: ago(1) }, { actor_id: 'y', cost_usd: 2, started_at: ago(1) }, { actor_id: 'x', cost_usd: null, started_at: ago(1) }];
+  const notes = [];
+  const r = computeQualifiedCost({ offers, actors, runs, notes, now, days: 7 });
+  assert.equal(r.qualified, 1); assert.equal(r.spend_usd, 6, 'incluye la fuente sin cualificadas');
+  assert.equal(r.cost_per_qualified, 6); assert.equal(r.partial, true, 'una ejecución sin importe se declara');
+  const b = r.by_source.find(x => x.source === 'b');
+  assert.equal(b.qualified, 0); assert.equal(b.spend_usd, 2); assert.equal(b.cost_per_qualified, null, 'sin cualificadas no se divide por cero');
+  assert.equal(r.by_market[0].cost_per_qualified, 4, 'el mercado solo recibe el gasto repartible');
+  assert.equal(r.unallocated_spend_usd, 2);
+  const hole = computeQualifiedCost({ offers, actors, runs: null, notes, now, days: 7 });
+  assert.equal(hole.qualified, 1); assert.equal(hole.spend_usd, null); assert.equal(hole.cost_per_qualified, null);
+  assert.equal(hole.previous.spend_usd, null); assert.equal(hole.change_usd, null); assert.equal(hole.change_pct, null);
+  assert.match(hole.spend_error, /gasto registrado/);
+  assert.equal(hole.by_market[0].spend_usd, null); assert.equal(hole.by_source[0].spend_usd, null);
+  const zero = computeQualifiedCost({ offers: [], actors, runs, notes, now, days: 7 });
+  assert.equal(zero.qualified, 0); assert.equal(zero.cost_per_qualified, null);
+  assert.deepEqual(zero.by_market, []);
+});
+
 console.log(`\n${passed}/${passed + failed} pasos OK`);
 if (failed) process.exit(1);

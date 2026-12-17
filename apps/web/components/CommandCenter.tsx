@@ -3,11 +3,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, LoaderCircle, RefreshCcw } from 'lucide-react';
 import type { Funnel, FunnelMarket } from '../lib/funnel';
 import { ROLE_LABELS, type RoleFamily } from '../lib/vocabulary';
-import { costPerApproved, paidFreeSplit, type PaidRow } from '../lib/commandCenter';
+import { costPerApproved, paidFreeSplit, type PaidRow, type QualifiedCost } from '../lib/commandCenter';
 
 // Centro de mando: la salud de la selección en pocos segundos. Embudo de 7 días, ofertas visibles por mercado y gasto con coste por oferta
 // aprobada. Cada bloque tiene su propio estado de carga/error: si uno falla, los otros siguen y el hueco se pinta «—» con su causa.
-import { date, int, usd } from '../lib/fmt';
+import { date, dec, int, usd } from '../lib/fmt';
 const MARKET: Record<FunnelMarket, string> = { ES: 'España', LATAM: 'LATAM', LATAM_DEFECTO: 'LATAM por defecto', US_LATINO: 'EE. UU. / dólares', SIN_MERCADO: 'Sin mercado' };
 type Sample = { rows: Array<PaidRow & { approved_pct: number | null }>; cost_note: string | null };
 type Spend = { providers: Array<{ provider: string; name: string; spent_usd: number | null; cap_usd: number; used_pct: number | null }>; apify: { spent_usd: number | null; cap_usd: number } };
@@ -64,6 +64,8 @@ export default function CommandCenter({ onResolve, onSessionLost }: { onResolve:
   const funnel = useJson<Funnel>(`/api/admin/funnel?${query}`, onSessionLost, 'No se pudo cargar el embudo.');
   const sample = useJson<Sample>('/api/admin/source-sample', onSessionLost, 'No se pudo leer lo recogido por fuente.');
   const spend = useJson<Spend>('/api/admin/spend', onSessionLost, 'No se pudo leer el gasto.');
+  const qualifiedCost = useJson<QualifiedCost>(`/api/admin/qualified-cost?days=${days}`, onSessionLost, 'No se pudo leer el coste por oferta cualificada.');
+  const qc = qualifiedCost.data;
   const f = funnel.data;
   const t = f?.range;
   const rangeText = RANGES.find(r => r.days === days)?.text ?? '';
@@ -99,6 +101,47 @@ export default function CommandCenter({ onResolve, onSessionLost }: { onResolve:
           </ol>
           <Trend block={t} />
           <p className="card-meta">«Recogidas» = vistas por primera vez; las demás son decisiones tomadas en la ventana elegida, así que no suman exactamente las recogidas. Lo descartado antes de guardarse o repetido entre fuentes no deja marca y no se reconstruye.</p>
+        </>}
+    </article>
+    <article className="source-card" data-testid="cc-qualified-cost" style={{ marginBottom: 16 }}>
+      <span className="eyebrow">COSTE POR OFERTA CUALIFICADA · {rangeText.toUpperCase()}</span>
+      {qualifiedCost.busy && !qc ? <p className="muted" role="status"><LoaderCircle size={14} className="spin" /> Leyendo el coste por oferta cualificada…</p>
+        : qualifiedCost.error || !qc ? <Failed text={qualifiedCost.error || 'No se pudo leer el coste por oferta cualificada.'} retry={qualifiedCost.load} busy={qualifiedCost.busy} />
+        : <>
+          {qc.truncated && <div className="alert error" role="alert">Hay más filas de las que se pudieron leer: las cifras de coste son parciales y están por debajo de la realidad.</div>}
+          <div className="stat-strip" style={{ margin: '8px 0 0' }} data-testid="cc-cost-kpi">
+            <span><strong style={{ fontSize: 28 }}>{usd(qc.cost_per_qualified, 4)}</strong>por oferta cualificada</span>
+            <span><strong>{int(qc.qualified)}</strong>cualificadas</span>
+            <span><strong>{usd(qc.spend_usd)}</strong>gasto registrado completo</span>
+          </div>
+          <p className="card-meta" data-testid="cc-cost-compare">
+            {qc.previous.cost_per_qualified !== null
+              ? <>Antes (periodo anterior): {usd(qc.previous.cost_per_qualified, 4)} por cualificada · {int(qc.previous.qualified)} cualificadas · {usd(qc.previous.spend_usd)} de gasto{qc.change_usd !== null && qc.change_pct !== null ? ` · cambia ${qc.change_pct > 0 ? '+' : ''}${dec(qc.change_pct, 1)} % (${qc.change_usd > 0 ? '+' : ''}${usd(qc.change_usd, 4)})` : ''}.</>
+              : qc.previous.spend_usd === null ? <>Antes (periodo anterior): — · no se pudo leer su gasto registrado.</>
+                : <>Antes (periodo anterior): — · no hubo ofertas cualificadas en el periodo anterior.</>}
+          </p>
+          <p className="card-meta">«Cualificada» = aprobada o publicada en el periodo (por fecha de aprobación) con perfil closer, setter, cold caller o SDR, como en el embudo. «Gasto registrado completo» = todo lo anotado en el periodo (Apify y notas de proveedores), sin estimar. El coste usa el gasto completo y todas las cualificadas: no se filtra por categoría ni mercado.</p>
+          {qc.spend_error && <p className="card-meta">{qc.spend_error}</p>}
+          {qc.partial && <p className="card-meta">Alguna ejecución de Apify del periodo no trae importe: el gasto es un mínimo.</p>}
+          {qc.unattributed_spend_usd !== null && qc.unattributed_spend_usd > 0 && <p className="card-meta">{usd(qc.unattributed_spend_usd)} de Apify no se pudieron asignar a una fuente (actor desconocido); sí cuentan en el total.</p>}
+          {qc.qualified === 0
+            ? <p className="card-meta">Sin ofertas cualificadas en el periodo: el coste por cualificada es «—» y no se divide por cero.</p>
+            : <>
+              <h4 style={{ fontSize: 15, margin: '14px 0 4px' }}>Por mercado</h4>
+              <div className="table-wrap"><table className="data-table" data-testid="cc-cost-markets">
+                <caption className="card-meta" style={{ textAlign: 'left' }}>Coste por oferta cualificada por mercado en el periodo</caption>
+                <thead><tr><th scope="col">Mercado</th><th scope="col" className="num">Cualificadas</th><th scope="col" className="num">Gasto atribuido</th><th scope="col" className="num">Coste por cualificada</th></tr></thead>
+                <tbody>{qc.by_market.map(r => <tr key={r.market}><th scope="row" style={{ fontWeight: 400 }}>{MARKET[r.market]}</th><td className="num">{int(r.qualified)}</td><td className="num">{usd(r.spend_usd)}</td><td className="num">{usd(r.cost_per_qualified, 4)}</td></tr>)}</tbody>
+              </table></div>
+              <p className="card-meta">El gasto se registra por fuente, no por mercado: el de cada fuente se reparte entre sus cualificadas del periodo según su mercado.{qc.unallocated_spend_usd !== null && qc.unallocated_spend_usd > 0 ? ` Quedan fuera ${usd(qc.unallocated_spend_usd)} de fuentes sin cualificadas o sin fuente asignada; sí cuentan en el total.` : ''}</p>
+              <h4 style={{ fontSize: 15, margin: '14px 0 4px' }}>Por fuente</h4>
+              <div className="table-wrap"><table className="data-table" data-testid="cc-cost-sources">
+                <caption className="card-meta" style={{ textAlign: 'left' }}>Coste por oferta cualificada por fuente en el periodo</caption>
+                <thead><tr><th scope="col">Fuente</th><th scope="col" className="num">Gasto registrado</th><th scope="col" className="num">Cualificadas</th><th scope="col" className="num">Coste por cualificada</th></tr></thead>
+                <tbody>{qc.by_source.map(r => <tr key={r.source}><th scope="row" style={{ fontWeight: 400 }}>{r.source}</th><td className="num">{usd(r.spend_usd)}</td><td className="num">{int(r.qualified)}</td><td className="num">{usd(r.cost_per_qualified, 4)}</td></tr>)}</tbody>
+              </table></div>
+              <p className="card-meta">Una fuente sin cualificadas en el periodo deja su coste por cualificada en «—»: no se divide por cero. Sin gasto anotado también sale «—», no 0.</p>
+            </>}
         </>}
     </article>
     <div className="card-grid" style={{ marginBottom: 16 }}>
