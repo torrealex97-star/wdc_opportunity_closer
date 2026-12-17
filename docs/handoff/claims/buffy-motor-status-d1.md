@@ -1,7 +1,8 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
 branch: fix/motor-status-d1-20261217
+pr: 274
 touches: sites/engine/worker.js, tests/engine/status.mjs, tests/engine/funnelcaido.mjs, tests/engine/panelcounts.mjs, apps/web/app/api/admin/overview/route.ts, docs/STATUS.md
 date: 2026-12-17
 ---
