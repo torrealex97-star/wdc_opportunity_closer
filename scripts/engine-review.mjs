@@ -1,19 +1,19 @@
 #!/usr/bin/env node
-// La revisión que el agente hace cada día, escrita en un solo sitio: pide `GET /api/funnel` del motor
-// (sin caché), comprueba el objetivo del propietario («más del 80 % de las gratuitas dando ofertas,
-// siempre») y deja el dictamen en el resumen de la ejecución del cron, no escondido en un JSON.
+// Revisión diaria del motor: una lectura de `GET /api/funnel` (sin caché) y un dictamen sobre el
+// objetivo del propietario («más del 80 % de las gratuitas dando ofertas, siempre»).
 //
 // Solo lectura: una petición GET. No recoge, no escribe en la base, no despliega y no manda mensajes.
-// Lo que el motor no declara NO se rellena con 0: sale «—» con su causa y el dictamen falla.
+// La frescura de la pasada la garantiza `engine-watchdog.mjs` una hora antes (06:07 UTC): aquí solo se
+// juzga lo que hay. Lo que el motor no declara NO se rellena con 0: sale «—» con su causa y el dictamen
+// falla.
 //
 // Uso:
 //   node scripts/engine-review.mjs                          # motor real (ENGINE_URL o el de producción)
 //   node scripts/engine-review.mjs --fixture=funnel.json     # mismo dictamen sobre un JSON guardado
-//   node scripts/engine-review.mjs --json                    # añade el dictamen en JSON
 //   node scripts/engine-review.mjs --out=revision.md         # además, a un fichero
 //
-// Sale con 0 solo si TODAS las comprobaciones pasan. Con `GITHUB_STEP_SUMMARY` definido, el informe va
-// también al resumen de la ejecución (donde se lee sin abrir la consola).
+// Sale con 0 solo si TODAS las comprobaciones pasan; con 2 si no pudo medir. Con `GITHUB_STEP_SUMMARY`
+// definido, el informe va también al resumen de la ejecución (donde se lee sin abrir la consola).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -21,6 +21,7 @@ const DEFAULT_ENGINE = 'https://closer-engine.women-digital-closers.workers.dev'
 const OBJETIVO_PCT = 80;          // el dueño exige MÁS de 80, no 80,0
 const MAX_EDAD_PASADA_H = 26;     // el cron recoge cada 6 h: una medición de más de un día es una parada
 const UA = 'closer-review/1.0 (+https://github.com/torrealex97-star/career-platform)';
+const USO = 'Uso: node scripts/engine-review.mjs [--fixture=funnel.json] [--out=revision.md]';
 
 export function reviewFunnel(payload, { now = Date.now(), objetivo = OBJETIVO_PCT, maxEdadHoras = MAX_EDAD_PASADA_H } = {}) {
   const checks = [];
@@ -138,64 +139,28 @@ async function fetchFunnel(engineUrl, { attempts = 3, waitMs = 10000 } = {}) {
 }
 
 function parseArgs(argv) {
-  const args = { fixture: null, json: false, out: null, ensureFresh: 0, engine: process.env.ENGINE_URL || DEFAULT_ENGINE };
+  const args = { fixture: null, out: null };
   for (const arg of argv) {
     if (arg.startsWith('--fixture=')) args.fixture = arg.slice('--fixture='.length);
-    else if (arg.startsWith('--engine=')) args.engine = arg.slice('--engine='.length);
     else if (arg.startsWith('--out=')) args.out = arg.slice('--out='.length);
-    else if (arg === '--ensure-fresh') args.ensureFresh = 6;
-    else if (arg.startsWith('--ensure-fresh=')) args.ensureFresh = Number(arg.slice('--ensure-fresh='.length)) || 6;
-    else if (arg === '--json') args.json = true;
     else if (arg === '--help' || arg === '-h') args.help = true;
     else throw new Error(`opción desconocida: ${arg}`);
   }
   return args;
 }
 
-// El cron de recogida de GitHub descarta `schedule` a menudo (medido el 2026-12-10: una pasada programada
-// el 12-09 y otra el 12-10 en vez de cada 6 h), y una revisión sobre una pasada vieja vuelve a dejar el
-// «siempre» sin medir. Con `--ensure-fresh`, si la última pasada tiene más horas que el tope se pide una
-// al propio motor (`POST /api/collect`, el mismo disparador del cron) y se vuelve a leer el embudo. Es la
-// único escritura que puede causar este script, y solo con `COLLECT_TOKEN` en el entorno.
-async function ensureFreshPass({ hours, engineUrl }) {
-  const token = process.env.COLLECT_TOKEN;
-  if (!token) { console.log(`::warning::sin COLLECT_TOKEN no se puede pedir una pasada fresca (>${hours} h)`); return false; }
-  const first = await fetchFunnel(engineUrl);
-  const created = first?.totales?.medicion?.created_at;
-  const edadH = created ? (Date.now() - Date.parse(created)) / 3600000 : Infinity;
-  if (edadH <= hours) { console.log(`pasada de ${edadH.toFixed(1).replace('.', ',')} h: fresca, no se pide otra`); return false; }
-  console.log(`pasada de ${Number.isFinite(edadH) ? edadH.toFixed(1).replace('.', ',') : '—'} h (tope ${hours} h): se pide una al motor`);
-  const res = await fetch(`${engineUrl.replace(/\/$/, '')}/api/collect`, {
-    method: 'POST', headers: { 'X-Collect-Token': token, 'User-Agent': UA }, signal: AbortSignal.timeout(780000),
-  });
-  const body = await res.text();
-  console.log(`POST /api/collect → HTTP ${res.status}${res.ok ? '' : `: ${body.slice(0, 200)}`}`);
-  if (res.ok) {
-    try {
-      const out = JSON.parse(body);
-      const f = out?.fuentes;
-      console.log(`pasada ${out?.run_id ?? '—'}: ${f ? `${f.dando}/${f.medidas} gratuitas dando (${f.pct} %)` : 'sin veredicto de fuentes'}`);
-    } catch { /* el veredicto del run no es obligatorio aquí: la revisión lo vuelve a leer del embudo */ }
-  }
-  return res.ok;
-}
-
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
-    console.log('Uso: node scripts/engine-review.mjs [--fixture=funnel.json] [--engine=URL] [--out=revision.md] [--ensure-fresh[=horas]] [--json]');
+    console.log(USO);
     return 0;
   }
-  let payload;
-  if (args.fixture) payload = JSON.parse(readFileSync(args.fixture, 'utf8'));
-  else {
-    if (args.ensureFresh) await ensureFreshPass({ hours: args.ensureFresh, engineUrl: args.engine });
-    payload = await fetchFunnel(args.engine);
-  }
+  const payload = args.fixture
+    ? JSON.parse(readFileSync(args.fixture, 'utf8'))
+    : await fetchFunnel(process.env.ENGINE_URL || DEFAULT_ENGINE);
 
   const verdict = reviewFunnel(payload);
   console.log(verdict.informe);
-  if (args.json) console.log(JSON.stringify({ ok: verdict.ok, checks: verdict.checks }, null, 2));
   if (args.out) writeFileSync(args.out, verdict.informe + '\n');
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) writeFileSync(summary, verdict.informe + '\n', { flag: 'a' });

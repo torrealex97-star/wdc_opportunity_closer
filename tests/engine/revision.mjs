@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // La revisión diaria del motor (`scripts/engine-review.mjs`) decide con el embudo real y tiene que decir
-// la verdad en los cuatro casos que importan: sana, por debajo del umbral, copia vieja y pasada corta.
-// Además, el CLI tiene que salir en rojo: un dictamen que no cambia el estado del cron es un adorno.
+// la verdad en los casos que importan: sana, por debajo del umbral, copia vieja, pasada corta, pasada
+// vieja y embudo sin gratuitas. Además, el CLI tiene que salir en rojo: un dictamen que no cambia el
+// estado del cron es un adorno.
 //
 // Sin red: los embudos son fixtures. Uso:
-//   node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/engine/revision.mjs
+//   node tests/engine/revision.mjs
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -43,7 +44,7 @@ function embudo({ dando = 28, total = 30, pct = 93.3, completa = true, sinMedir 
 
 const check = (verdict, id) => verdict.checks.find(c => c.id === id);
 
-// 1) Pasada sana: cumple, y lo dice con sus números.
+// 1) Pasada sana: cumple, y lo dice con sus números, los ceros y la tabla.
 {
   const v = reviewFunnel(embudo(), { now: AHORA });
   assert.equal(v.ok, true, 'una pasada sana tiene que cumplir');
@@ -54,16 +55,17 @@ const check = (verdict, id) => verdict.checks.find(c => c.id === id);
   console.log('PASS  pasada sana: cumple el 80 % y publica ceros y tabla');
 }
 
-// 2) 20 de 30 (66,7 %): NO cumple, y el detalle lleva la cifra y las que están a cero.
+// 2) 20 de 30 (66,7 %) y la ventana de 7 días al 76,7 %: NO cumple, y el detalle lleva la cifra y los ceros.
 {
-  const v = reviewFunnel(embudo({ dando: 20, pct: 66.7, ceros: ['a', 'b', 'c'] }), { now: AHORA });
+  const v = reviewFunnel(embudo({ dando: 20, pct: 66.7, ceros: ['a', 'b', 'c'], ventanaPct: 76.7 }), { now: AHORA });
   assert.equal(v.ok, false, '66,7 % no puede cumplir');
   assert.equal(check(v, 'umbral').ok, false);
   assert.ok(check(v, 'umbral').detalle.includes('NO supera el 80 %'), 'lo dice con palabras, no solo con un booleano');
   assert.ok(check(v, 'umbral').detalle.includes('20/30'), 'y con la cuenta');
   assert.ok(check(v, 'umbral').detalle.includes('a, b, c'), 'y con las fuentes a cero');
+  assert.equal(check(v, 'ventana_7d').ok, false, 'una ventana de 7 días al 76,7 % tampoco cumple');
   assert.ok(v.informe.includes('Dictamen: **NO cumple**'));
-  console.log('PASS  66,7 %: NO cumple, con 20/30 y las tres a cero');
+  console.log('PASS  66,7 %: NO cumple, con 20/30, las tres a cero y la ventana en rojo');
 }
 
 // 3) Copia vieja del embudo: falla con la causa del motor, no con un cero inventado.
@@ -75,7 +77,7 @@ const check = (verdict, id) => verdict.checks.find(c => c.id === id);
   console.log('PASS  copia vieja: falla y cita la causa (D1 sobrecargado)');
 }
 
-// 4) Pasada corta (27/30): sin tasa y con las tres sin medir y su causa. No hay verde.
+// 4) Pasada corta (27/30): sin tasa y con las tres sin medir y su causa. No hay verde ni acusación falsa.
 {
   const sinMedir = [{ code: 'x', causa: 'HTTP 429' }, { code: 'y', causa: 'HTTP 429' }, { code: 'z', causa: 'timeout' }];
   const v = reviewFunnel(embudo({ dando: 27, pct: null, completa: false, sinMedir, ceros: [] }), { now: AHORA });
@@ -96,7 +98,17 @@ const check = (verdict, id) => verdict.checks.find(c => c.id === id);
   console.log('PASS  pasada de 40 h: falla por vieja, aunque sus cifras sean buenas');
 }
 
-// 6) El CLI sale en rojo: el dictamen cambia el estado del cron, no se queda en un log.
+// 6) Embudo sin la declaración de gratuitas: un hueco no es un cero y no hay dictamen verde.
+{
+  const v = reviewFunnel({ stale: false, totales: { medicion: { created_at: new Date(AHORA).toISOString() } } }, { now: AHORA });
+  assert.equal(v.ok, false);
+  assert.equal(check(v, 'gratuitas').ok, false);
+  assert.ok(check(v, 'gratuitas').detalle.includes('fuentes_gratis'), 'la comprobación dice qué falta');
+  console.log('PASS  sin fuentes_gratis: falla y nombra el hueco');
+}
+
+// 7) El CLI sale en rojo: el dictamen cambia el estado del cron, no se queda en un log. La pasada sana
+// usa la hora actual: el CLI dictamina con `Date.now()` y una fecha fija caducaría.
 {
   const sano = join(TEMP, 'sano.json');
   const bajo = join(TEMP, 'bajo.json');
@@ -111,4 +123,5 @@ const check = (verdict, id) => verdict.checks.find(c => c.id === id);
   console.log('PASS  CLI: 0 con una pasada sana, 1 con el 66,7 %');
 }
 
-console.log('\n6 bloques OK');
+rmSync(TEMP, { recursive: true, force: true });
+console.log('\n7 bloques OK');
