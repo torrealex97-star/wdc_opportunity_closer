@@ -11,3 +11,9 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    # `init` y `analyze` deben subir juntos: CodeQL falla si un paso usa 4.39.5 y el otro 4.39.6
+    # («Loaded a configuration file for version '4.39.6', but running version '4.39.5'»).
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action*"
