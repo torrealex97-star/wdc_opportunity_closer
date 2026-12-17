@@ -136,4 +136,29 @@ const payload = (extra = {}) => ({ title: 'Closer de ventas', company: 'Acme', u
   assert.equal(closed.pendiente, 0, 'ninguna fila se queda sin camino');
 }
 
-console.log('PASS  motor: el paso crudo → catálogo se cuenta por fila (duplicado, caducado, rechazado, nuevo, pendiente) y la suma cuadra');
+// 4) Lote de ingesta con D1 sobrecargada: se reintenta solo la firma de sobrecarga y el lote se guarda.
+{
+  const OVERLOAD = 'D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.';
+  const makeDb = (failures, error = new Error(OVERLOAD)) => {
+    const db = { batches: 0 };
+    db.prepare = sql => { const stmt = { sql, bind() { return stmt; } }; return stmt; };
+    db.batch = async batch => {
+      db.batches += 1;
+      if (db.batches <= failures) throw error;
+      return batch.map(() => ({ meta: { changes: 1 } }));
+    };
+    return db;
+  };
+  const db = makeDb(1);
+  const writes = await t.ingestBatch(db, { code: 'freehire-closer' }, [{ external_id: 'ext-retry', payload: payload() }], new Map());
+  assert.ok(writes > 0, 'el lote se guarda tras el reintento');
+  assert.equal(db.batches, 2, 'la sobrecarga pasajera se reintenta una vez');
+  const sano = makeDb(0);
+  await t.ingestBatch(sano, { code: 'freehire-closer' }, [{ external_id: 'ext-retry-2', payload: payload() }], new Map());
+  assert.equal(sano.batches, 1, 'sin sobrecarga no se repite el lote');
+  const sqlError = makeDb(5, new Error('SQLITE_ERROR: no such table: raw_items'));
+  await assert.rejects(() => t.ingestBatch(sqlError, { code: 'freehire-closer' }, [{ external_id: 'ext-retry-3', payload: payload() }], new Map()), /no such table/);
+  assert.equal(sqlError.batches, 1, 'un error de SQL no se reintenta');
+}
+
+console.log('PASS  motor: el paso crudo → catálogo se cuenta por fila (duplicado, caducado, rechazado, nuevo, pendiente), la suma cuadra y un lote con D1 sobrecargada se reintenta');

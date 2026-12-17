@@ -3600,14 +3600,18 @@ async function runCollection(env, force = false, opts = {}) {
       // evidencia ni duplicados; y de cada uno traemos la vigencia vigente del
       // catálogo para decidir en el camino barato si toca refrescar o seguir 0-coste.
       const known = new Map(); // `${external_id}|${content_hash}` → expires_at (ms)
-      for (const row of (await db.prepare(
+      // Esta lectura también puede caer en la ventana de D1 sobrecargada (2026-12-17: seis fuentes
+      // fallaron con `D1_ERROR` en una pasada). Se reintenta solo esa firma; si insiste, la fuente
+      // queda `failed` con su causa como antes.
+      const conocidas = await d1BusyRetry(() => db.prepare(
         `SELECT r.external_id AS external_id, r.content_hash AS content_hash, c.expires_at AS expires_at
            FROM raw_items r
            JOIN job_postings p ON p.org_id=r.org_id AND p.source=r.source AND p.external_id=r.external_id
            JOIN jobs j ON j.org_id=p.org_id AND j.posting_id=p.id
            LEFT JOIN catalog_entries c ON c.org_id=j.org_id AND c.job_id=j.id
           WHERE r.org_id=? AND r.source=?`)
-        .bind(ORG, source.code).all()).results) {
+        .bind(ORG, source.code).all(), { attempts: 3, waitMs: 1200 });
+      for (const row of (conocidas?.results ?? [])) {
         known.set(`${row.external_id}|${row.content_hash}`, row.expires_at ? Date.parse(row.expires_at) : NaN);
       }
       // Qué fichas YA tienen cuerpo guardado. Solo lo necesitan las fuentes con `hashBody` (Jobgether):
@@ -3621,9 +3625,9 @@ async function runCollection(env, force = false, opts = {}) {
       // aprobarla con el cuerpo que ya está en la base (2026-12-10: 180 fichas aceptadas, 0 cualificadas).
       let knownBodyText = null;
       if (source.hashBody) {
-        const conCuerpo = await db.prepare(
+        const conCuerpo = await d1BusyRetry(() => db.prepare(
           "SELECT external_id, json_extract(payload,'$.raw.description') AS body FROM raw_items WHERE org_id=? AND source=? AND json_extract(payload,'$.raw.description') IS NOT NULL")
-          .bind(ORG, source.code).all();
+          .bind(ORG, source.code).all(), { attempts: 3, waitMs: 1200 });
         const filas = conCuerpo?.results ?? [];
         knownBodies = new Set(filas.map(row => row.external_id));
         knownBodyText = new Map(filas.filter(row => row.body).map(row => [row.external_id, row.body]));
@@ -3873,7 +3877,9 @@ async function ingestBatch(db, source, candidates, known, tally = null) {
     );
   }
   if (!statements.length) return 0;
-  const results = await db.batch(statements);
+  // El lote es idempotente (ids deterministas + INSERT OR IGNORE/ON CONFLICT): si D1 está sobrecargada
+  // se repite con la misma firma de error; un error de SQL no se reintenta.
+  const results = await d1BusyRetry(() => db.batch(statements), { attempts: 3, waitMs: 1200 });
   // Filas escritas de verdad (un `INSERT OR IGNORE` que no inserta escribe 0): es lo que se anota
   // en el registro de cuota del mes.
   return (Array.isArray(results) ? results : [results]).reduce((total, result) => total + rowsWritten(result), 0);

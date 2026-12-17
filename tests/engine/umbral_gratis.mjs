@@ -128,7 +128,9 @@ if (arg) {
   let lastError = null;
   for (let attempt = 1; attempt <= 3 && !funnel; attempt++) {
     try {
-      const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+      // 30 s: con D1 sobrecargada el embudo puede tardar más de 20 s (2026-12-17 abortó el
+      // timeout de 20 s en `engine-collect`); el reintento sigue cubierto por las 3 vueltas.
+      const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       funnel = await response.json();
     } catch (error) {
