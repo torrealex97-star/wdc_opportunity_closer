@@ -95,4 +95,40 @@ assert.equal(body.counts.withdrawn, 9, 'descartado');
 // 3) Nunca 0 por un hueco: si la superficie no se pudiera calcular, la cifra no se inventa.
 assert.equal(typeof body.servable, 'number');
 
+// 4) Un pico de D1 en el listado del panel se reintenta una vez y la cifra sale (no un 503 que el
+//    resumen pinta como «motor sin medir»).
+{
+  const base = fakeDb();
+  let remaining = 1;
+  let searches = 0;
+  const db = {
+    ...base,
+    prepare(sql) {
+      const stmt = base.prepare(sql);
+      if (!/o\.editorial_status IN \('approved','published'\)/.test(sql)) return stmt;
+      const wrapper = {
+        ...stmt,
+        bind(...args) { stmt.bind(...args); return wrapper; },
+        async all() {
+          searches += 1;
+          if (remaining > 0) {
+            remaining -= 1;
+            throw new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.');
+          }
+          return stmt.all();
+        },
+      };
+      return wrapper;
+    },
+  };
+  const retry = await worker.fetch(
+    new Request('https://engine.test/v1/admin/opportunities?limit=50', { headers: { 'X-Admin-Token': 'token-de-prueba' } }),
+    { DB: db, ADMIN_TOKEN: 'token-de-prueba' },
+    {},
+  );
+  assert.equal(retry.status, 200, 'el listado se recupera del pico');
+  assert.equal((await retry.json()).servable, 1, 'y conserva la cifra de la vista de alumna');
+  assert.equal(searches, 2, 'la lectura sobrecargada se intentó dos veces');
+}
+
 console.log('PASS  panel: servible sale de la vista de alumna y los otros dos números se derivan de los recuentos');
