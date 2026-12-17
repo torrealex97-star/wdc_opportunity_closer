@@ -2015,11 +2015,11 @@ const CATALOG_SHAPE = [
 // `legacy` = siguen con rowid pero NO se reconstruyen en esta ventana (cuestan 2 filas por fila).
 // Si el esquema no se puede leer devuelve `null` y NO se toca nada: un fallo de lectura no justifica
 // escribir (misma regla que el registro de cuota).
-async function writeShapeState(db) {
+async function writeShapeState(db, stats = null) {
   const names = CATALOG_SHAPE.map(shape => shape.table);
   try {
-    const rows = await db.prepare(`SELECT name, sql FROM sqlite_master WHERE type='table' AND name IN (${names.map(() => '?').join(',')})`)
-      .bind(...names).all();
+    const rows = await d1Read(() => db.prepare(`SELECT name, sql FROM sqlite_master WHERE type='table' AND name IN (${names.map(() => '?').join(',')})`)
+      .bind(...names).all(), stats);
     const seen = new Map((rows?.results ?? []).map(row => [row.name, String(row.sql ?? '')]));
     // Una tabla que no está en el mapa no existe todavía: la crea `ensureSchema` con la forma nueva.
     const stale = CATALOG_SHAPE.filter(shape => {
@@ -2245,7 +2245,8 @@ async function ensureDaySlugAudit(env) {
 
 async function handleAudit(request, env) {
   const db = env.DB;
-  await ensureSchema(db);
+  const stats = { reintentos: 0 };
+  await d1Read(() => ensureSchema(db), stats);
   const day = dayKey();
   // ?force=1: rerun en vivo del audit (8 fetches HTTP en su propia petición, con
   // el presupuesto de subrequests entero). Útil cuando el audit diario se escribió
@@ -2258,15 +2259,15 @@ async function handleAudit(request, env) {
     if (adminCheck) return adminCheck;
   }
   if (!force) {
-    const existing = await db.prepare(
+    const existing = await d1Read(() => db.prepare(
       'SELECT source,slug,status,http_status,canonical_url,renamed_from,checked_at FROM slug_audit WHERE org_id=? AND day=? ORDER BY source')
-      .bind(ORG, day).all();
+      .bind(ORG, day).all(), stats);
     if (existing.results.length >= jobTodaySources().length) {
-      return Response.json({ day, cached: true, slugs: existing.results }, { headers: corsHeaders(request) });
+      return Response.json({ day, cached: true, slugs: existing.results, d1_reintentos: stats.reintentos }, { headers: corsHeaders(request) });
     }
   }
   const result = await runSlugAudit(env);
-  return Response.json({ ...result, cached: false, forced: force }, { headers: corsHeaders(request) });
+  return Response.json({ ...result, cached: false, forced: force, d1_reintentos: stats.reintentos }, { headers: corsHeaders(request) });
 }
 
 // ------ admin (lector del panel cloud, sesión 27) ------
@@ -3237,19 +3238,19 @@ function writeAllowance({ month = 0, day = 0, trusted = true } = {}, limits = wr
 // Lectura del registro (mes y día). Si no se puede leer NO se inventa un cero: se declara el hueco
 // y se sigue recogiendo, porque el presupuesto por pasada sigue en pie y dejar de traer ofertas por
 // un fallo de lectura sería culpar a la cuota de un problema que no es suyo.
-async function readWriteAllowance(db, limits = writeLimits()) {
+async function readWriteAllowance(db, limits = writeLimits(), stats = null) {
   const month = dayKey().slice(0, 7);
   const todayKey = dayKey();
   // Los límites efectivos viajan con la lectura: el panel y el operador ven contra qué techo se mide
   // sin tener que adivinar el entorno del Worker.
   const config = { month: limits.month, day: limits.day, ratio: limits.ratio, ...(limits.ignored?.length ? { ignored: limits.ignored } : {}) };
   try {
-    const [sum, today, first, seeded] = await db.batch([
+    const [sum, today, first, seeded] = await d1Read(() => db.batch([
       db.prepare('SELECT COALESCE(SUM(writes),0) AS writes FROM write_ledger WHERE org_id=? AND day LIKE ?').bind(ORG, `${month}-%`),
       db.prepare('SELECT writes FROM write_ledger WHERE org_id=? AND day=?').bind(ORG, todayKey),
       db.prepare('SELECT MIN(day) AS day FROM write_ledger WHERE org_id=?').bind(ORG),
       db.prepare('SELECT day, month, month_writes, day_writes, source, created_at FROM write_baseline WHERE org_id=?').bind(ORG),
-    ]);
+    ]), stats);
     const ledgerMonth = Number(sum?.results?.[0]?.writes ?? 0) || 0;
     const ledgerDay = Number(today?.results?.[0]?.writes ?? 0) || 0;
     const firstDay = first?.results?.[0]?.day ?? null;
@@ -13720,10 +13721,10 @@ async function handleStudentSearch(request, env) {
   const motionFilter = ['outbound', 'inbound'].includes(body?.sales_motion) ? body.sales_motion : 'any';
   // La lectura de la alumna comparte la ventana de recursos de D1 con la recogida que ella misma
   // dispara: si su consulta llega en el pico de escrituras, se reintenta antes de rendirse.
-  const { ranked, total, selectionTotal } = await d1BusyRetry(async () => {
+  const { ranked, total, selectionTotal } = await d1Read(async () => {
     await ensureSchema(env.DB);
     return studentSurface(env, { role, market, days, includeBilingual, starredOnly, includeExtraRoles, modalityFilter, motionFilter });
-  }, { attempts: 4, waitMs: 200 });
+  });
   // Se sirve el mejor tramo con tope por fuente; `total` declara cuántas pasaron las puertas
   // (no cuántas se devuelven) y `truncated` que la lista va recortada.
   const { items, truncated } = serveSurfaceRanked(ranked, surfaceLimits(env));
@@ -13792,14 +13793,16 @@ async function d1BusyRetry(read, { attempts = 3, waitMs = 200 } = {}) {
   }
 }
 
-// Reintento de UNA lectura del embudo (2026-12-10, a pedido del propietario tras un 503 real en el
-// check en vivo de `verify`): se repite solo la consulta que recibió `overloaded`, una vez, y con una
-// espera de 1,2 s para caer en la SIGUIENTE ventana de 10 s de D1. Antes el reintento era de la medición
-// entera cada 200–800 ms: las tres caían en la misma ventana y el embudo salía 503 igual. Cada
-// reintento cuenta en `d1_reintentos` (la respuesta lo declara); si insiste, el error dice cuántos
-// intentos hubo y la causa del proveedor viaja en el 503 o en `stale_cause`.
+// Reintento de UNA lectura sobrecargada de D1 (2026-12-10, a pedido del propietario tras un 503 real en el
+// check en vivo de `verify`; extendido el 2026-12-17 a `/api/status`, `/api/audit`, listado admin y
+// búsqueda de alumna tras otro 503 que el panel leyó como «El motor no responde»): se repite solo la
+// consulta que recibió `overloaded`, una vez, y con una espera de 1,2 s para caer en la SIGUIENTE
+// ventana de 10 s de D1. Antes el reintento era de la medición entera cada 200–800 ms: las tres caían
+// en la misma ventana y el embudo salía 503 igual. Cada reintento cuenta en `d1_reintentos` (la
+// respuesta lo declara); si insiste, el error dice cuántos intentos hubo y la causa del proveedor viaja
+// en el 503 o en `stale_cause`.
 const FUNNEL_READ_WAIT_MS = 1200;
-async function funnelRead(run, stats, { attempts = 2, waitMs = FUNNEL_READ_WAIT_MS } = {}) {
+async function d1Read(run, stats = null, { attempts = 2, waitMs = FUNNEL_READ_WAIT_MS } = {}) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await run();
@@ -13883,7 +13886,7 @@ async function funnelPayload(env) {
   // y el check en vivo sepan que la cifra salió al segundo intento y no de una base sana.
   const stats = { reintentos: 0 };
   await ensureSchema(db);
-  const { ranked, selectionTotal } = await funnelRead(() => studentSurface(env, {
+  const { ranked, selectionTotal } = await d1Read(() => studentSurface(env, {
     role: null, market: 'any', days: 10, includeBilingual: false,
     starredOnly: false, includeExtraRoles: true, editorialOnly: false,
   }), stats);
@@ -13897,7 +13900,7 @@ async function funnelPayload(env) {
     if (offer.is_selected) row.seleccionada += 1;
     row.roles[offer.role] = (row.roles[offer.role] ?? 0) + 1;
   }
-  const cat = await funnelRead(() => db.prepare(`
+  const cat = await d1Read(() => db.prepare(`
     SELECT p.source AS code, count(*) AS n FROM catalog_entries c
     JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
     JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
@@ -13906,13 +13909,13 @@ async function funnelPayload(env) {
     const entry = bySource.get(row.code);
     if (entry) entry.catalogo = row.n;
   }
-  const run = await funnelRead(() => db.prepare('SELECT id,day,status,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first(), stats);
+  const run = await d1Read(() => db.prepare('SELECT id,day,status,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first(), stats);
   // El run se presenta según su lease: uno colgado es `truncated` aunque la fila diga `running`.
   const lease = runLeaseState(run, Date.now(), runLeaseMs(env));
   // La medición vigente no es siempre la última pasada: las de fondo miden 2 fuentes y aplazan el
   // resto. Se toma la última que cubrió el mínimo y se publica cuál es en `medicion`.
   // `phase` viaja en la consulta porque es lo que distingue una pasada completa de una de fondo.
-  const measureRows = await funnelRead(() => db.prepare('SELECT id,day,status,created_at,heartbeat_at,phase,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all(), stats);
+  const measureRows = await d1Read(() => db.prepare('SELECT id,day,status,created_at,heartbeat_at,phase,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all(), stats);
   // Se publica la ÚLTIMA pasada completa, termine como termine. Antes se elegía la última que hubiera
   // cubierto el mínimo y el 2026-12-08 eso escondió una pasada real de 27/30 detrás de una de 30/30 de
   // 20 minutos antes: el embudo daba verde y el guardián también. Una pasada corta no puede quedar
@@ -13929,7 +13932,7 @@ async function funnelPayload(env) {
   // El contador del rescate de idioma (`idioma.titulo_es_cuerpo_en`), por fuente y por RUN: la última
   // pasada y la serie de las cinco últimas, para ver si la regla rescata algo en cuanto se despliegue.
   // Un run que no lo midió (build anterior) publica `null`, no 0: el panel pinta «—» con su causa.
-  const recent = await funnelRead(() => db.prepare('SELECT id,day,status,created_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all(), stats);
+  const recent = await d1Read(() => db.prepare('SELECT id,day,status,created_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all(), stats);
   const idiomaByCode = new Map();
   for (const row of recent?.results ?? []) {
     let parsed = [];
@@ -13961,7 +13964,7 @@ async function funnelPayload(env) {
   const gratis = freeSourcesTally(sources.map(s => ({ code: s.code, status: s.run_status, cualificadas: s.cualificadas, causa: s.fuente ?? null })));
   // La cifra del «siempre»: ventana de 7 días sobre el catálogo declarado. Se lee de `collection_runs`
   // (una consulta barata, con el corte por fecha en SQL) y se calcula con la misma regla que el test.
-  const windowRows = await funnelRead(() => db.prepare('SELECT id, created_at, sources FROM collection_runs WHERE org_id=? AND created_at >= ? ORDER BY created_at DESC LIMIT 150')
+  const windowRows = await d1Read(() => db.prepare('SELECT id, created_at, sources FROM collection_runs WHERE org_id=? AND created_at >= ? ORDER BY created_at DESC LIMIT 150')
     .bind(ORG, new Date(Date.now() - FREE_WINDOW_DAYS * 86400000).toISOString()).all(), stats);
   const ventana = freeWindowTally(windowRows?.results ?? []);
   return {
@@ -14009,15 +14012,16 @@ async function funnelPayload(env) {
 
 async function handleStatus(env) {
   const db = env.DB;
-  await ensureSchema(db);
+  const stats = { reintentos: 0 };
+  await d1Read(() => ensureSchema(db), stats);
   const limits = writeLimits(env);
   const subLimits = subrequestLimits(env);
-  const run = await db.prepare('SELECT * FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first();
+  const run = await d1Read(() => db.prepare('SELECT * FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first(), stats);
   // Estado del último run: si su JSON no se puede leer, se declara vacío en vez de tumbar el estado.
   const runSources = (() => { try { return JSON.parse(run?.sources) || []; } catch { return []; } })();
   // Un run colgado no se sirve como `running` para siempre: pasado el lease es `truncated`, con su fase.
   const lease = runLeaseState(run, Date.now(), runLeaseMs(env));
-  const counts = await db.batch([
+  const counts = await d1Read(() => db.batch([
     db.prepare('SELECT count(*) AS n FROM raw_items WHERE org_id=?').bind(ORG),
     db.prepare('SELECT count(*) AS n FROM catalog_entries WHERE org_id=? AND expires_at > ?').bind(ORG, now()),
     // La evidencia de vigencia se guarda en la MISMA tabla que los anuncios (`source='verification'`),
@@ -14025,13 +14029,13 @@ async function handleStatus(env) {
     // RUTA DE ESCRITURA para no confundir una comprobación de enlace con una oferta encontrada.
     db.prepare(`SELECT CASE WHEN source='verification' THEN 'verification' ELSE 'collection' END AS route,
       count(*) AS n FROM raw_items WHERE org_id=? GROUP BY route`).bind(ORG),
-  ]);
+  ]), stats);
   const routes = {};
   for (const row of counts[2].results ?? []) if (row?.route) routes[row.route] = row.n;
   // El desglose por RUN: vive en `collection_runs.sources`, así que se publican las últimas cinco
   // pasadas para comparar una contra otra (una mejora o una regresión se ve sin abrir la base). Solo
   // lo MEDIDO: un run anterior a esta medida devuelve `sources: {}` y `measured: 0`, no ceros.
-  const recent = await db.prepare('SELECT id,day,status,completed_at,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all();
+  const recent = await d1Read(() => db.prepare('SELECT id,day,status,completed_at,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all(), stats);
   const runs = (recent?.results ?? []).map(row => {
     let parsed = [];
     try { parsed = JSON.parse(row.sources) || []; } catch { parsed = []; }
@@ -14050,6 +14054,8 @@ async function handleStatus(env) {
   });
   return Response.json({
     engine: 'closer-ia-ops-engine', org: ORG,
+    // Reintentos de lectura D1 de ESTA respuesta (0 = la base respondió a la primera).
+    d1_reintentos: stats.reintentos,
     // Qué código corre de verdad en el despliegue: los valores salen de constantes del MISMO fichero
     // que las usa, así que verlos aquí prueba que la segunda vuelta y el mínimo de cobertura del 100 %
     // están en la versión que atiende el cron (2026-12-08). No es una promesa de release: es el valor
@@ -14066,11 +14072,11 @@ async function handleStatus(env) {
     raw_items_by_route: { collection: routes.collection ?? 0, verification: routes.verification ?? 0 },
     // Cuota de escritura del mes: es el techo que pausa el sitio, y el panel lo enseña para que se
     // vea venir en vez de descubrirlo cuando ya no se recoge nada.
-    write_allowance: await readWriteAllowance(db, limits),
+    write_allowance: await readWriteAllowance(db, limits, stats),
     // Forma de escritura del catálogo: `pending: []` significa migrado; `legacy` son las tablas que
     // siguen con rowid y NO se reconstruyen en esta ventana; `null`, que no se pudo leer el esquema
     // (se declara en vez de fingir que está hecho).
-    write_shape: await writeShapeState(db),
+    write_shape: await writeShapeState(db, stats),
     // Subrequests por pasada: techo del plan, presupuesto del motor, coste de las 16 fuentes y las
     // que quedaron fuera del último run. Es lo que permite comparar planes desde fuera, sin leer el
     // código: con el gratuito el coste (35) no cabe en el presupuesto (16) y unas se aplazan.
@@ -14226,23 +14232,23 @@ async function route(request, env, ctx) {
       const status = ['draft', 'needs_review', 'approved', 'published', 'withdrawn'].includes(p.get('status') || '') ? p.get('status') : null;
       const source = /^[a-z0-9-]{1,40}$/.test(p.get('source') || '') ? p.get('source') : null;
       const limit = Math.min(Math.max(Number(p.get('limit')) || 50, 1), 200);
-      const rows = await env.DB.prepare(`
+      const rows = await d1Read(() => env.DB.prepare(`
         SELECT o.id AS opportunity_id, o.org_id, o.editorial_status, o.opportunity_status, o.connection_type, o.created_at, o.updated_at,
                j.id AS job_id, p.source, p.payload
           FROM opportunities o
           JOIN jobs j ON j.org_id=o.org_id AND j.id=o.job_id
           JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
          WHERE o.org_id=? ${status ? 'AND o.editorial_status=?' : ''} ${source ? 'AND p.source=?' : ''}
-         ORDER BY o.created_at DESC LIMIT ?`).bind(ORG, ...(status ? [status] : []), ...(source ? [source] : []), limit).all();
-      const counter = await env.DB.prepare(`
-        SELECT editorial_status, COUNT(*) AS n FROM opportunities WHERE org_id=? GROUP BY editorial_status`).bind(ORG).all();
+         ORDER BY o.created_at DESC LIMIT ?`).bind(ORG, ...(status ? [status] : []), ...(source ? [source] : []), limit).all());
+      const counter = await d1Read(() => env.DB.prepare(`
+        SELECT editorial_status, COUNT(*) AS n FROM opportunities WHERE org_id=? GROUP BY editorial_status`).bind(ORG).all());
       // El recuento por estado suma HISTÓRICO: no baja cuando un anuncio caduca y por eso no cuadra
       // con lo que ve la alumna. «Servible» se calcula con `studentSurface` —la MISMA función que
       // alimenta su vista, con los filtros por defecto— y no con una SQL parecida: contar
       // aprobadas/publicadas con anuncio vigente se saltaba las puertas de rol, idioma y mercado y
       // daba un número que no cuadraba con lo que ella recibe (el embudo, 27 elegibles).
-      const surface = await studentSurface(env, { role: null, market: 'any', days: 10,
-        includeBilingual: false, starredOnly: false, includeExtraRoles: false });
+      const surface = await d1Read(() => studentSurface(env, { role: null, market: 'any', days: 10,
+        includeBilingual: false, starredOnly: false, includeExtraRoles: false }));
       const items = rows.results.map(r => {
         const payload = JSON.parse(r.payload);
         return { id: r.opportunity_id, job_id: r.job_id, original_title: payload.title ?? null, company: payload.company ?? null, source_url: payload.url ?? null,

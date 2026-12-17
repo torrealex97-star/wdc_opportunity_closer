@@ -32,8 +32,11 @@ export async function GET(request: NextRequest) {
   const engine = engineBase();
   const env = (name: string) => Boolean(process.env[name]);
 
-  const [probeStatus, probeFunnel, probeAudit, authOk, admins, saved, extStats, extCounts, extPaused] = await Promise.all([
-    engine ? engineGet<StatusPayload>(`${engine}/api/status`) : null,
+  // La sonda de estado va primero: `/api/funnel` lee el catálogo entero y, si se piden los tres a la vez
+  // sobre la misma ventana de 10 s de D1, la lectura del estado puede recibir `overloaded` y el panel
+  // decir «El motor no responde» aunque el motor esté bien. Después, embudo y audit sí van juntos.
+  const probeStatus = engine ? await engineGet<StatusPayload>(`${engine}/api/status`) : null;
+  const [probeFunnel, probeAudit, authOk, admins, saved, extStats, extCounts, extPaused] = await Promise.all([
     engine ? engineGet<FunnelPayload>(`${engine}/api/funnel`) : null,
     engine ? engineGet<AuditPayload>(`${engine}/api/audit`) : null,
     timed(async () => ({ ok: await authHealthy(), detail: 'Supabase Auth (login y recuperación)' })),

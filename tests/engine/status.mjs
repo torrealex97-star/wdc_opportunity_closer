@@ -154,4 +154,39 @@ const status = async db => {
   assert.equal(body.runs[1].id, 'run-1');
 }
 
+// 6) Una lectura sobrecargada de D1 en `/api/status` se reintenta una vez, como el embudo: un pico de
+//    la ventana de 10 s no debe tumbar la sonda del panel ni disparar «El motor no responde».
+{
+  const db = fakeDb({ total: 42, catalog: 7, routes: [{ route: 'collection', n: 42 }] });
+  const original = db.batch;
+  let remaining = 1;
+  db.batch = async stmts => {
+    if (stmts.some(stmt => /SELECT count\(\*\) AS n FROM raw_items/.test(stmt.sql)) && remaining > 0) {
+      remaining -= 1;
+      throw new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.');
+    }
+    return original(stmts);
+  };
+  const out = await status(db);
+  assert.equal(out.status, 200, 'la sonda se recupera del pico en el segundo intento');
+  assert.equal(out.body.raw_items, 42, 'y devuelve el recuento real, no ceros');
+  assert.equal(out.body.d1_reintentos, 1, 'la respuesta declara que hizo un reintento');
+}
+
+// 7) Si la sobrecarga insiste, el 503 dice que la lectura ya se reintentó y conserva la causa.
+{
+  const db = fakeDb({ total: 5, catalog: 1, routes: [] });
+  const original = db.batch;
+  db.batch = async stmts => {
+    if (stmts.some(stmt => /SELECT count\(\*\) AS n FROM raw_items/.test(stmt.sql))) {
+      throw new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.');
+    }
+    return original(stmts);
+  };
+  const out = await status(db);
+  assert.equal(out.status, 503, 'sin reintento posible, 503 con causa');
+  assert.match(out.body.detail, /D1 DB is overloaded/);
+  assert.match(out.body.detail, /tras 2 intentos/);
+}
+
 console.log('PASS  motor: /api/status separa anuncios recogidos de evidencia de verificación, el total sigue cuadrando y cada fuente publica su paso crudo → catálogo (en el último run y por run)');

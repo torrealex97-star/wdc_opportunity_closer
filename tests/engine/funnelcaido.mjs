@@ -290,6 +290,41 @@ function fakeCache() {
   } finally { cache.restore(); }
 }
 
+// 10b) El audit cacheado del día también sobrevive a una lectura sobrecargada de D1: la sonda del
+//      panel pulsa /api/status, /api/funnel y /api/audit a la vez, y un pico en el audit no puede
+//      tumbar el resumen como si el motor estuviera caído.
+{
+  const rows = Array.from({ length: 200 }, (_, i) => ({
+    source: `fuente-${i}`, slug: `slug-${i}`, status: 'ok', http_status: 200, canonical_url: null,
+    renamed_from: null, checked_at: '2026-12-17T00:00:00Z',
+  }));
+  let remaining = 1;
+  const db = {
+    prepare(sql) {
+      const stmt = {
+        sql, bind() { return stmt; },
+        async all() {
+          if (/FROM slug_audit/.test(sql)) {
+            if (remaining > 0) { remaining -= 1; throw new Error(OVERLOAD); }
+            return { results: rows };
+          }
+          return { results: [] };
+        },
+        async first() { return null; },
+        async run() { return { meta: { changes: 0 } }; },
+      };
+      return stmt;
+    },
+    async batch(stmts) { return stmts.map(() => ({ results: [] })); },
+  };
+  const response = await get('/api/audit', db);
+  assert.equal(response.status, 200, 'el audit cacheado se sirve tras el reintento');
+  const body = await response.json();
+  assert.equal(body.cached, true, 'sale del audit del día, sin relanzar fetches');
+  assert.equal(body.d1_reintentos, 1, 'declara el reintento');
+  assert.equal(body.slugs.length, rows.length);
+}
+
 // 11) Una LECTURA concreta que cae en el pico se reintenta UNA vez y la respuesta lo declara. Antes el
 //     reintento era de la medición entera con esperas de 200-800 ms: las tres caían dentro de la misma
 //     ventana de 10 s de D1 y el embudo seguía saliendo 503.
