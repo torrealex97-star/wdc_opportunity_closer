@@ -1,3 +1,4 @@
+import { marketOf } from './commandCenter';
 import { CRON_LOG_SOURCE, ORG } from './external';
 import { isApprovedStatus } from './offerStates';
 import { pagedRest } from './supabaseAuth';
@@ -46,8 +47,6 @@ export type Funnel = {
 };
 
 const H24 = 864e5, D7 = 7 * 864e5;
-const marketOf = (o: Pick<FunnelOffer, 'market' | 'market_basis'>): FunnelMarket =>
-  o.market === 'ES' || o.market === 'US_LATINO' ? o.market : o.market === 'LATAM' ? (o.market_basis === 'sin_senal' ? 'LATAM_DEFECTO' : 'LATAM') : 'SIN_MERCADO';
 const approvedStatus = isApprovedStatus;
 const within = (iso: string | null, t: number, ms: number) => Boolean(iso) && t - Date.parse(iso as string) <= ms && t >= Date.parse(iso as string);
 // Una sola clasificación de la decisión para las tres ventanas (24 h, 7 d y la elegida): antes estaba escrita

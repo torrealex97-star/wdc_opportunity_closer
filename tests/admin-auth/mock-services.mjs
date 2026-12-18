@@ -251,6 +251,11 @@ export function startMocks({ authPort, enginePort }) {
       const q = Object.fromEntries(url.searchParams); let rows = state.ingestRuns;
       if (q.created_at?.startsWith('gte.')) rows = rows.filter(r => r.created_at >= decodeURIComponent(q.created_at.slice(4)));
       if (q.source?.startsWith('eq.')) rows = rows.filter(r => r.source === decodeURIComponent(q.source.slice(3)));
+      // `or=(note.like.*coste_usd*,note.like.*respaldo SerpApi*)` como PostgREST: filtra notas por texto sin distinguir mayúsculas.
+      if (q.or?.includes('note.like.')) {
+        const terms = q.or.replace(/^\(|\)$/g, '').split(',').map(p => p.replace(/^note\.like\./i, '').replace(/^\*|\*$/g, '').toLowerCase()).filter(Boolean);
+        rows = rows.filter(r => terms.some(term => String(r.note ?? '').toLowerCase().includes(term)));
+      }
       const offset = Number(q.offset) || 0, limit = Number(q.limit) || 1000;
       return send(res, 200, rows.slice(offset, offset + limit));
     }
@@ -396,7 +401,8 @@ export function startMocks({ authPort, enginePort }) {
         return /return=representation/.test(req.headers.prefer ?? '') ? send(res, 200, changed) : send(res, 204, {});
       }
       if (req.method === 'DELETE') { state.apifyActors = state.apifyActors.filter(a => a.id !== id); state.apifyRuns = state.apifyRuns.filter(r => r.actor_id !== id); return send(res, 204, {}); }
-      return send(res, 200, state.apifyActors);
+      const offset = Number(q.offset) || 0, limit = Number(q.limit) || 1000;
+      return send(res, 200, state.apifyActors.slice(offset, offset + limit));
     }
     if (url.pathname === '/rest/v1/apify_runs') {
       const q = Object.fromEntries(url.searchParams); const rid = q.run_id?.replace('eq.', '');
@@ -404,7 +410,9 @@ export function startMocks({ authPort, enginePort }) {
       if (req.method === 'POST') { state.apifyRuns.unshift({ id: crypto.randomUUID(), started_at: new Date().toISOString(), finished_at: null, items_total: null, harvested: 0, cost_usd: null, error: null, ...body }); return send(res, 201, {}); }
       if (req.method === 'PATCH') { Object.assign(state.apifyRuns.find(r => r.run_id === rid) ?? {}, body); return send(res, 204, {}); }
       let rows = [...state.apifyRuns]; if (q.started_at?.startsWith('gte.')) rows = rows.filter(r => r.started_at >= decodeURIComponent(q.started_at.slice(4)));
-      return send(res, 200, rows.slice(0, Number(q.limit) || 100));
+      if (q.order?.startsWith('id.asc')) rows.sort((a, b) => String(a.id ?? '').localeCompare(String(b.id ?? '')));
+      const offset = Number(q.offset) || 0;
+      return send(res, 200, rows.slice(offset, offset + (Number(q.limit) || 100)));
     }
     // API de Apify simulada: solo la clave «good-key-1234» es válida.
     // Tienda de Apify (pública, sin token): búsqueda y metadatos de los actores `store-*` de las pruebas.
