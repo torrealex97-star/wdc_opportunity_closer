@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const stage = join(mkdtempSync(join(tmpdir(), 'wdc-workable-')), 'worker.mjs');
 copyFileSync(fileURLToPath(new URL('../../sites/engine/worker.js', import.meta.url)), stage);
 const worker = await import(pathToFileURL(stage).href);
-const { sourceWorkable, SOURCES, fetchCost, filteredOf, resetExtractFiltered } = worker.__test;
+const { sourceWorkable, SOURCES, fetchCost, filteredOf, resetExtractFiltered, workableBoardFromHtml } = worker.__test;
 
 // Respuesta real recortada (query=closer&location=Spain, 2026-11-20): cuatro ofertas, de las que dos
 // son del perfil y una es ruido con la palabra «close» en otro oficio.
@@ -115,6 +115,25 @@ try {
   globalThis.fetch = realFetch;
 }
 
+// 4b) Plan B del 429 (2026-12-17): la API contesta 429 y la página pública de búsqueda del mismo host
+//     (HTML con el JSON de la API en `window.jobBoard`) trae las mismas ofertas.
+{
+  const BOARD_JSON = JSON.stringify({ status: 200, data: SPAIN });
+  const HTML = `<html><script>window.jobBoard = { supportedLanguages: [], initialState: { "api/v1/jobs": ${BOARD_JSON}, csrf: "x" } }; </script></html>`;
+  assert.equal(workableBoardFromHtml(HTML).jobs.length, 3, 'saca el bloque JSON con llaves dentro de cadenas y el resto de claves JS');
+  assert.equal(workableBoardFromHtml('<html>nada</html>'), null, 'sin bloque JSON no inventa un tablero');
+  const urls = [];
+  globalThis.fetch = async url => {
+    urls.push(String(url));
+    if (String(url).includes('/api/v1/jobs')) return new Response('slow down', { status: 429, headers: { 'retry-after': '0' } });
+    return new Response(HTML, { status: 200, headers: { 'content-type': 'text/html' } });
+  };
+  resetExtractFiltered();
+  const rows = await sourceWorkable({ code: 'workable-es', locations: ['Spain'], terms: true, termsPerRun: 2 });
+  assert.ok(rows.some(r => /High Ticket Closer/.test(r.payload.title)), 'con la API en 429 entra por la página pública de búsqueda');
+  assert.equal(urls.filter(u => u.includes('/search?query=')).length, 2, 'una petición a la página pública por término');
+}
+
 // 5) Declarada en el motor con su coste HONESTO: dos términos y un reintento posible por término.
 const es = SOURCES.find(s => s.code === 'workable-es');
 assert.ok(es, 'workable-es está en SOURCES');
@@ -124,7 +143,7 @@ assert.deepEqual(es.locations, ['Spain']);
 // medido con los gates reales. El conector sigue aceptando países; simplemente no hay fuente LATAM.
 // 2026-12-06: el dominio pacea y reintenta; 2026-12-08: tres reintentos por término (+1) y 2,5 s entre
 // términos → 2 términos × 4 intentos posibles. El coste declarado sube de 6 a 8 por conector.
-assert.equal(fetchCost(es), 8, '2 términos × 4 intentos posibles');
+assert.equal(fetchCost(es), 4, '2 términos × (1 API + 1 página pública de rescate)');
 
 // 6) Lo declarado cubre el peor caso: si todo responde 429, no se gasta más de lo presupuestado.
 {

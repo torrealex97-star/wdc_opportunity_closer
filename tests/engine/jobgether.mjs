@@ -61,7 +61,7 @@ const lista = (id, url) => JSON.stringify({ jobs: [{
   const realFetch = globalThis.fetch;
   t.resetSourceNotes();
   try {
-    globalThis.fetch = async url => new Response(String(url).includes('/api/v1/jobs')
+    globalThis.fetch = async url => new Response(String(url).includes('/astroapi/ai/jobs.json')
       ? lista('jg-1', 'https://jobgether.com/offer/jg-1')
       : HTML_SIN_CUERPO, { status: 200 });
     const rows = await t.sourceJobgether({ code: 'jobgether', termsList: ['comercial'], termsPerRun: 1, detailBudget: 1 });
@@ -78,7 +78,7 @@ const lista = (id, url) => JSON.stringify({ jobs: [{
 {
   const realFetch = globalThis.fetch;
   try {
-    globalThis.fetch = async url => new Response(String(url).includes('/api/v1/jobs')
+    globalThis.fetch = async url => new Response(String(url).includes('/astroapi/ai/jobs.json')
       ? lista('jg-2', 'https://jobgether.com/offer/jg-2')
       : HTML_CON_CUERPO, { status: 200 });
     const rows = await t.sourceJobgether({ code: 'jobgether', termsList: ['comercial'], termsPerRun: 1, detailBudget: 1 });
@@ -126,7 +126,7 @@ const lista = (id, url) => JSON.stringify({ jobs: [{
   try {
     globalThis.fetch = async url => {
       const u = String(url);
-      if (u.includes('/api/v1/jobs')) {
+      if (u.includes('/astroapi/ai/jobs.json')) {
         return new Response(JSON.stringify({ jobs: [
           { id: 'jg-viejo', title: 'Comercial telefónico', company: { name: 'Acme' }, location: 'España',
             postedAt: '2026-12-08T10:00:00Z', url: 'https://jobgether.com/offer/jg-viejo' },
@@ -156,7 +156,7 @@ const lista = (id, url) => JSON.stringify({ jobs: [{
   const realFetch = globalThis.fetch;
   const CUERPO = 'Buscamos asesor comercial en español para agendar citas con clientes. Trabajo remoto desde Latinoamérica, sueldo fijo y comisiones.';
   try {
-    globalThis.fetch = async url => new Response(String(url).includes('/api/v1/jobs')
+    globalThis.fetch = async url => new Response(String(url).includes('/astroapi/ai/jobs.json')
       ? lista('jg-conocido', 'https://jobgether.com/offer/jg-conocido')
       : '', { status: 200 });
     const rows = await t.sourceJobgether({ code: 'jobgether', termsList: ['comercial'], termsPerRun: 1, detailBudget: 0,
@@ -170,4 +170,49 @@ const lista = (id, url) => JSON.stringify({ jobs: [{
   }
 }
 
-console.log('jobgether: 6 bloques OK (cuerpo real, sin cuerpo, gate, hashBody, presupuesto sin repetir ficha y cuerpo guardado que viaja)');
+// 7) La ruta del listado: `/api/v1/jobs` está detrás del reto de Cloudflare (HTTP 403 «Just a moment...»
+//    el 2026-12-17, desde el Worker y desde fuera); `/astroapi/ai/jobs.json` es el mismo manejador según
+//    su llms.txt y responde 200. El conector tiene que pedir ese alias.
+{
+  const realFetch = globalThis.fetch;
+  const pedidas = [];
+  try {
+    globalThis.fetch = async url => {
+      pedidas.push(String(url));
+      return new Response(String(url).includes('/astroapi/ai/jobs.json')
+        ? lista('jg-alias', 'https://jobgether.com/offer/jg-alias') : '', { status: 200 });
+    };
+    await t.sourceJobgether({ code: 'jobgether', termsList: ['comercial'], termsPerRun: 1, detailBudget: 0 });
+    assert.match(pedidas[0], /^https:\/\/jobgether\.com\/astroapi\/ai\/jobs\.json\?keyword=comercial/, 'el listado va por el alias que responde 200');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+// 8) El 403 de Cloudflare se reintenta UNA sola vez por pasada (lo que declara el +1 de `fetchCost`):
+//    si el reto sigue, los términos caen con su causa y no se gasta una petición extra por término.
+{
+  const realFetch = globalThis.fetch;
+  const realSetTimeout = globalThis.setTimeout;
+  const pedidas = [];
+  try {
+    globalThis.setTimeout = fn => { fn(); return 0; };
+    globalThis.fetch = async url => {
+      pedidas.push(String(url));
+      return new Response('Just a moment...', { status: 403 });
+    };
+    await assert.rejects(
+      t.sourceJobgether({ code: 'jobgether', termsList: ['comercial', 'setter'], termsPerRun: 2, detailBudget: 0 }),
+      /ningún término respondió.*HTTP 403/,
+      'si el 403 sigue, la fuente se declara caída con su causa, nunca como un cero',
+    );
+    assert.equal(pedidas.length, 3, '2 términos × 1 petición + 1 reintento del 403 en toda la pasada');
+    const declarado = t.fetchCost({ kind: 'jobgether', termsPerRun: 2, detailBudget: 0 });
+    assert.ok(pedidas.length <= declarado, `lo gastado (${pedidas.length}) no supera lo declarado (${declarado})`);
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.setTimeout = realSetTimeout;
+  }
+}
+
+console.log('jobgether: 8 bloques OK (cuerpo real, sin cuerpo, gate, hashBody, presupuesto sin repetir ficha, cuerpo guardado que viaja, ruta del listado y un solo reintento del 403)');

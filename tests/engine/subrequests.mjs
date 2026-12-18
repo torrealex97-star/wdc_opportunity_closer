@@ -132,15 +132,20 @@ assert.equal(t.SOURCES.length, 30, 'el catálogo del motor tiene 30 fuentes: si 
 // 2026-12-10 (tarde): himalayas suma el listado completo (`/jobs/api`, 30 páginas; medido en 200 desde el
 // Worker mientras el buscador seguía en 429) porque es la ruta que trae fichas con `description` y da
 // ofertas cualificadas sin la clave del propietario: 13 → 44; el barrido declarado pasa de 164 a 195.
-assert.equal(TOTAL_COST, 195, 'coste medido del barrido completo: 195 subrequests de fetch');
+// 2026-12-17: Workable pasa de 4 intentos a 1 API + 1 página pública de rescate por término (429
+// persistente desde la IP del Worker): 2 conectores × 2 términos → −8, 195 − 8 = 187.
+// 2026-12-17 (tarde): Jobgether suma +1 por el reintento del 403 intermitente de Cloudflare: 187 + 1 = 188.
+// 2026-12-18: RemotoJOB pasa de 1 fetch (feed general, inglés) a 3 términos de búsqueda en su feed
+// (`?s=ventas|comercial|closer`): 188 + 2 = 190.
+assert.equal(TOTAL_COST, 190, 'coste medido del barrido completo: 190 subrequests de fetch');
 
 // 8) Coste declarado POR RESULTADO de los dos conectores que declaran capacidad (Jobgether y Get on
 //    Board, categoría sales). Se calcula, no se escribe a mano: si mañana cambia un término o una página,
 //    el número se mueve solo y esta prueba lo obliga a decirlo.
-//      Jobgether: 6 términos × 2 páginas × 25 + 8 detalles = 308 huecos · 20 peticiones → 0,065
+//      Jobgether: 6 términos × 2 páginas × 25 + 8 detalles = 308 huecos · 21 peticiones → 0,068
 //      Get on Board: 2 páginas × 50 = 100 huecos · 2 peticiones → 0,020
 const jobCost = t.declaredCost(t.SOURCES.find(s => s.code === 'jobgether'));
-assert.deepEqual(jobCost, { peticiones: 20, ofertas_max: 308, subrequests_por_oferta: 0.065 }, 'Jobgether: 20 peticiones para 308 huecos (seis términos)');
+assert.deepEqual(jobCost, { peticiones: 21, ofertas_max: 308, subrequests_por_oferta: 0.068 }, 'Jobgether: 21 peticiones para 308 huecos (seis términos + 1 reintento del 403)');
 const gobCost = t.declaredCost(t.SOURCES.find(s => s.code === 'getonbrd'));
 assert.deepEqual(gobCost, { peticiones: 2, ofertas_max: 100, subrequests_por_oferta: 0.02 }, 'Get on Board: 2 peticiones para 100 huecos de la categoría sales');
 assert.equal(t.declaredCost({ kind: 'rss' }).subrequests_por_oferta, null, 'sin capacidad declarada no se inventa un coste por oferta');

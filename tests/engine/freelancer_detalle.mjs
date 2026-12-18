@@ -111,4 +111,27 @@ const DETALLE_ES = {
   assert.ok((filteredByReasonOf('freelancer-closer')?.detalle_caido ?? 0) >= 1, 'el detalle caído se declara');
 }
 
+// 5) Vocabulario propio en español (2026-12-18): con `termsList`, las búsquedas son `comercial` y
+//    `ventas` (no el plan compartido `sdr`/`teleoperador`, que traía encargos en inglés).
+{
+  const urls = [];
+  globalThis.fetch = async url => {
+    const u = String(url);
+    urls.push(u);
+    if (u.includes('/projects/active/')) return new Response(JSON.stringify({ result: { projects: [] } }), { status: 200 });
+    return new Response(JSON.stringify(DETALLE_ES), { status: 200 });
+  };
+  resetExtractFiltered();
+  const { SOURCES } = worker.__test;
+  const source = SOURCES.find(s => s.code === 'freelancer-closer');
+  assert.deepEqual(source.termsList, ['comercial', 'ventas']);
+  await sourceFreelancer(source);
+  globalThis.fetch = realFetch;
+  const busquedas = urls.filter(u => u.includes('/projects/active/'));
+  assert.equal(busquedas.length, 2, 'una búsqueda por término');
+  assert.ok(busquedas.some(u => u.includes('query=comercial')), 'pide `comercial`');
+  assert.ok(busquedas.some(u => u.includes('query=ventas')), 'pide `ventas`');
+  assert.ok(!busquedas.some(u => u.includes('query=sdr') || u.includes('query=teleoperador')), 'no gasta en el plan compartido');
+}
+
 console.log('PASS  Freelancer pide el detalle solo a las candidatas con título español y las cualifica');

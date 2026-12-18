@@ -1,4 +1,4 @@
-# SOFIA WDC — Prompt maestro del ciclo diario (v3, 2026-11-30; Anexo B, plan obligatorio por ciclo, 2026-12-03)
+# SOFIA WDC — Prompt maestro del ciclo diario (v4, 2026-12-18; Anexo B, plan obligatorio por ciclo, 2026-12-03; §24–§25, términos/filtros y revisión del prompt, 2026-12-18)
 
 Fuente única del prompt que ejecuta la tarea programada cada día (08:23 Madrid). v1 = encargo del 29-nov; v2/v2.1 = anclaje al
 repositorio; **v3 = prompt maestro SOFIA del propietario (30-nov), íntegro, más el anexo «Anclaje operativo WDC»**, que dice dónde se
@@ -196,11 +196,47 @@ El ecosistema de captación más eficiente posible para WDC: más válidas, más
 mejor rendimiento, mejores keywords, menos coste, más cobertura, calidad y velocidad. El éxito se mide por los resultados reales de las
 alumnas. **REGLA SUPREMA: no te limites a buscar ofertas; haz que todo el sistema que las encuentra sea cada vez mejor.**
 
+## 24. Términos y filtros por fuente (método medido, 2026-12-18)
+
+**Un feed o API que hoy da 0 no prueba `NO_DEMAND` hasta probar sus parámetros reales de búsqueda y filtro.** Antes de retirar, sustituir o marcar una fuente como «sin inventario», lee su contrato (respuesta real con `curl` o lectura pública) y prueba los parámetros que acepta: búsqueda (`q`, `s`, `keyword`, `search`), etiqueta (`tag`), industria, categoría, país, idioma, página y orden. No inventes parámetros: si el parámetro no cambia la respuesta, se anota y se pasa a otra palanca.
+
+Casos medidos el 2026-12-18 en el motor gratuito (puertas reales del motor, pasadas `run-42a5dfdf-391e-46c3-848d-52ed0f3862a0` y `run-4a98efae-17d5-44a9-bb1a-129759621498`):
+
+- `remotojob`: el feed general `/feed/` daba 0 cualificadas (20 fichas técnicas en inglés). Su WordPress acepta búsqueda por término en el mismo feed: `/feed/?s=ventas`, `?s=comercial` y `?s=closer` → **9 cualificadas únicas** (14 aceptadas, 9 pasan idioma). `setter`, `asesor` y `teleoperador` solo trajeron fichas de más de 24 días o sin idioma: no entraron.
+- `jobicy-marketing`: `industry=marketing&count=20` solo traía inglés y parpadeaba entre 0 y 1; en la pasada intermedia `run-9ae57db1-be00-4635-85b9-82ef978fabe6` cayó a 0. Su API acepta `tag=spanish&count=50` → **4 cualificadas** (9 aceptadas, 4 pasan idioma), con 1 sola petición.
+- `freelancer-closer`: con los términos del plan compartido (`sdr`, `teleoperador`) daba 0 (encargos en inglés). Con vocabulario propio `comercial` y `ventas` → **4 cualificadas** (4 aceptadas, 4 pasan idioma) gracias al detalle público; coste 10 sin cambio (2 búsquedas + 8 detalles).
+- `remoteok`: `tags=sales` da 99 fichas, 1 pasa idioma (US Only) y 0 cualificadas; `tags=spanish`, `latam`, `spain`, `europe` y `bilingual` devuelven 0 ofertas; `customer-support`, `support` y `marketing` también dan 0 cualificadas. No hay término ni etiqueta útil: **cero real**, no se insiste ni se retira el denominador.
+
+**Protocolo de un experimento de término o filtro (una variable por pasada):**
+1. Mide la línea base de la fuente en una pasada real: cualificadas, aceptadas, `idioma_ok`, motivo de descarte dominante y coste. Sin línea base no hay impacto que demostrar.
+2. Prueba el parámetro contra la respuesta real y evalúa con las MISMAS puertas del motor (`countQualified`, `roleMatch`, `spanishBodyGate`, frescura ≤ 10 días). No copies reglas a mano ni juzgues títulos a ojo.
+3. Cuenta **cualificadas únicas**: descuenta duplicados entre términos (por enlace o id) y descarta fichas viejas (> 10 días), sin cuerpo o en inglés sin exigir español, aunque el título parezca del perfil.
+4. Declara el coste real antes de desplegar: 1 término = 1 petición; actualiza `fetchCost`, `TOTAL_COST` y el test del extractor. Si solo cambia la consulta, conserva el código de la fuente para no romper el cruce con el catálogo del panel (caso `jobicy-marketing`).
+5. Escribe el test rojo → verde con una respuesta real recortada: URL/parámetro pedido, dedupe, ruido contado, caída declarada solo si fallan todos los términos y coste. Después despliega y mide en una pasada real completa.
+6. Decide con la pasada real: **KEEP** si en 2 pasadas reales consecutivas da ≥ 1 cualificada única y no baja la tasa total · **MODIFY** si mejora parcialmente y hay otra variante con sentido · **REVERT** si tras 2 pasadas no supera la línea base o gasta más sin cualificadas · **DISCARD** si el contrato no tiene filtro útil (caso RemoteOK).
+7. Registra antes/después por fuente y el total en `REGISTRO_FUENTES.md` (y la evidencia en `docs/STATUS.md`). No retires fuentes para subir el porcentaje, no bajes el umbral estricto (> 80 %) y no cuentes fichas viejas o sin cuerpo.
+8. Vigila el efecto cruzado: en la misma pasada otra fuente puede caer a 0 (Jobicy cayó en `run-9ae57db1` y el total quedó en 27/30 aunque RemotoJOB ya daba 9). El resultado se juzga por fuente y por total; una fuente que parpadea se cambia por un filtro dirigido si existe, no se retira.
+
+## 25. Cuándo volver a actualizar este prompt
+
+Este fichero es la fuente única del ciclo diario. Revisa si el método funcionó al cerrar cada ciclo, con la cifra real del día. **Actualízalo (versión nueva + fecha en el título + historial abajo) cuando pase cualquiera de estos disparadores:**
+
+- **Patrón de fallo nuevo:** una fuente nueva en 0 tras probar sus términos y filtros (§24) dos pasadas seguidas, o un motivo de descarte dominante que ninguna regla actual explica.
+- **Contrato cambiado:** una fuente añade o quita un parámetro, devuelve 403/429/HTML distinto o cambia su formato de forma que invalide una regla escrita.
+- **Estancamiento:** la cantidad de cualificadas por fuente no se mueve en 3 ciclos con el mismo método, o el margen sobre el 80 % baja dos pasadas seguidas.
+- **Aprendizaje positivo sin regla:** un experimento mejoró la medida y el método no está escrito en §24 ni en el anexo B.
+- **Error nuevo:** aparece un fallo que merece una fila nueva en `docs/LECCIONES_Y_METODO.md` §1 o §7.
+- **Cambio del propietario:** cambia el objetivo, el umbral, los permisos o el presupuesto.
+
+**Cómo se actualiza y se comprueba:** un cambio pequeño por vez (como un experimento), con el antes/después escrito; actualiza el anexo B si cambia una tarea del ciclo; no dupliques reglas en otros ficheros (las lecciones y el registro remiten aquí). El efecto del prompt se mide en las 2 pasadas o ciclos siguientes contra la línea base: si no mejora, se revierte la regla como cualquier experimento. No se afirma que el prompt «mejora» algo sin esa medida.
+
+**Historial de versiones:** v1 (29-nov, encargo) · v2/v2.1 (anclaje al repositorio) · v3 (30-nov/03-dic, prompt maestro + Anexo B) · **v4 (2026-12-18, §24 términos/filtros medidos y §25 cuándo actualizar el prompt; B4 actualizado)**.
+
 ---
 
 ## Anexo — Anclaje operativo WDC (obligatorio; manda en permisos, gasto y evidencia)
 
-**Revisión diaria del motor, automática (2026-12-10):** el objetivo «más del 80 % de las gratuitas dando ofertas, siempre» ya no depende de una sesión: `.github/workflows/engine-review.yml` corre cada día (07:23 UTC) y ejecuta `scripts/engine-review.mjs` (`npm run review:engine`), que lee `GET /api/funnel` una vez y deja el dictamen en el **resumen de la ejecución** (`Actions → Engine review → Summary`) más el Markdown como artefacto de 14 días. Comprueba: copia vieja (`stale` con causa), edad de la pasada (tope 26 h), cobertura completa con las que faltaron y su causa, el umbral estricto (> 80 %, no 80,0) y la ventana de 7 días. Si algo falla, el job queda en rojo. El resto de B1–B8 sigue siendo de esta sesión (Supabase, Apify, Tavily): esa medida no la sustituye este cron.
+**Revisión diaria del motor, automática (2026-12-10):** el objetivo «más del 80 % de las gratuitas dando ofertas, siempre» ya no depende de una sesión: `.github/workflows/engine-review.yml` corre cada día (07:23 UTC) y ejecuta `scripts/engine-review.mjs` (`npm run review:engine`), que lee `GET /api/funnel` una vez y deja el dictamen en el **resumen de la ejecución** (`Actions → Engine review → Summary`) más el Markdown como artefacto de 14 días. Comprueba: copia vieja (`stale` con causa), edad de la pasada (tope 26 h), cobertura completa con las que faltaron y su causa, el umbral estricto (> 80 %, no 80,0) y la ventana de 7 días. Si algo falla, el job queda en rojo. El resto de B1–B8 sigue siendo de esta sesión (Supabase, Apify, Tavily): esa medida no la sustituye este cron. El método de términos/filtros (§24) y los disparadores para actualizar este prompt (§25) se aplican también a las fuentes gratuitas del motor.
 
 **Fase 0 — herramientas.** La tarea se dispara en la sesión que tiene el repositorio, push y conectores. Comprueba que Supabase
 (proyecto `jzchuizybyubtkownhlw`, solo lectura salvo lo autorizado abajo) y Tavily están **cargados en la sesión** (ToolSearch), no solo
@@ -289,6 +325,13 @@ El mercado «—» (sin mercado) es pérdida de extracción de ubicación: se tr
 - Un cambio por ciclo, con hipótesis y métrica: término nuevo (sinónimos, títulos de reclutador, «closer digital», «cerrador»,
   «agendador de citas», «SDR en español», «setter remoto»…), filtro (fecha, remoto, país, categoría), ventana o paginación. Distintos
   términos por plataforma. Retirar un término exige 3 días sin aprobadas **con volumen** (≥ 20 nuevas).
+- **Antes de concluir `NO_DEMAND` en una fuente con 0, prueba sus parámetros reales** (búsqueda, etiqueta, industria, categoría, país)
+  con el protocolo de §24 y mide con las puertas reales del motor. Casos medidos el 18-dic: RemotoJOB pasó de 0 a 9 cualificadas con
+  `/feed/?s=ventas|comercial|closer`; Jobicy de 0-1 a 4 con `tag=spanish&count=50`; RemoteOK no tiene filtro útil (0 en todos sus
+  `tags`) y su cero es real.
+- Cada experimento de término o filtro se registra en `REGISTRO_FUENTES.md` con antes/después (cualificadas, aceptadas, `idioma_ok`,
+  coste) y se decide en la pasada real (KEEP/MODIFY/REVERT/DISCARD). Si toca el motor gratuito, actualiza `fetchCost`/`TOTAL_COST` y el
+  test del extractor antes de desplegar; si solo cambia la consulta, conserva el código de la fuente.
 - Nunca se gasta en términos genéricos ya medidos como ineficaces (registro en `REGISTRO_FUENTES.md`).
 
 ### B5. Una fuente nueva gratuita (explorada y medida, no solo nombrada)

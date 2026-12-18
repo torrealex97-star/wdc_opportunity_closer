@@ -77,16 +77,26 @@ const check = (verdict, id) => verdict.checks.find(c => c.id === id);
   console.log('PASS  copia vieja: falla y cita la causa (D1 sobrecargado)');
 }
 
-// 4) Pasada corta (27/30): sin tasa y con las tres sin medir y su causa. No hay verde ni acusación falsa.
+// 4) Pasada corta (27/30): la cobertura insuficiente es un FALLO accionable, no un dato neutral. Sin tasa,
+//    con las fuentes sin medir y su causa, el dictamen en rojo y el CLI saliendo en 1.
 {
   const sinMedir = [{ code: 'x', causa: 'HTTP 429' }, { code: 'y', causa: 'HTTP 429' }, { code: 'z', causa: 'timeout' }];
   const v = reviewFunnel(embudo({ dando: 27, pct: null, completa: false, sinMedir, ceros: [] }), { now: AHORA });
   assert.equal(v.ok, false, 'una pasada corta no puede cumplir');
-  assert.equal(check(v, 'cobertura').ok, false);
-  assert.ok(check(v, 'cobertura').detalle.includes('x (HTTP 429)') && check(v, 'cobertura').detalle.includes('z (timeout)'), 'cada fuente sin medir lleva su causa');
+  const cov = check(v, 'cobertura');
+  assert.equal(cov.ok, false, 'la cobertura incompleta es una comprobación en rojo');
+  assert.ok(cov.detalle.includes('INCOMPLETA') && cov.detalle.includes('NO se calcula la tasa') && cov.detalle.includes('medir esas fuentes'),
+    'la cobertura dice que falta, que sin ella no hay tasa y qué acción toca');
+  assert.ok(cov.detalle.includes('x (HTTP 429)') && cov.detalle.includes('z (timeout)'), 'cada fuente sin medir lleva su causa');
   assert.ok(check(v, 'umbral').detalle.includes('sin tasa todavía'), 'sin dato no hay tasa: no se acusa al motor de no superar lo que no se midió');
   assert.ok(!check(v, 'umbral').detalle.includes('NO supera el 80'), 'una pasada corta no se disfraza de umbral incumplido');
-  console.log('PASS  pasada 27/30: sin tasa, sin_medir con causa y dictamen en rojo');
+  assert.ok(v.informe.includes('Dictamen: **NO cumple**'), 'el informe lo dicta en rojo');
+  const file = join(TEMP, 'corta.json');
+  writeFileSync(file, JSON.stringify(embudo({ base: Date.now(), dando: 27, pct: null, completa: false, sinMedir, ceros: [] })));
+  const cli = spawnSync(process.execPath, ['scripts/engine-review.mjs', `--fixture=${file}`], { encoding: 'utf8' });
+  assert.equal(cli.status, 1, 'el CLI sale en 1 cuando la cobertura no permite calcular la tasa');
+  assert.match(cli.stdout, /cobertura INCOMPLETA/, 'y el motivo del rojo es la cobertura');
+  console.log('PASS  pasada 27/30: cobertura INCOMPLETA, sin tasa, dictamen en rojo y CLI en 1');
 }
 
 // 5) Pasada demasiado vieja: el cron recoge cada 6 h, 40 h sin medir es una parada.

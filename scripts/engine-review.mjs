@@ -53,10 +53,11 @@ export function reviewFunnel(payload, { now = Date.now(), objetivo = OBJETIVO_PC
 
   // 4) Cobertura completa: la tasa solo vale sobre el catálogo entero. Lo que faltó, con su causa.
   const sinMedir = gratis.sin_medir ?? [];
-  add('cobertura', gratis.completa === true && sinMedir.length === 0,
-    gratis.completa === true && sinMedir.length === 0
+  const completa = gratis.completa === true && sinMedir.length === 0;
+  add('cobertura', completa,
+    completa
       ? `${num(gratis.medidas)}/${num(gratis.total)} medidas (${pct(gratis.cobertura_pct)})`
-      : `sin medir ${sinMedir.length}: ${sinMedir.map(e => `${e.code} (${e.causa ?? 'sin causa'})`).join('; ') || `cobertura ${pct(gratis.cobertura_pct)}`}`);
+      : `cobertura INCOMPLETA: sin medir ${sinMedir.length} de ${num(gratis?.total)} — ${sinMedir.map(e => `${e.code} (${e.causa ?? 'sin causa'})`).join('; ') || `cobertura ${pct(gratis?.cobertura_pct)}`}. Sin cobertura completa NO se calcula la tasa: la acción es medir esas fuentes`);
 
   // 5) La cifra del dueño, estricta: «más de un 80 %».
   const cumplePct = typeof gratis.pct === 'number' && gratis.pct > objetivo;
