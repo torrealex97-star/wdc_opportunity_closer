@@ -17,6 +17,6 @@ enabled = true
 [vars]
 APP_URL = "https://app.womendigitalclosers.com"
 
-# Mismo horario que tenía el cron de Vercel: 06:00 UTC.
+# Mismos horarios que tenían los crons de Vercel (UTC): recogida 06:00, avisos 07:30 y recordatorios 08:00.
 [triggers]
-crons = ["0 6 * * *"]
+crons = ["0 6 * * *", "30 7 * * *", "0 8 * * *"]
