@@ -2,6 +2,50 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-18 · ciclo diario automático (run-b9eca724-dfcf-4de1-a241-9acb4a950f39)
+
+- **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).
+- **% de fuentes gratuitas dando ofertas: 96,7 % (29/30)** · N=30 activas · 30/30 medidas · `cumple: true` · ventana 7 días 30/30 = 100,0 %.
+- **Pasada:** `run-b9eca724-dfcf-4de1-a241-9acb4a950f39` · 2026-12-18T17:33:33.040+00:00 · completa: sí · recogida: no lanzada (pasada reciente (0.1 h ≤ 6 h)).
+- **Gratuitas que antes no daban y ahora sí:** **3** (freelancer-closer 0→4, remotojob 0→9, jobicy-marketing 0→4). Frente a la línea base `run-363d9b37` (27/30): **2** (freelancer-closer, remotojob) recuperadas.
+- **Fuentes a cero:** `remoteok`.
+  - `remoteok`: Cero real verificado: `tags=sales` da 99 fichas y 0 cualificadas; probados `spanish`, `latam`, `spain`, `europe`, `bilingual`, `customer-support`, `support`, `marketing` sin resultado útil. Acción: se mantiene medida en el denominador y no se retira; no hay filtro útil que aplicar (NO_DEMAND documentado en REGISTRO_FUENTES.md).
+- **Sin medir:** ninguna.
+- **Dictamen:** cumple.
+
+| Fuente | Cualificadas | Revisadas |
+|---|---|---|
+| freehire | 171 | 286 |
+| freehire-latam-closer | 171 | 268 |
+| freehire-closer | 120 | 206 |
+| freehire-latam | 76 | 100 |
+| jobtoday-comercial | 45 | 48 |
+| jobtoday-ventas | 45 | 48 |
+| jobtoday-asesor-de-ventas | 44 | 48 |
+| jobtoday-vendedor | 38 | 89 |
+| jobtoday-agente-comercial | 26 | 48 |
+| jobtoday-presencial-ciudades | 25 | 80 |
+| jobtoday-comercial-telefonico | 24 | 48 |
+| jobtoday-inmediato-ventas | 23 | 48 |
+| jobtoday-remoto | 23 | 65 |
+| jobtoday-ventas-presencial | 19 | 48 |
+| jobtoday-telemarketing | 16 | 42 |
+| getonbrd | 11 | 79 |
+| jobgether | 11 | 174 |
+| remotojob | 9 | 14 |
+| ats-ashby-pennylane | 5 | 211 |
+| freelancer-closer | 4 | 4 |
+| himalayas-closer | 4 | 52 |
+| jobicy-marketing | 4 | 9 |
+| smartrecruiters | 3 | 20 |
+| jobtoday | 2 | 4 |
+| jobtoday-closer-ciudades | 2 | 7 |
+| ats-greenhouse-cabify | 1 | 24 |
+| weworkremotely | 1 | 100 |
+| workable-es | 1 | 11 |
+| workable-latam | 1 | 34 |
+| remoteok | 0 | 99 |
+
 ## 2026-12-17 · ciclo 11 (jueves; ejecutado por el disparador diario)
 
 Real = *verified* (base `jzchuizybyubtkownhlw`, solo lectura) y Tavily. No hubo cambios de código ni tests: el ciclo fue de medida y diagnóstico. Supabase volvió a responder hoy tras 9 ciclos bloqueados (09-17 dic).
