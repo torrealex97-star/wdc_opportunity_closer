@@ -131,10 +131,15 @@ try {
   assert.equal(remotive.got[0].payload.location, 'LATAM');
   assert.equal(remotive.got[0].payload.salary, null, 'el salario en texto libre no se publica como verificado');
 
-  const jobicy = await run(sourceJobicy, { jobs: [
+  const jobicyUrls = [];
+  globalThis.fetch = async url => { jobicyUrls.push(String(url)); return respond(200, { jobs: [
     { id: 10, jobTitle: 'Appointment Setter (Remote)', companyName: 'Acme', jobGeo: 'Spain', url: 'https://jobicy.com/jobs/10', pubDate: '2026-11-05T08:00:00Z', salaryMin: 20000, salaryMax: 30000, salaryCurrency: 'EUR' },
     { id: 11, jobTitle: 'Salesforce Administrator', companyName: 'Otra', jobGeo: 'USA', url: 'https://jobicy.com/jobs/11' },
-  ] }, 'jobicy-marketing');
+  ] }); };
+  resetExtractFiltered();
+  const jobicyRows = await sourceJobicy({ code: 'jobicy-marketing' });
+  const jobicy = { got: jobicyRows, filtered: filteredOf('jobicy-marketing') };
+  assert.match(jobicyUrls[0], /tag=spanish/, 'Jobicy busca por la etiqueta `spanish`, no por marketing en inglés');
   assert.equal(jobicy.got.length, 1);
   assert.equal(jobicy.got[0].payload.salary, null, 'un rango de la API no se publica como salario verificado');
 

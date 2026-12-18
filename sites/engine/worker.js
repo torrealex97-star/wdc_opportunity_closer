@@ -81,6 +81,17 @@ const WORKABLE_TERMS_ES = ['comercial', 'ventas', 'closer', 'setter'];
 // cubre «asesor comercial» (es subcadena) y mide lo mismo: el 2026-12-08, `asesor` → 50 únicas / 50 con
 // título en español, `asesor comercial` → 50 / 50. Se queda el corto, que además alcanza «Asesor de ventas».
 const JOBGETHER_TERMS_ES = ['ventas', 'comercial', 'closer', 'setter', 'asesor', 'teleoperador'];
+// RemotoJOB (2026-12-18): el feed general `/feed/` trae las 20 últimas fichas y es técnico en inglés
+// (0 cualificadas medidas). Su WordPress acepta búsqueda por término en el mismo feed (`/feed/?s=…`),
+// y con estos tres términos devuelve ofertas comerciales en español con cuerpo: medido hoy con los
+// gates reales, `ventas` 6 cualificadas, `comercial` +1 nueva y `closer` +2 nuevas = 9 únicas.
+// `setter`, `asesor` y `teleoperador` solo trajeron fichas viejas (>24 días) o sin idioma: no entran.
+const REMOTOJOB_TERMS_ES = ['ventas', 'comercial', 'closer'];
+// Freelancer.com (2026-12-18): con el plan compartido (`sdr`, `teleoperador`) solo traía encargos
+// en inglés (0 cualificadas). Sus encargos comerciales en español están bajo `comercial` y `ventas`:
+// medido en vivo, `comercial` 11 proyectos / 3 con perfil / 1 cualificada solo con el resumen y `ventas`
+// 18 / 3 / 1 (el detalle de las de título español puede aprobar más). Se conserva el coste 2 + 8.
+const FREELANCER_TERMS_ES = ['comercial', 'ventas'];
 // Ofertas por petición de cada uno de los dos conectores: es la capacidad con la que se declara su coste
 // por resultado (`declaredCost`), y la que se pide en la URL.
 const JOBGETHER_PAGE_SIZE = 25;
@@ -204,7 +215,7 @@ const WORKABLE_GLOBAL_SPACING_MS = 4000;
 // Y un hueco EXTRA entre los TÉRMINOS del mismo conector (2026-12-08). La puerta del dominio separa
 // peticiones entre fuentes, pero los dos términos iban casi seguidos y el límite por IP seguía abriendo
 // con 429 en la primera búsqueda del siguiente conector. 2,5 s más por término: dos términos suman ~5 s
-// a la pasada y el reintento extra (abajo) tiene margen para que el límite se cierre.
+// a la pasada y dan margen para que el límite se cierre.
 const WORKABLE_TERM_GAP_MS = 2500;
 // Y un cerrojo COMPARTIDO para el 429: si uno de los dos conectores lo recibe, el otro no arranca hasta
 // que pase el enfriamiento. Con el hueco por dominio solamente, la segunda fuente empezaba a pedir en
@@ -212,11 +223,41 @@ const WORKABLE_TERM_GAP_MS = 2500;
 // cayeron en su primer término con «HTTP 429»).
 const WORKABLE_COOLDOWN_MS = 15000;
 let workableCooldownUntil = 0;
-// `Retry-After` de Workable llega a pedir más de lo que duró la ráfaga entera; con 6 s de tope se
-// reintentaba antes de que abriera. 15 s cubre la ventana observada sin comerse la pasada. Subirlo a
-// 30 s se probó el 2026-12-08 y la pasada del cron se fue a **+13 min** (ack: el límite por IP no abre
-// en 30 s, solo se espera dos veces por término): la espera larga vive en la segunda vuelta, no aquí.
-const WORKABLE_RETRY_AFTER_MAX_MS = 15000;
+// El enfriamiento de 15 s cubre la ventana observada sin comerse la pasada; subirlo a 30 s se probó el
+// 2026-12-08 y la pasada del cron se fue a **+13 min**. La espera larga vive en la segunda vuelta.
+// Plan B de Workable (2026-12-17): desde la IP de egreso del Worker la API (`/api/v1/jobs`) contestaba
+// **HTTP 429** en las dos vueltas de la pasada (aunque la misma URL responde 200 desde otra IP). La
+// página pública de búsqueda (`/search?query=&location=`) del mismo host no lleva ese límite y pinta el
+// MISMO JSON de la API dentro de `window.jobBoard` (`initialState["api/v1/jobs"].data`). Se lee de ahí.
+function workableBoardFromHtml(html) {
+  const h = String(html ?? '');
+  const key = h.indexOf('"api/v1/jobs":');
+  if (key < 0) return null;
+  const start = h.indexOf('{', key + '"api/v1/jobs":'.length);
+  if (start < 0) return null;
+  let depth = 0; let inStr = false; let esc = false;
+  for (let i = start; i < h.length; i += 1) {
+    const ch = h[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          const block = JSON.parse(h.slice(start, i + 1));
+          return block?.status === 200 && block?.data ? block.data : null;
+        } catch { return null; }
+      }
+    }
+  }
+  return null;
+}
 
 // Puerta de ritmo por DOMINIO. Las fuentes de un mismo proveedor van seguidas en la misma pasada y una
 // ráfaga se come su límite por IP (FreeHire y Workable, las dos con 429 medidos); el reloj vive en el
@@ -255,14 +296,14 @@ function fetchCost(source) {
   // Workable reintenta cada búsqueda; SmartRecruiters reintenta la búsqueda y NO los detalles (un detalle
   // caído se cuenta y la oferta se omite: reintentarlo costaría más que perderla en esta pasada, y el
   // planificador ya reanuda la fuente en la siguiente).
-  // Workable pacea el dominio (4 s por petición + 2,5 s entre términos) y reintenta TRES veces por
-  // término desde el 2026-12-08 (antes dos): cuatro peticiones por término en el peor caso.
-  if (source.kind === 'workable') return (source.termsPerRun || 2) * 4;
+  // Workable pacea el dominio (4 s por petición + 2,5 s entre términos). Desde el 2026-12-17: 1 petición
+  // a la API y, si contesta 429, 1 a la página pública de búsqueda (mismo JSON embebido) → 2 por término.
+  if (source.kind === 'workable') return (source.termsPerRun || 2) * 2;
   if (source.kind === 'smartrecruiters') return 2 + srDetailBudget(source);
   if (source.kind === 'freelancer') return (source.termsPerRun || 2) + freelancerDetailBudget(source);
-  // Jobgether: término propio en español × 2 páginas (dedupe por `id`). Sin reintento declarado: un 429
-  // se anota y el planificador reanuda la fuente en la pasada siguiente (no gasta el presupuesto dos veces).
-  if (source.kind === 'jobgether') return (source.termsPerRun || 3) * 2 + (source.detailBudget ?? JOBGETHER_DETAIL_BUDGET);
+  // Jobgether: término propio en español × 2 páginas (dedupe por `id`) + 1 reintento declarado por el
+  // 403 intermitente de Cloudflare (2026-12-17: una pasada sí y dos no).
+  if (source.kind === 'jobgether') return (source.termsPerRun || 3) * 2 + (source.detailBudget ?? JOBGETHER_DETAIL_BUDGET) + 1;
 
   // openradar (RETIRADA del catálogo el 2026-12-08, ver el comentario de `sourceOpenradar`): su coste se
   // queda calculado porque el extractor sigue probado por `tests/engine/openradar.mjs`, pero no se gasta.
@@ -363,7 +404,7 @@ function subrequestLimits(env = {}) {
 const RETRY_PASS_PAUSE_MS = 60000;
 // Reloj de la segunda vuelta (después de la pausa): lo que no quepa se queda declarado, no se alarga.
 const RETRY_PASS_BUDGET_MS = 180000;
-const TRANSIENT_FAILURE = /\b(?:429|5\d\d)\b|rate.?limit|timeout|timed out|abort|network|fetch failed|ECONN|EAI_AGAIN|presupuesto de peticiones/i;
+const TRANSIENT_FAILURE = /\b(?:429|5\d\d)\b|rate.?limit|timeout|timed out|abort|network|fetch failed|ECONN|EAI_AGAIN|presupuesto de peticiones|overloaded|too many resources consumed|SQLITE_BUSY|database is locked/i;
 const isTransientFailure = warning => TRANSIENT_FAILURE.test(String(warning ?? ''));
 
 function planRun(sources, lastSources, day, envBudget, ceiling = PLATFORM_SUBREQUEST_LIMIT, { pass = 0, step = 1 } = {}) {
@@ -544,16 +585,18 @@ const SOURCES = [
   // SIN CLAVE: verificado hoy, 200 y proyectos reales (`result.projects`), con presupuesto por rango.
   // Son ENCARGOS, no empleos con nómina: se ingieren con `salary: null` (el presupuesto va en `raw`,
   // nunca disfrazado de salario) y `raw.engagement: 'freelance'`. Los términos rotan por día.
-  // CERO CON CAUSA (medido el 2026-12-08 en las pasadas de 10:53Z y 11:06Z): 8 encargos aceptados y 0
-  // cualificadas. No es un conector roto: Freelancer.com publica ENCARGOS (presupuesto de proyecto), no
-  // empleos con cargo comercial, así que el gate de rol no tiene de dónde sacar una ficha. Se queda
-  // declarada —el propietario no ha pedido retirarla— y cuenta como no dadora en el 80 %. No se retira
-  // sin su criterio; retirarla tampoco sería una mejora, solo un denominador más pequeño.
-  { code: 'freelancer-closer', name: 'Freelancer.com · closer (encargos)', kind: 'freelancer', terms: true, termsPerRun: 2 },
+  // 2026-12-08: 8 encargos aceptados y 0 cualificadas con los términos del plan compartido (`sdr`,
+  // `teleoperador`), que devuelven proyectos en inglés. 2026-12-18: con vocabulario propio en español
+  // (`comercial`, `ventas`) su API devuelve encargos comerciales reales: medido en vivo, 1 cualificada
+  // ya con el resumen (`Vendedor/a Telefónico para PYME`) y el detalle de las de título español puede
+  // aprobar más. Se conserva el conector y el coste 2 + 8.
+  { code: 'freelancer-closer', name: 'Freelancer.com · closer (encargos)', kind: 'freelancer', terms: true, termsPerRun: 2, termsList: FREELANCER_TERMS_ES },
   // Añadidas 2026-11-08 tras sondear los 108 portales del operador (triage completo en STATUS 133).
-  // Todas: 1 fetch, JSON/RSS legible y filtro de rol delante. Jobicy va por `marketing` porque
-  // `sales` no es un slug válido de su API, y con `count=20` para no tragarse 400 KB por pasada.
-  { code: 'jobicy-marketing', name: 'Jobicy · marketing', kind: 'jobicy', industry: 'marketing' },
+  // Todas: 1 fetch, JSON/RSS legible y filtro de rol delante. Jobicy (2026-12-18): `industry=marketing`
+  // solo traía fichas en inglés y parpadeaba entre 0 y 1 cualificada; su API sí acepta `tag=spanish`
+  // (50 fichas, 18 idioma_ok, 4 cualificadas medidas con los gates reales). Se conserva el código
+  // `jobicy-marketing` para el cruce con el catálogo del panel, pero la consulta es por etiqueta.
+  { code: 'jobicy-marketing', name: 'Jobicy · español', kind: 'jobicy', tag: 'spanish' },
   // openradar.fun (2026-11-18): sin clave, OpenAPI 3.1, vacantes y encargos de boards/RSS/Telegram con
   // el texto completo. 3 términos por pasada (rotan por día): es búsqueda por texto, 1 petición por término.
   // Workable (2026-11-20): la bolsa pública de su ATS, con búsqueda global por término y país y **sin
@@ -603,7 +646,11 @@ const SOURCES = [
   // (cero elegibles en dos mediciones). No se vuelven a encender sin una medición que enseñe fichas:
   // `ats-greenhouse-feverup`, `ats-ashby-qonto`, `ats-greenhouse-stripe`, `virtualvocations`,
   // `jobgether`, `remotive-sales`, `workingnomads`, `jobspresso`, `workable-latam`.
-  { code: 'remotojob', name: 'RemotoJOB', kind: 'rss', slug: 'https://remotojob.com/feed/' },
+  // RemotoJOB con búsqueda por término (2026-12-18): el feed general es inglés/técnico, pero
+  // `/feed/?s=ventas|comercial|closer` devuelve ofertas comerciales en español (9 cualificadas únicas
+  // medidas con los gates reales). 3 términos = 3 peticiones por pasada; el feed de búsqueda trae 10
+  // fichas por término y se deduplica por enlace.
+  { code: 'remotojob', name: 'RemotoJOB', kind: 'remotojob', terms: true, termsPerRun: 3, termsList: REMOTOJOB_TERMS_ES },
   // Jobgether VUELVE el 2026-12-08 con búsqueda por término español. Estuvo retirada desde el 2026-12-07
   // porque el conector pedía el feed genérico (`?limit=100`, sin `keyword`), que es inglés; con `keyword`
   // hay inventario comercial en español (medido: 237 de 241 títulos en español).
@@ -764,6 +811,14 @@ async function fetchText(url, timeoutMs = 15000, { retry = 0, backoffMs = 1200, 
       continue;
     }
     if (failure) throw failure;
+    // Un 429 se declara con su `Retry-After` y la pista del cuerpo (Cloudflare 1015 es un bloqueo de
+    // IP/ASN, no un límite corto): es lo que permite distinguir «espera un poco» de «estoy bloqueado».
+    if (response.status === 429) {
+      const after = response.headers?.get?.('retry-after');
+      const body = await response.text().catch(() => '');
+      const marca = /1015/.test(body) ? ' · Cloudflare 1015 (bloqueo de IP/ASN)' : '';
+      throw new Error(`HTTP 429${after ? ` (Retry-After ${after})` : ''}${marca}`);
+    }
     throw new Error(`HTTP ${response.status}`);
   }
 }
@@ -1072,6 +1127,36 @@ async function sourceRss(source) {
       posted_at: field('pubDate') ? new Date(field('pubDate')).toISOString() : null, raw: { title, link, description: body.slice(0, 4000) },
     } };
   });
+}
+
+// RemotoJOB: mismo RSS de WordPress que `sourceRss`, pero buscando por término (`?s=`) y filtrando
+// por rol antes de escribir. El feed general no se usa: su inventario reciente es técnico en inglés.
+async function sourceRemotojob(source = {}) {
+  const terms = Array.isArray(source.termsList) && source.termsList.length
+    ? fixedTerms(source.termsList, source.termsPerRun || 3)
+    : pickTerms(source.termsPerRun || 3);
+  const seen = new Set(); const out = []; const errors = [];
+  for (const term of terms) {
+    try {
+      const xml = await fetchText(`https://remotojob.com/feed/?s=${encodeURIComponent(term)}`, 20000);
+      for (const m of [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 100)) {
+        const item = m[1];
+        const field = tag => (item.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`)) || [])[1]?.replace(/<!\[CDATA\[|\]\]>/g, '').trim() || '';
+        const title = field('title'); const link = field('link');
+        if (!title || !link || seen.has(link)) continue;
+        seen.add(link);
+        const body = field('content:encoded') || field('description');
+        const payload = { title, company: null, location: null, url: link, salary: null,
+          posted_at: field('pubDate') ? new Date(field('pubDate')).toISOString() : null,
+          raw: { title, link, description: body.slice(0, 4000), search_term: term } };
+        const discard = discardReason(payload);
+        if (discard) { countFiltered(source.code, discard); continue; }
+        out.push({ external_id: link, payload });
+      }
+    } catch (error) { errors.push(`${term}: ${String(error.message || error).slice(0, 80)}`); }
+  }
+  if (errors.length && !out.length) throw new Error(`ningún término respondió (${errors[0]})`);
+  return out.slice(0, MAX_ITEMS_PER_SOURCE);
 }
 
 async function sourceGetOnBoard() {
@@ -1404,8 +1489,11 @@ async function sourceFreelancer(source = {}) {
   // Ojo con lo que ES esto: encargos freelance, no empleos. Por eso `salary` va a null (el
   // presupuesto es un rango del encargo y vive en `raw.budget`, nunca como salario), la fecha sale
   // de `time_submitted` y el tipo de encargo queda en `raw.engagement`.
+  const terms = Array.isArray(source.termsList) && source.termsList.length
+    ? fixedTerms(source.termsList, source.termsPerRun || 2)
+    : pickTerms(source.termsPerRun || 2);
   const seen = new Set(); const all = []; const errors = [];
-  for (const term of pickTerms(source.termsPerRun || 2)) {
+  for (const term of terms) {
     try {
       const data = JSON.parse(await fetchText(
         `https://www.freelancer.com/api/projects/0.1/projects/active/?query=${encodeURIComponent(term)}&limit=100&job_details=true`,
@@ -1479,6 +1567,12 @@ const RSS_FIELD = {
 // quedaron fuera y por qué están en docs/STATUS.md (sesión 133): dominios muertos, 403 antibot,
 // API con token o feeds que devuelven artículos de blog en vez de ofertas (SkipTheDrive).
 // Todas pasan por el mismo filtro de rol (`isProfileCandidate`): lo descartado se cuenta.
+// Listado de Jobgether. Desde el 2026-12-17 `/api/v1/jobs` responde **HTTP 403** con el reto de Cloudflare
+// («Just a moment...») desde el Worker y desde fuera, mientras `/astroapi/ai/jobs.json` —el mismo
+// manejador según su llms.txt («the same handler, neither path deprecated») y permitido en robots.txt—
+// responde 200 con la misma forma (`jobs[]`, `pagination`). Se pide el alias.
+const JOBGETHER_LIST_URL = 'https://jobgether.com/astroapi/ai/jobs.json';
+
 async function sourceJobgether(source = {}) {
   // JSON compacto con paginación (`jobs`, `pagination{page,limit,hasMore}`). Verificado 2026-11-08 y
   // el 2026-12-08: `keyword` filtra de verdad (el feed sin `keyword` es genérico y en inglés), y sin él
@@ -1492,10 +1586,23 @@ async function sourceJobgether(source = {}) {
   // descripción, así que sin esto una ficha conocida vuelve sin cuerpo, el gate no la puede aprobar y la
   // fuente se queda a 0 cualificadas aunque su texto esté en la base (medido el 2026-12-10).
   const cuerposGuardados = source.knownBodyText instanceof Map ? source.knownBodyText : null;
+  // El reto de Cloudflare de Jobgether contesta 403 a ratos (medido 2026-12-17: una pasada sí y dos no).
+  // Se repite UNA vez por pasada tras 2 s (el +1 de `fetchCost`); si sigue el 403, los términos caen con
+  // su causa y la fuente se declara caída, nunca como un cero.
+  let reintento403Usado = false;
   for (const term of terms) {
     for (let page = 1; page <= 2; page++) {
       try {
-        const data = JSON.parse(await fetchText(`https://jobgether.com/api/v1/jobs?keyword=${encodeURIComponent(term)}&limit=${JOBGETHER_PAGE_SIZE}&page=${page}`, 15000));
+        const url = `${JOBGETHER_LIST_URL}?keyword=${encodeURIComponent(term)}&limit=${JOBGETHER_PAGE_SIZE}&page=${page}`;
+        let data;
+        try {
+          data = JSON.parse(await fetchText(url, 15000));
+        } catch (error) {
+          if (reintento403Usado || !/HTTP 403/.test(String(error?.message ?? error))) throw error;
+          reintento403Usado = true;
+          await sleep(2000);
+          data = JSON.parse(await fetchText(url, 15000));
+        }
         for (const j of (data.jobs || [])) {
           if (!j?.title) continue;
           const external = String(j.id ?? j.url ?? '');
@@ -1586,10 +1693,12 @@ async function sourceRemotive(source = {}) {
 }
 
 async function sourceJobicy(source = {}) {
-  // API pública por industria (2026-11-08: `industry=marketing` 200; `sales` no es un slug válido).
-  // `count=20` a propósito: con 50 el cuerpo pasa de 400 KB y se paga en CPU por nada.
-  const industry = source.industry || 'marketing';
-  const data = JSON.parse(await fetchText(`https://jobicy.com/api/v2/remote-jobs?count=20&industry=${encodeURIComponent(industry)}`, 20000, { retry: 1 }));
+  // API pública por etiqueta (2026-12-18): `industry=marketing` solo traía inventario en inglés y la
+  // fuente caía a 0 con frecuencia. `tag=spanish&count=50` devuelve puestos que piden español o son
+  // de mercado hispano: medido hoy, 50 fichas, 18 pasan idioma y 4 cualificadas con los gates reales.
+  // Sigue siendo 1 petición por pasada.
+  const tag = source.tag || 'spanish';
+  const data = JSON.parse(await fetchText(`https://jobicy.com/api/v2/remote-jobs?count=50&tag=${encodeURIComponent(tag)}`, 20000, { retry: 1 }));
   const out = [];
   for (const j of (data.jobs || [])) {
     if (!j?.jobTitle || !j.url) continue;
@@ -1741,11 +1850,25 @@ async function sourceWorkable(source = {}) {
     const country = locations[(i + shift) % locations.length];
     try {
       await workableGate();
-      const data = JSON.parse(await fetchText(
-        `https://jobs.workable.com/api/v1/jobs?query=${encodeURIComponent(term)}&location=${encodeURIComponent(country)}`,
-        // Tres reintentos desde el 2026-12-08 (antes dos): con el límite por IP de Workable, dos se
-        // agotaban antes de que la ventana se cerrara y la fuente caía con 429 en su primer término.
-        20000, { retry: 3, backoffMs: 3000, retryAfterMaxMs: WORKABLE_RETRY_AFTER_MAX_MS }));
+      const query = `query=${encodeURIComponent(term)}&location=${encodeURIComponent(country)}`;
+      let data;
+      try {
+        data = JSON.parse(await fetchText(`https://jobs.workable.com/api/v1/jobs?${query}`, 20000));
+      } catch (error) {
+        // Solo el 429 tiene plan B: la página pública de búsqueda del mismo host, con el JSON de la API
+        // incrustado. Un 5xx o un JSON roto no se tapan con otra ruta. Si el plan B también falla, la causa
+        // de las dos rutas viaja en el aviso.
+        if (!/\b429\b/.test(String(error?.message ?? error))) throw error;
+        try {
+          await workableGate();
+          const html = await fetchText(`https://jobs.workable.com/search?${query}`, 20000);
+          const board = workableBoardFromHtml(html);
+          if (!board || !Array.isArray(board.jobs)) throw new Error('la página de búsqueda no trae el tablero');
+          data = board;
+        } catch (fallbackError) {
+          throw new Error(`${error.message} · plan B: ${String(fallbackError?.message ?? fallbackError).slice(0, 80)}`);
+        }
+      }
       for (const j of (data.jobs || [])) {
         if (!j?.title) continue;
         if (!j.url) { countFiltered(source.code, 'sin_url'); continue; }
@@ -1908,12 +2031,12 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { setHimalayasKey: key => { himalayasApiKey = key || null; }, HIMALAYAS_QUARANTINE_MS, handleHimalayasProbe, isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET,
-  sourceWorkable, workableTerms, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
+export const __test = { setHimalayasKey: key => { himalayasApiKey = key || null; }, HIMALAYAS_QUARANTINE_MS, handleHimalayasProbe, isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET, FREELANCER_TERMS_ES, sourceRemotojob, REMOTOJOB_TERMS_ES,
+  sourceWorkable, workableTerms, workableBoardFromHtml, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, declaredTerms, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
-  recruitee: sourceRecruitee, teamtailor: sourceTeamtailorRss, himalayas: sourceHimalayas, rss: sourceRss,
+  recruitee: sourceRecruitee, teamtailor: sourceTeamtailorRss, himalayas: sourceHimalayas, rss: sourceRss, remotojob: sourceRemotojob,
   getonbrd: sourceGetOnBoard, freehire: sourceFreehire, freelancer: sourceFreelancer,
   jobgether: sourceJobgether, remotive: sourceRemotive, jobicy: sourceJobicy,
   workingnomads: sourceWorkingNomads, jobspresso: sourceJobspresso, openradar: sourceOpenradar,
@@ -3589,14 +3712,17 @@ async function runCollection(env, force = false, opts = {}) {
       // evidencia ni duplicados; y de cada uno traemos la vigencia vigente del
       // catálogo para decidir en el camino barato si toca refrescar o seguir 0-coste.
       const known = new Map(); // `${external_id}|${content_hash}` → expires_at (ms)
-      for (const row of (await db.prepare(
+      // Las lecturas y el lote de ingesta van con `d1SourceRetry`: la ventana de recursos de D1 es de 10 s
+      // y el 2026-12-17 seis fuentes cayó con «D1 DB is overloaded» sin esperar a la ventana siguiente.
+      const conocidas = await d1SourceRetry(() => db.prepare(
         `SELECT r.external_id AS external_id, r.content_hash AS content_hash, c.expires_at AS expires_at
            FROM raw_items r
            JOIN job_postings p ON p.org_id=r.org_id AND p.source=r.source AND p.external_id=r.external_id
            JOIN jobs j ON j.org_id=p.org_id AND j.posting_id=p.id
            LEFT JOIN catalog_entries c ON c.org_id=j.org_id AND c.job_id=j.id
           WHERE r.org_id=? AND r.source=?`)
-        .bind(ORG, source.code).all()).results) {
+        .bind(ORG, source.code).all());
+      for (const row of (conocidas?.results ?? [])) {
         known.set(`${row.external_id}|${row.content_hash}`, row.expires_at ? Date.parse(row.expires_at) : NaN);
       }
       // Qué fichas YA tienen cuerpo guardado. Solo lo necesitan las fuentes con `hashBody` (Jobgether):
@@ -3610,9 +3736,9 @@ async function runCollection(env, force = false, opts = {}) {
       // aprobarla con el cuerpo que ya está en la base (2026-12-10: 180 fichas aceptadas, 0 cualificadas).
       let knownBodyText = null;
       if (source.hashBody) {
-        const conCuerpo = await db.prepare(
+        const conCuerpo = await d1SourceRetry(() => db.prepare(
           "SELECT external_id, json_extract(payload,'$.raw.description') AS body FROM raw_items WHERE org_id=? AND source=? AND json_extract(payload,'$.raw.description') IS NOT NULL")
-          .bind(ORG, source.code).all();
+          .bind(ORG, source.code).all());
         const filas = conCuerpo?.results ?? [];
         knownBodies = new Set(filas.map(row => row.external_id));
         knownBodyText = new Map(filas.filter(row => row.body).map(row => [row.external_id, row.body]));
@@ -3862,7 +3988,7 @@ async function ingestBatch(db, source, candidates, known, tally = null) {
     );
   }
   if (!statements.length) return 0;
-  const results = await db.batch(statements);
+  const results = await d1SourceRetry(() => db.batch(statements));
   // Filas escritas de verdad (un `INSERT OR IGNORE` que no inserta escribe 0): es lo que se anota
   // en el registro de cuota del mes.
   return (Array.isArray(results) ? results : [results]).reduce((total, result) => total + rowsWritten(result), 0);
@@ -13771,12 +13897,18 @@ const FUNNEL_LAST_GOOD_KEY_URL = 'https://closer-engine.internal/api/funnel/last
 // ocupada un instante» de «la lectura se cayó». Un error de SQL no se reintenta: no mejora esperando
 // y tiene que llegar con su causa a la primera.
 const D1_BUSY = /overloaded|too many resources consumed|too many requests queued|requests queued for too long|database is locked|SQLITE_BUSY/i;
+// Reintento de las operaciones D1 de la RECOGIDA (2026-12-17: 6 fuentes sin medir por «D1 DB is
+// overloaded»). La ventana de recursos de D1 es de 10 s: esperar 3, 6 y 9 s deja caer el reintento en la
+// ventana siguiente, cosa que los reintentos de 200–800 ms no hacían. El lote de ingesta es idempotente
+// (ids deterministas + INSERT OR IGNORE), así que repetirlo no duplica; una lectura se repite igual.
+const d1SourceRetry = read => d1BusyRetry(read, { attempts: 4, waitMs: 3000 });
 async function d1BusyRetry(read, { attempts = 3, waitMs = 200 } = {}) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await read();
     } catch (error) {
-      if (attempt >= attempts || !D1_BUSY.test(String(error?.message ?? error))) throw error;
+      const message = String(error?.message ?? error);
+      if (attempt >= attempts || !D1_BUSY.test(message)) throw error;
       await new Promise(resolve => setTimeout(resolve, waitMs * attempt));
     }
   }

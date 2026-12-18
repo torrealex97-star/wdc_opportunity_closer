@@ -172,6 +172,61 @@ try {
     assert.match(String(result.fuentes.warning), /sin medir:/);
     assert.match(String(estado.warning), /segunda vuelta intentada/, 'la fila del run dice que se reintentó y no bastó');
   }
+  // 6) D1 sobrecargado en la recogida: una lectura del `known` que choca con la ventana de 10 s de D1 se
+  //    reintenta esperando 3 s y 6 s (no 200–800 ms, que caen en la misma ventana) y la fuente termina
+  //    `completed` sin gastar la segunda vuelta. 2026-12-17: seis fuentes sin medir por esta firma.
+  {
+    const OVERLOAD = 'D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.';
+    const base = fakeDb();
+    let hits = 0;
+    const db = { ...base, prepare: sql => {
+      const stmt = base.prepare(sql);
+      if (/FROM raw_items r/.test(sql)) {
+        const all = stmt.all.bind(stmt);
+        stmt.all = async () => {
+          if (stmt.args?.[1] === 'jobicy-marketing' && hits < 2) { hits += 1; throw new Error(OVERLOAD); }
+          return all();
+        };
+      }
+      return stmt;
+    } };
+    const waited = [];
+    globalThis.setTimeout = (fn, ms) => { waited.push(ms); fn(); return 0; };
+    globalThis.fetch = async () => new Response(CUERPO, { status: 200 });
+    const result = await t.runCollection({ DB: db, SUBREQUEST_LIMIT: '1000', MAX_SUBREQUESTS: '1000' }, true);
+    const estado = result.sources.find(s => s.code === 'jobicy-marketing');
+    assert.equal(estado.status, 'completed', 'tras dos choques con D1 la fuente se mide, no queda sin medir');
+    assert.equal(hits, 2, 'el D1 sobrecargado se reintentó hasta responder');
+    assert.ok(waited.includes(3000) && waited.includes(6000), `espera 3 s y 6 s para caer en la ventana siguiente (vio: ${waited.join(',')})`);
+    assert.ok(!result.segunda_vuelta.intentadas.includes('jobicy-marketing'), 'no hace falta gastar la segunda vuelta');
+  }
+
+  // 7) Un fallo de D1 que persiste tras los 4 intentos de la primera vuelta es transitorio: la segunda
+  //    vuelta lo vuelve a medir y la fuente termina `completed`, no `failed`.
+  {
+    const OVERLOAD = 'D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.';
+    globalThis.setTimeout = fn => { fn(); return 0; };
+    globalThis.fetch = async () => new Response(CUERPO, { status: 200 });
+    const base = fakeDb();
+    let caidas = 0;
+    const db = { ...base, prepare: sql => {
+      const stmt = base.prepare(sql);
+      if (/FROM raw_items r/.test(sql)) {
+        stmt.all = async () => {
+          if (stmt.args?.[1] === 'jobicy-marketing') {
+            caidas += 1;
+            if (caidas <= 4) throw new Error(OVERLOAD);
+          }
+          return { results: [] };
+        };
+      }
+      return stmt;
+    } };
+    const result = await t.runCollection({ DB: db, SUBREQUEST_LIMIT: '1000', MAX_SUBREQUESTS: '1000' }, true);
+    const estado = result.sources.find(s => s.code === 'jobicy-marketing');
+    assert.equal(estado.status, 'completed', 'el D1 que agota la primera vuelta se recupera en la segunda');
+    assert.ok(result.segunda_vuelta.intentadas.includes('jobicy-marketing'), 'cuenta como intentada');
+  }
 } finally {
   globalThis.fetch = realFetch;
   globalThis.setTimeout = realSetTimeout;
