@@ -20,6 +20,7 @@
     "vocab:audit": "node scripts/vocabulary-audit.mjs",
     "funnel:audit": "node scripts/funnel-audit.mjs",
     "review:engine": "node scripts/engine-review.mjs",
+    "ciclo-diario": "node scripts/ciclo-diario.mjs",
     "withdraw:preview": "node scripts/withdraw-preview.mjs",
     "test:voice": "node spikes/voice/tests/voice.mjs",
     "design": "node scripts/check-design.mjs",
