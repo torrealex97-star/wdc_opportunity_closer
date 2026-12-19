@@ -64,7 +64,7 @@ def js(text: str) -> str:
 
 def fetch(path: Path | None = None):
     if path is None:
-        with urllib.request.urlopen(SHEET_URL, timeout=60) as response:  # noqa: S310 - URL fija del propietario
+        with urllib.request.urlopen(SHEET_URL, timeout=60) as response:
             return load_workbook(io.BytesIO(response.read()), data_only=True)
     return load_workbook(path, data_only=True)
 
@@ -143,8 +143,8 @@ def render(courses) -> str:
     resources_total = sum(len(lesson['resources']) for course in courses for lesson in course['lessons'])
     lines = [
         '// Formación de Women Digital Closers, tal como está en la hoja del propietario',
-        f"// («Women Digital Closers — Inventario», revisión 10/10/2026): {len(courses)} cursos, "
-        f'{lessons_total} lecciones y {resources_total} recursos.',
+        (f"// («Women Digital Closers — Inventario», revisión 10/10/2026): {len(courses)} cursos, "
+         f'{lessons_total} lecciones y {resources_total} recursos.'),
         '// Es el único índice de la sección Formación: lo que no esté aquí no se muestra en el portal.',
         '// Generado desde la hoja con `scripts/export_training_courses.py`: no se edita a mano. Las duraciones son las',
         '// que declara Skool, los recursos se enlazan tal cual y `folder` es la carpeta de la hoja (solo «Clases Grupales» usa carpetas).',

@@ -6,10 +6,10 @@ Sin llamadas externas: la comprobación HTTP va contra el servidor fixture local
 import json
 import sqlite3
 import threading
+from datetime import UTC
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-
 import test_integrations as fixtures
 from career.connectors import Candidate, Himalayas
 from career.db import now
@@ -39,8 +39,8 @@ def job_server():
         def do_GET(self):
             state['requests'].append(self.path)
             pages = {
-                '/viva': (200, '<html><title>Closer de ventas en Empresa de prueba</title>'
-                                '<body><h1>Closer de ventas</h1><p>empresa de prueba busca closer</p></body></html>'),
+                '/viva': (200, ('<html><title>Closer de ventas en Empresa de prueba</title>'
+                                '<body><h1>Closer de ventas</h1><p>empresa de prueba busca closer</p></body></html>')),
                 '/muerta': (404, '<html><body>not found</body></html>'),
                 '/fantasma': (200, '<html><body>Esta página ya no existe. Visita nuestra home.</body></html>'),
             }
@@ -77,7 +77,7 @@ def test_open_verification_writes_event_with_ttl_by_source_and_enables_cta(api, 
     assert data['opportunity_status'] == 'active' and data['next_step_enabled'] is True
     assert data['evidence_raw_id'] and data['valid_until']
 
-    with sqlite3.connect(__import__('os').environ['CAREER_DB']) as con:  # noqa: SIM115 contexto manual
+    with sqlite3.connect(__import__('os').environ['CAREER_DB']) as con:
         con.row_factory = sqlite3.Row
         event = con.execute('SELECT * FROM verification_events ORDER BY checked_at DESC LIMIT 1').fetchone()
         assert event['result'] == 'open' and event['method'] == 'http_status_content_v1'
@@ -88,7 +88,7 @@ def test_open_verification_writes_event_with_ttl_by_source_and_enables_cta(api, 
 
     # TTL por tipo de fuente: himalayas es agregador → 48 h.
     from career.domain import ttl_hours_for_source
-    assert ttl_hours_for_source('himalayas') == 48  # noqa: F401 (uso documental del mapeo)
+    assert ttl_hours_for_source('himalayas') == 48
     assert ttl_hours_for_source('ats-greenhouse-acme') == 72
     assert ttl_hours_for_source('google') == 24
     assert ttl_hours_for_source('fuente-rara') == 24  # desconocida = conservador
@@ -151,7 +151,7 @@ def test_network_failure_is_unknown_never_active(api, job_server, monkeypatch):
     base, _ = job_server
     add('Buscamos una closer. Remoto.', identity='red')
     opp = client.get('/v1/wdc/opportunities').json()['items'][0]
-    import career.domain as domain
+    from career import domain
     def dead_get(*args, **kwargs):
         raise ConnectionError('sin red')
     monkeypatch.setattr(domain.httpx, 'get', dead_get)
@@ -193,6 +193,6 @@ def test_aggregator_ttl_is_48_hours_in_event(api, job_server):
            Himalayas(), SearchQuery(), None, 'org-test')
     opp = client.get('/v1/wdc/opportunities').json()['items'][0]
     data = _verify(client, opp['id'], job_server[0] + '/viva').json()
-    from datetime import datetime, timezone
-    remaining = datetime.fromisoformat(data['valid_until']) - datetime.now(timezone.utc)
+    from datetime import datetime
+    remaining = datetime.fromisoformat(data['valid_until']) - datetime.now(UTC)
     assert 47.9 <= remaining.total_seconds() / 3600 <= 48.01

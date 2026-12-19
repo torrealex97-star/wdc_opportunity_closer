@@ -77,7 +77,7 @@ def portals(items: int, path: Path = PORTALS_TS) -> list[dict]:
     print('Aviso: no se pudo ejecutar el catálogo en Node; se lee el módulo generado (sin curados ni OVERRIDES).', file=sys.stderr)
     text = path.read_text(encoding='utf-8')
     out = []
-    for block in re.finditer(r"id: '([^']+)', source: '([^']+)', name: '([^']+)',\n\s+plain: '.*?', maxItems: (\d+), testItems: (\d+),(.*?)recipes: \[(.*?)\n    \]", text, re.S):
+    for block in re.finditer(r"id: '([^']+)', source: '([^']+)', name: '([^']+)',\n\s+plain: '.*?', maxItems: (\d+), testItems: (\d+),(.*?)recipes: \[(.*?)\n    \]", text, re.DOTALL):
         pid, source, name, max_items, test_items, extra, recipes = block.groups()
         template = re.search(r"inputTemplate: \{ (.*?) \},", extra)
         out.append({
@@ -92,7 +92,7 @@ def coerce(value, prop_type):
     if prop_type == 'array':
         return value if isinstance(value, list) else [str(value)]
     if prop_type in {'integer', 'number'}:
-        return int(value) if isinstance(value, list) else int(value)
+        return int(value)
     return ' OR '.join(value) if isinstance(value, list) else str(value)
 
 

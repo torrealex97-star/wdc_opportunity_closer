@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from export_company_pages import OUT, SEED, WATCHED, build, public_https, render  # noqa: E402
+from export_company_pages import OUT, SEED, WATCHED, build, public_https, render
 
 
 def test_module_is_regenerated():

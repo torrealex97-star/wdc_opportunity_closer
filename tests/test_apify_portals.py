@@ -24,7 +24,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from export_apify_portals import ACTOR_RE, CURATED, EXCLUDED, MAX_RECIPES, OUT, TEMPLATES, build, render  # noqa: E402
+from export_apify_portals import (
+    ACTOR_RE,
+    CURATED,
+    EXCLUDED,
+    MAX_RECIPES,
+    OUT,
+    TEMPLATES,
+    build,
+    render,
+)
 
 AUDIT = ROOT / 'apps/api/career/source_audit.json'
 CATALOG = ROOT / 'apps/web/lib/sourceCatalog.json'
@@ -105,7 +114,7 @@ def test_curated_portals_lead_in_their_order_with_their_own_recipes():
     assert templates['gio21/workana-scraper']['keyword'] == '{{query}}'
     ids = [p['id'] for p in portals]
     assert len(ids) == len(set(ids)), 'el panel tiene dos portales con el mismo id'
-    assert not (set(p['id'] for p in generated()) & CURATED), 'un portal curado se generó también'
+    assert not ({p['id'] for p in generated()} & CURATED), 'un portal curado se generó también'
 
 
 def test_reconnected_portals_use_only_audited_actors_with_their_own_templates_and_no_credentials():

@@ -5,6 +5,8 @@ España primero, score del pipeline, compensación publicada y frescura, y marca
 las 10-20 primeras con máximo dos plazas por empresa. Nunca se rellena la lista
 con relleno: con menos empresas distintas, la selección es más corta ese día.
 """
+from datetime import UTC
+
 import test_integrations as fixtures
 from career.connectors import Candidate, Himalayas
 from career.db import now
@@ -18,8 +20,8 @@ vendor = fixtures.vendor
 def days_ago(days):
     """Fecha relativa: el test no puede usar una fecha fija porque el filtro de
     frescura (10 días) la dejaría fuera del catálogo al envejecer el calendario."""
-    from datetime import datetime, timedelta, timezone
-    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    from datetime import datetime, timedelta
+    return (datetime.now(UTC) - timedelta(days=days)).isoformat()
 
 
 def add(identity, title='Closer de ventas', company='Empresa de prueba', published=None, spain=True):

@@ -32,7 +32,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'apps' / 'api'))
-from career.vocabulary import ROLE_FAMILIES, fold  # noqa: E402
+from career.vocabulary import ROLE_FAMILIES, fold
 
 FEED_URL = 'https://www.workable.com/boards/workable.xml'
 SOURCE = 'workable'
@@ -132,7 +132,7 @@ def detail_url(url):
 
 def fetch_detail(url):
     request = urllib.request.Request(url, headers={'Accept': 'application/json', 'User-Agent': 'WDC-workable/1.0'})
-    with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310 - host fijado por detail_url
+    with urllib.request.urlopen(request, timeout=20) as response:
         return json.loads(response.read())
 
 
@@ -160,10 +160,10 @@ def enrich(candidates, fetch=fetch_detail, sleep=time.sleep, pause=PAUSE_SECONDS
 
 def download(url=FEED_URL):
     """Descarga a un fichero temporal (no se lee del socket mientras se parsea). Devuelve el fichero abierto, o lanza con el motivo."""
-    handle = tempfile.TemporaryFile()
+    handle = tempfile.TemporaryFile()  # noqa: SIM115 - lo cierra el `with handle` de main
     request = urllib.request.Request(url, headers={'User-Agent': 'WDC-workable/1.0', 'Accept-Encoding': 'gzip'})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT[1]) as response:  # noqa: S310 - URL fija
+        with urllib.request.urlopen(request, timeout=TIMEOUT[1]) as response:
             while chunk := response.read(1 << 20):
                 handle.write(chunk)
     except Exception:
@@ -200,7 +200,7 @@ def run(handle, dry_run, post=None, enrich_fn=enrich):
 def post_ingest(url, token, candidates, note):
     body = json.dumps({'source': SOURCE, 'via': 'workable', 'candidates': candidates, 'note': note}).encode()
     request = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {token}'})
-    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - URL fijada por el operador
+    with urllib.request.urlopen(request, timeout=60) as response:
         return json.loads(response.read())
 
 
@@ -213,7 +213,7 @@ def main(argv=None):
     if not args.dry_run and not (url and token):
         sys.exit('Faltan INGEST_URL e INGEST_TOKEN (secretos del repositorio).')
     try:
-        handle = open(args.file, 'rb') if args.file else download()
+        handle = open(args.file, 'rb') if args.file else download()  # noqa: SIM115 - se cierra abajo
     except Exception as error:  # noqa: BLE001 - 429, red, bloqueo: se declara, no se oculta
         print(json.dumps({'truncated': True, 'error': f'descarga fallida: {type(error).__name__}: {error}'[:200]}, ensure_ascii=False))
         return 1
