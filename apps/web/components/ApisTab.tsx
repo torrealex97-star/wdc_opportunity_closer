@@ -21,8 +21,8 @@ import { int } from '../lib/fmt';
 const SPEND = new Set(['brightdata', 'jsearch', 'zenrows', 'scrapingbee']);
 // Lo que cuesta UNA prueba real de cada proveedor que cobra por petición, para no anunciar 0,002 a uno que cobra 0,0025.
 const PROBE_COST: Record<string, string> = { brightdata: '0,0015', jsearch: '0,0025', zenrows: '0,002', scrapingbee: '0,002' };
-const PURPOSE: Record<string, string> = { apify: 'Extracción de portales con actores de Apify.', serpapi: 'Respaldo de Google Jobs cuando Bright Data y JSearch no sirven. Búsqueda de ofertas indexadas en Google (incluye InfoJobs y LinkedIn). El cron la usa 7 veces al día para closer en España y LatAm y hasta 4 más para cubrir los portales sin API oficial propia (~0,275 USD/día).', groq: 'Clasificación y resúmenes con IA (proveedor por defecto).', openai: 'Análisis individual de ofertas con IA.',
-  infojobs: 'API oficial de InfoJobs (cuenta de desarrollador gratuita, con aprobación). Formato: client_id:client_secret.', adzuna: 'API de Adzuna (clave gratuita). Formato: app_id:app_key.', brightdata: 'Google Jobs y Web Unlocker. Pega solo la API key (Cuenta → API keys): la zona SERP se detecta sola con la API de cuenta, que es gratis; si prefieres fijarla, vale API key:zona SERP (y :zona Unlocker). Va antes que SerpApi porque cuesta 0,0015 USD/búsqueda frente a 0,025; comparte 5.000 créditos gratis al mes. «Probar» valida primero la clave y la zona sin gastar y luego hace UNA búsqueda real (~0,0015 USD).', zenrows: 'HTML de portales con anti-bot, solo donde ya hay extractor JSON-LD/RSS. Se paga por página (~0,002 USD); «Probar» hace una petición real.', scrapingbee: 'HTML de portales con anti-bot, solo donde ya hay extractor JSON-LD/RSS. Se paga por crédito (~0,002 USD); «Probar» hace una petición real.', resend: 'Correo (Resend). Con la clave guardada, el panel avisa por correo al propietario en cuanto el motor se pausa por cuota o deja de responder (un aviso por estado, nunca a alumnas). El correo entrante sigue sin construirse.', jooble: 'API de Jooble (clave gratuita en es.jooble.org/api/about: cada país tiene su propia clave; la de jooble.org solo trae ofertas de EE. UU.).' };
+const PURPOSE: Record<string, string> = { apify: 'Actores de Apify para portales sin API.', serpapi: 'Respaldo de Google Jobs; el cron la usa para cubrir portales sin API (~0,275 USD/día).', groq: 'Clasificación y resúmenes con IA (proveedor por defecto).', openai: 'Análisis individual de ofertas con IA.',
+  infojobs: 'API oficial de InfoJobs. Formato: client_id:client_secret.', adzuna: 'API de Adzuna. Formato: app_id:app_key.', brightdata: 'Google Jobs y Web Unlocker. API key o API key:zona SERP (la zona se detecta sola); «Probar» hace 1 búsqueda real (~0,0015 USD).', zenrows: 'HTML con anti-bot donde ya hay extractor JSON-LD/RSS (~0,002 USD por página).', scrapingbee: 'HTML con anti-bot donde ya hay extractor JSON-LD/RSS (~0,002 USD por página).', resend: 'Correo y avisos al propietario si el motor se pausa o cae; nunca a alumnas. El correo entrante sigue sin construirse.', jooble: 'API de Jooble (clave gratuita por país en es.jooble.org/api/about; la de jooble.org solo trae EE. UU.).' };
 
 async function api<T>(init?: RequestInit, query = ''): Promise<T> {
   const response = await fetch(`/api/admin/connections${query}`, { headers: { 'Content-Type': 'application/json' }, ...init });
@@ -67,13 +67,13 @@ export default function ApisTab({ owner, onSessionLost }: { owner: boolean; onSe
     try { setNotice(await action()); load(); } catch (err) { setError((err as Error).message); setBusy(null); }
   }
   return <section aria-label="APIs y conexiones">
-    <p className="card-meta" style={{ marginTop: 0, marginBottom: 20, maxWidth: 760 }}>Las claves se guardan cifradas en el servidor y no vuelven al navegador: solo ves los últimos 4 caracteres. Guardar una clave no gasta nada. «Probar» usa la comprobación más barata de cada proveedor: en las APIs oficiales es gratis; en Bright Data, ZenRows y ScrapingBee hace <strong>una</strong> petición real (~0,0015–0,002 USD) porque no hay endpoint de cuenta que valide la zona, y la ficha lo avisa. El motor solo usa un proveedor de pago cuando lo ordenas y hay tope.</p>
+    <p className="card-meta" style={{ marginTop: 0, marginBottom: 20, maxWidth: 760 }}>Claves cifradas en servidor: solo se ven los últimos 4 caracteres. Guardar no gasta; «Probar» es gratis en APIs oficiales y hace <strong>una</strong> petición real (~0,0015–0,002 USD) en Bright Data, ZenRows y ScrapingBee.</p>
     <PlatformHealth onSessionLost={onSessionLost} />
     <WaterfallPanel owner={owner} onSessionLost={onSessionLost} />
     <SpendControl owner={owner} onSessionLost={onSessionLost} />
     <SourceSample onSessionLost={onSessionLost} />
     <h2 className="section-title">Gasto y rendimiento por proveedor</h2>
-    <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }}>Lo que ya está registrado, no una estimación: el importe real de cada ejecución de Apify y la nota del respaldo de SerpApi (0,025 USD por búsqueda). Una raya (—) significa que ese proveedor no registra importe o que falta el tipo de cambio, no que sea gratis. «Vivos», «enviadas» y «entrevistas» son las ofertas que trajo ese proveedor y las candidaturas de la alumna desde ellas; el coste por envío y por entrevista reparte el gasto entre esas candidaturas.</p>
+    <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }}>Gasto real ya registrado por proveedor (Apify y respaldo de SerpApi). «—» = sin importe o sin tipo de cambio, no gratis. El coste por envío y entrevista reparte ese gasto entre las candidaturas de sus ofertas.</p>
     {perfError
       ? <div className="alert error" role="alert"><span>{perfError}</span></div>
       : !perf || busy === 'load'
@@ -86,7 +86,7 @@ export default function ApisTab({ owner, onSessionLost }: { owner: boolean; onSe
           </div>
           <div className="scorecard-scroll" style={{ marginBottom: 22 }}>
             <table className="scorecard-table" data-testid="provider-table">
-              <caption>Gasto y rendimiento de todo el histórico por proveedor. El coste sale de `apify_runs.cost_usd` (por su actor) y de las notas de respaldo de SerpApi; el de las claves oficiales no se registra y sale en «—». SerpApi de Google Jobs (7 búsquedas diarias) no anota importe y no suma.</caption>
+              <caption>Histórico por proveedor. Coste desde `apify_runs.cost_usd` y notas de SerpApi; las claves oficiales salen en «—».</caption>
               <thead>
                 <tr>
                   <th scope="col">Proveedor</th>

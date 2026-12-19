@@ -603,7 +603,7 @@ textarea{font:inherit;width:100%;min-width:0;border:1px solid var(--line);border
 [data-surface="admin"] .stat-strip strong{font-size:20px;font-weight:600}
 [data-surface="admin"] .section-title{font-size:11px;letter-spacing:1.4px;margin:34px 0 14px}
 [data-surface="admin"] .card-grid{gap:16px}
-[data-surface="admin"] .source-card{padding:20px 22px}
+[data-surface="admin"] .source-card{padding:18px 20px}
 [data-surface="admin"] .card-head h3{font-size:15.5px}
 .admin-jump{display:none}
 @media(max-width:760px){
@@ -1289,25 +1289,27 @@ textarea{width:100%;border:1px solid var(--line);border-radius:7px;padding:11px 
 /* Resumen del panel: retícula de dashboard (KPIs con icono, tarjeta grande y lateral, tabla de detalle) sobre el papel de WDC. */
 .dash{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
 .dash>*{min-width:0}
-.dash-hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end;padding:24px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(120deg,var(--accent-soft),var(--sheet) 62%)}
-.dash-hero h2{font-family:var(--font-display);font-size:30px;font-weight:600;line-height:1.1;margin:6px 0 0}
+.dash-hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 28px;align-items:center;padding:26px 28px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(125deg,var(--accent-soft),var(--sheet) 58%)}
+.dash-hero>div:first-child{min-width:0}
+.dash-hero h2{font-family:var(--font-display);font-size:clamp(28px,3vw,38px);font-weight:600;line-height:1.08;margin:4px 0 0}
 .dash-hero p{margin-top:8px;max-width:640px}
-.dash-hero .hero-figure{display:flex;align-items:baseline;gap:8px;justify-self:end}
-.dash-hero .hero-figure strong{font-family:var(--font-display);font-size:64px;line-height:1;font-weight:600}
-.dash-hero .hero-figure span{color:var(--secondary);font-size:13px}
+.dash-hero .hero-lead{margin-top:8px;max-width:56ch;font-size:12px;line-height:1.5;color:var(--secondary)}
+.dash-hero .hero-figure{display:flex;flex-direction:column;align-items:flex-end;gap:2px;justify-self:end;padding:12px 18px;border:1px solid var(--line);border-radius:14px;background:var(--sheet)}
+.dash-hero .hero-figure strong{font-family:var(--font-display);font-size:clamp(52px,6vw,74px);line-height:1;font-weight:600;letter-spacing:-2px}
+.dash-hero .hero-figure span{color:var(--secondary);font-size:10px;font-weight:650;letter-spacing:.06em}
 .dash-hero .hero-bar{grid-column:1/-1;height:8px;border-radius:99px;background:var(--inset);overflow:hidden}
 .dash-hero .hero-bar div{height:100%;background:var(--accent);transition:width .3s}
 .dash-hero .hero-bar div.is-reached{background:var(--sage)}
 .dash-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 @media(max-width:900px){.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.dash-kpi{display:grid;gap:10px;align-content:start;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--sheet);min-width:0}
-.dash-kpi .kpi-badge{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
+.dash-kpi{display:grid;gap:6px;align-content:start;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--sheet);min-width:0}
+.dash-kpi .kpi-badge{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
 .dash-kpi .kpi-badge.is-alert{background:var(--warning-soft);color:var(--warning)}
 .dash-kpi .kpi-badge.is-ok{background:var(--sage-soft);color:var(--sage)}
-.dash-kpi b{font-family:var(--font-display);font-size:34px;line-height:1;font-weight:600;overflow-wrap:anywhere}
-.dash-kpi .kpi-label{font-size:12px;color:var(--secondary);line-height:1.4}
-.dash-kpi .card-meta{margin:0}
-.dash-kpi button{justify-self:start;min-height:32px;padding:4px 10px;font-size:11px;font-weight:600}
+.dash-kpi b{font-family:var(--font-display);font-size:40px;line-height:1;font-weight:600;overflow-wrap:anywhere}
+.dash-kpi .kpi-label{font-size:11.5px;color:var(--secondary);line-height:1.35;font-weight:550}
+.dash-kpi .card-meta{margin:0;font-size:11px;line-height:1.45}
+.dash-kpi button{justify-self:start;min-height:32px;padding:4px 10px;font-size:11px;font-weight:600;margin-top:4px}
 .dash-two{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:20px;align-items:start}
 .dash-two .card-grid{grid-template-columns:1fr}
 .dash-col{display:grid;gap:20px;min-width:0}
@@ -1424,3 +1426,109 @@ textarea{width:100%;border:1px solid var(--line);border-radius:7px;padding:11px 
 .email-health-block .data-table{min-width:680px}
 @media(max-width:900px){.email-flow-grid{grid-template-columns:1fr}.email-health-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.email-health-kpis{grid-template-columns:1fr}.email-suppress-form label{min-width:0}}
+
+/* --- Pasada visual de dashboards (2026-12-19): jerarquía, cifras grandes y menos prosa. Solo tokens. --- */
+[data-surface="admin"] .page-heading,
+.student-progress .page-heading{align-items:flex-end;padding-bottom:18px;margin-bottom:22px;border-bottom:1px solid var(--line)}
+[data-surface="admin"] .page-heading>div,
+.student-progress .page-heading>div{min-width:0;max-width:780px}
+[data-surface="admin"] .page-heading h1,
+.student-progress .page-heading h1{font-size:clamp(32px,3.4vw,44px);margin:4px 0 8px}
+[data-surface="admin"] .page-heading p,
+.student-progress .page-heading p{font-size:13px;line-height:1.55;max-width:68ch}
+[data-surface="admin"] .section-title,
+.student-progress .progress-heading{display:flex;align-items:center;gap:9px;color:var(--accent)}
+[data-surface="admin"] .section-title::before,
+.student-progress .progress-heading::before{content:'';width:16px;height:2px;border-radius:2px;background:var(--accent);flex:none}
+[data-surface="admin"] .source-card,
+[data-surface="admin"] .search-panel,
+.student-progress .progress-card,
+.student-progress .level-card{border-radius:14px;box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 6%,transparent)}
+[data-surface="admin"] .search-panel{padding:18px 20px}
+[data-surface="admin"] .card-meta,
+.student-progress .card-meta{line-height:1.5}
+.practice-rooms{gap:4px 6px;border-bottom:1px solid var(--line);padding-bottom:0}
+.practice-room-tab{min-height:38px;padding:8px 13px;border:1px solid transparent;border-bottom:0;border-radius:10px 10px 0 0;background:transparent;color:var(--secondary);font-size:12px;justify-content:flex-start}
+.practice-room-tab:hover:not(.is-active){background:var(--inset)}
+.practice-room-tab.is-active{background:var(--sheet);border-color:var(--line);color:var(--accent);box-shadow:inset 0 2px 0 var(--accent)}
+[data-testid="alerts-panel"]{margin-bottom:22px}
+[data-testid="alerts-panel"] .stat-strip,
+[aria-label="Alumnas"]>.stat-strip,
+[data-testid="voice-limits"]>.stat-strip,
+.student-progress>.stat-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin:14px 0 22px}
+[data-testid="alerts-panel"] .stat-strip>*,
+[aria-label="Alumnas"]>.stat-strip>*,
+[data-testid="voice-limits"]>.stat-strip>*,
+.student-progress>.stat-strip>*{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--sheet);min-width:0;font-size:11.5px;line-height:1.35;box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
+[data-testid="alerts-panel"] .stat-strip strong,
+[aria-label="Alumnas"]>.stat-strip strong,
+[data-testid="voice-limits"]>.stat-strip strong,
+.student-progress>.stat-strip strong{display:flex;align-items:center;gap:6px;margin:0;font-family:var(--font-display);font-size:30px;font-weight:600;line-height:1;color:var(--ink)}
+.student-progress>.stat-strip strong svg{color:var(--accent)}
+[data-testid="alerts-panel"] .stat-strip .card-meta,
+[aria-label="Alumnas"]>.stat-strip .card-meta,
+.student-progress>.stat-strip .card-meta{grid-column:1/-1;margin:0}
+[data-testid="sources-kpis"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.source-dashboard .dash-kpi strong{font-size:30px;line-height:1.05}
+.source-dashboard .dash-kpi.is-money{background:linear-gradient(135deg,var(--sage-soft),var(--sheet) 70%)}
+.source-dashboard .dash-kpi .eyebrow{color:var(--secondary);font-size:9px;line-height:1.5}
+.dash-hero .hero-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:14px}
+.dash-hero .hero-free{grid-column:1/-1;display:grid;gap:7px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--sheet)}
+.dash-hero .hero-free p{margin:0;max-width:none;font-size:11.5px;line-height:1.45}
+.dash-hero .hero-free-bar{height:5px;border-radius:99px;background:var(--inset);overflow:hidden;max-width:460px}
+.dash-hero .hero-free-bar span{display:block;height:100%;border-radius:99px;background:var(--sage)}
+.dash-hero .hero-free-bar.is-below span{background:var(--warning)}
+.dash .dash-step{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding:16px 18px;border-radius:14px}
+.dash .dash-step .step-index{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:650;letter-spacing:.04em}
+.dash .dash-step p{font-size:13px;line-height:1.45;margin:0}
+.dash .dash-step button{justify-self:end}
+.dash>.admin-toolbar{margin-bottom:0}
+.source-card>.health-card-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));justify-content:normal;align-items:stretch;gap:12px;margin:0 0 12px;color:inherit}
+.source-card>.health-info{display:grid;justify-content:normal;align-items:stretch;gap:8px;margin:0 0 12px;color:inherit}
+.source-card>.health-gaps{display:block}
+.health-card .card-head{flex-wrap:wrap;align-items:center;gap:6px 8px}
+.health-card{display:flex;flex-direction:column;gap:4px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--sheet);min-width:0;box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
+.health-card .eyebrow{color:var(--secondary);font-size:9px;line-height:1.5}
+.health-card .health-value{font-family:var(--font-display);font-size:32px;line-height:1.05;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.health-card .health-value.is-small{font-size:21px;line-height:1.22}
+.health-card .health-detail{margin:0;font-size:11px;line-height:1.45;color:var(--secondary);overflow-wrap:anywhere}
+.health-card .status{align-self:flex-start;margin-top:2px}
+.health-meter{height:5px;border-radius:99px;background:var(--inset);overflow:hidden;margin-top:4px}
+.health-meter>span{display:block;height:100%;background:var(--accent)}
+.health-meter>span.is-ok{background:var(--sage)}
+.health-meter>span.is-low{background:var(--warning)}
+.health-info-row{display:grid;grid-template-columns:minmax(130px,.32fr) minmax(0,1fr);gap:4px 14px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--paper);font-size:12px;line-height:1.5}
+.health-info-row strong{font-weight:650;color:var(--ink)}
+.health-gaps{padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;background:var(--paper);color:var(--secondary);font-size:11.5px;line-height:1.5;margin-top:0}
+.health-gaps strong{color:var(--ink)}
+[data-testid="platform-health"] details{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+[data-testid="platform-health"] details>summary{padding:8px 2px;font-size:12px;font-weight:550;color:var(--accent)}
+.student-progress .training-chips{margin-bottom:18px}
+.student-progress .progress-grid{gap:16px}
+.student-progress .progress-card{padding:20px 22px}
+.student-progress .progress-card>h2{font-size:16px;margin-bottom:2px}
+.student-progress .progress-card>.card-meta{margin-top:6px;font-size:11.5px}
+.student-progress .progress-card svg[role="img"]{display:block;width:100%;max-width:100%;height:auto}
+.student-progress .meter{height:8px;margin-top:6px}
+.student-progress .progress-card .plain-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}
+.student-progress .plain-list li{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--sheet);list-style:none}
+.student-progress .axis-rooms{gap:10px}
+.student-progress .level-card{background:linear-gradient(120deg,var(--accent-soft),var(--sheet) 62%)}
+.student-progress .achievements li{padding:12px;border-radius:10px}
+.student-progress .kv div{border:1px solid var(--line);border-radius:10px;background:var(--sheet)}
+.student-progress .kv dd{font-family:var(--font-display);font-size:24px;line-height:1.1;margin-top:4px}
+[data-surface="admin"] .empty,
+.student-progress .empty{padding:18px 20px;border:1px dashed var(--line);border-radius:14px;background:var(--sheet)}
+@media(max-width:1350px){.source-card>.health-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){[data-testid="sources-kpis"]{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+  .dash .dash-step{grid-template-columns:auto minmax(0,1fr);align-items:start}
+  .dash .dash-step button{grid-column:2;justify-self:start}
+  .source-card>.health-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:560px){
+  [data-testid="sources-kpis"]{grid-template-columns:1fr}
+  .source-card>.health-card-grid{grid-template-columns:1fr}
+  .health-info-row{grid-template-columns:1fr}
+  .dash-hero .hero-figure{align-items:flex-start;padding:8px 12px}
+}

@@ -113,16 +113,16 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
   const reached = visible >= TARGET_CLOSERS_ES;
   const steps: Array<{ text: string; action: string; tab: Parameters<Go>[0] }> = [];
   // Cada aviso lleva a la cola que de verdad tiene trabajo; antes siempre abría la del motor.
-  if (engineCause) steps.push({ text: `El motor ${engineCause}: sus ofertas y su catálogo no se pueden leer ahora. Todo lo demás (fuentes externas, claves, alumnas) sigue funcionando; mira el estado de la conexión en Fuentes.`, action: 'Ver fuentes', tab: 'sources' });
-  if (extExceptions) steps.push({ text: `Hay ${extExceptions} oferta(s) de fuentes externas que la clasificación automática no pudo cerrar. Revisa solo esas.`, action: 'Ver excepciones externas', tab: 'external' });
-  if (engineExceptions) steps.push({ text: `Hay ${engineExceptions} oferta(s) del motor que esperan criterio humano.`, action: 'Ver excepciones del motor', tab: 'review' });
-  if (extPending > 0) steps.push({ text: `Hay ${extPending} borrador(es) de fuentes externas esperando la pasada automática (reglas + IA). No hace falta que las revises a mano.`, action: 'Clasificar ahora', tab: 'external' });
+  if (engineCause) steps.push({ text: `El motor ${engineCause}: ofertas y catálogo van con «—»; el resto sigue funcionando.`, action: 'Ver fuentes', tab: 'sources' });
+  if (extExceptions) steps.push({ text: `${extExceptions} oferta(s) externas esperan criterio humano. Revisa solo esas.`, action: 'Ver excepciones externas', tab: 'external' });
+  if (engineExceptions) steps.push({ text: `${engineExceptions} oferta(s) del motor esperan criterio humano.`, action: 'Ver excepciones del motor', tab: 'review' });
+  if (extPending > 0) steps.push({ text: `${extPending} borrador(es) externos esperan la pasada automática. No hace falta revisarlos a mano.`, action: 'Clasificar ahora', tab: 'external' });
   if (failed.length) steps.push({ text: `${failed.length} fuente(s) fallan en la última recogida: ${failed.slice(0, 3).map(f => f.name).join(', ')}${failed.length > 3 ? '…' : ''}.`, action: 'Ver fuentes', tab: 'sources' });
-  if (!busy && free?.cumple === false && free.pct !== null) steps.push({ text: `Las fuentes gratuitas no superan el objetivo: ${free.dando ?? '—'}/${free.total ?? '—'} dan ofertas (${fmtPct(free.pct, 1)}). El umbral es más del 80 %.`, action: 'Ver fuentes', tab: 'sources' });
+  if (!busy && free?.cumple === false && free.pct !== null) steps.push({ text: `Gratuitas: ${free.dando ?? '—'}/${free.total ?? '—'} dan ofertas (${fmtPct(free.pct, 1)}); objetivo, más del 80 %.`, action: 'Ver fuentes', tab: 'sources' });
   // «No quedan ofertas por revisar» solo se puede afirmar con las DOS colas leídas y en cero: con el motor
   // caído el total es «—», y decir que no queda nada sería justo lo contrario de lo que pasa.
-  if (!reached && exceptions === 0 && extPending === 0 && !!overview) steps.push({ text: 'No quedan ofertas por revisar. Para llegar al objetivo hacen falta más: lanza un actor de Apify (scraping a escala sin proxies propios) o guarda las claves de InfoJobs, Adzuna y Jooble.', action: 'Abrir Apify', tab: 'apify' });
-  if (reached && !steps.length) steps.push({ text: 'Objetivo cumplido. Prueba la vista de alumna para comprobar cómo se ve.', action: 'Probar ofertas', tab: 'catalog' });
+  if (!reached && exceptions === 0 && extPending === 0 && !!overview) steps.push({ text: 'No hay más ofertas en cola. Para crecer, lanza Apify o guarda claves de InfoJobs, Adzuna y Jooble.', action: 'Abrir Apify', tab: 'apify' });
+  if (reached && !steps.length) steps.push({ text: 'Objetivo cumplido. Prueba la vista de alumna para ver cómo queda.', action: 'Probar ofertas', tab: 'catalog' });
   // Tres como mucho: la cuarta acción de una pantalla de decisión es ruido, y las demás están en Fuentes.
   const top = steps.slice(0, 3);
 
@@ -132,28 +132,33 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
     <div className="admin-toolbar" style={{ justifyContent: 'flex-end' }}><button disabled={busy} onClick={load}>{busy ? <LoaderCircle size={15} className="spin" /> : <RefreshCcw size={15} />} Actualizar</button></div>
     <article className="dash-hero">
       <div>
-        <span className="eyebrow">OBJETIVO</span>
+        <span className="eyebrow">OBJETIVO · CLOSER · ESPAÑA · 10 DÍAS</span>
         <h2>¿Llegamos a {TARGET_CLOSERS_ES} ofertas buenas en España?</h2>
-        <p className="card-meta">Cuenta lo que una alumna ve hoy con perfil Closer, mercado España y publicadas en los últimos 10 días: la misma regla que su vista por defecto —sin perfiles extra (AE, SDR, mando) y con las bilingües incluidas—, solo ofertas aprobadas o publicadas que además cumplen las reglas del motor.</p>
+        <p className="hero-lead">Lo que ve una alumna hoy con su perfil por defecto: aprobadas o publicadas y con las reglas del motor.</p>
         {closersKnown
-          ? <div role="progressbar" aria-valuemin={0} aria-valuemax={TARGET_CLOSERS_ES} aria-valuenow={visible} aria-label="Progreso hacia el objetivo" className="hero-bar" style={{ marginTop: 16 }}>
+          ? <div role="progressbar" aria-valuemin={0} aria-valuemax={TARGET_CLOSERS_ES} aria-valuenow={visible} aria-label="Progreso hacia el objetivo" className="hero-bar" style={{ marginTop: 14 }}>
             <div className={reached ? 'is-reached' : undefined} style={{ width: `${pct}%` }} /></div>
-          : <p className="card-meta" style={{ marginTop: 16 }}>{busy ? 'Leyendo el catálogo…' : 'Sin datos del motor: el progreso no se puede medir ahora mismo.'}</p>}
+          : <p className="card-meta" style={{ marginTop: 14 }}>{busy ? 'Leyendo el catálogo…' : 'Sin datos del motor: el progreso no se puede medir ahora mismo.'}</p>}
+        <div className="hero-meta">
+          <span className={reached ? 'status ok' : 'status'}>{!closersKnown ? (busy ? '…' : 'Sin datos') : reached ? 'Cumplido' : `Faltan ${Math.max(0, TARGET_CLOSERS_ES - visible)}`}</span>
+        </div>
       </div>
       <div className="hero-figure"><strong>{closers ?? (busy ? '…' : '—')}</strong><span>de {TARGET_CLOSERS_ES}</span></div>
-      <span className={reached ? 'status ok' : 'status'} style={{ gridColumn: '1/-1', justifySelf: 'start' }}>{!closersKnown ? (busy ? '…' : 'Sin datos') : reached ? 'Cumplido' : `Faltan ${Math.max(0, TARGET_CLOSERS_ES - visible)}`}</span>
-      <p className="card-meta" data-testid="summary-free-sources" style={{ gridColumn: '1/-1', margin: 0 }}>
-        <strong>Fuentes gratuitas dando ofertas:</strong>{' '}
-        {busy ? 'Leyendo…' : free && free.pct !== null
-          ? <><strong>{fmtPct(free.pct, 1)}</strong> ({free.dando ?? '—'}/{free.total ?? '—'}) · {free.cumple === true ? 'supera el 80 %' : free.cumple === false ? 'no supera el 80 %' : 'sin veredicto'}{free.windowPct !== null ? ` · 7 días: ${fmtPct(free.windowPct, 1)}` : ''}</>
-          : free ? <>— sin tasa{free.alerta ? `: ${free.alerta}` : ''}</> : overview ? '— el motor no publica el dato de fuentes gratuitas.' : '— sin datos del motor.'}
-      </p>
+      <div className="hero-free">
+        <span className="eyebrow">FUENTES GRATUITAS DANDO OFERTAS</span>
+        <p data-testid="summary-free-sources">
+          {busy ? 'Leyendo…' : free && free.pct !== null
+            ? <><strong>{fmtPct(free.pct, 1)}</strong> ({free.dando ?? '—'}/{free.total ?? '—'}) · {free.cumple === true ? 'supera el 80 %' : free.cumple === false ? 'no supera el 80 %' : 'sin veredicto'}{free.windowPct !== null ? ` · 7 días: ${fmtPct(free.windowPct, 1)}` : ''}</>
+            : free ? <>— sin tasa{free.alerta ? `: ${free.alerta}` : ''}</> : overview ? '— el motor no publica el dato de fuentes gratuitas.' : '— sin datos del motor.'}
+        </p>
+        {free && free.pct !== null && <div className={`hero-free-bar ${free.cumple === false ? 'is-below' : ''}`} aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, free.pct))}%` }} /></div>}
+      </div>
     </article>
     <div className="dash-kpis">
       <article className="dash-kpi" data-testid="kpi-exceptions">
         <span className="kpi-badge is-alert" aria-hidden="true"><AlertTriangle size={18} /></span>
         <b>{show(exceptions, busy)}</b>
-        <span className="kpi-label">pendientes de revisar: la cola</span>
+        <span className="kpi-label">pendientes de revisar</span>
         <p className="card-meta">{busy ? 'Leyendo las dos colas…' : `${engineExceptions ?? '—'} del motor · ${extExceptions ?? '—'} de fuentes externas${gap ? ` · ${gap}` : ''}`}</p>
         <button type="button" onClick={() => go('external')}>Revisar excepciones</button>
       </article>
@@ -161,7 +166,7 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
         <span className="kpi-badge" aria-hidden="true"><Wallet size={18} /></span>
         <b>{money === null ? '…' : money.qualified === null ? '—' : money.qualified}</b>
         <span className="kpi-label">{money?.target != null ? `cualificadas hoy (24 h) de ${money.target}` : 'cualificadas hoy (24 h)'}</span>
-        <p className="card-meta">{money === null ? 'Leyendo el objetivo y el gasto…' : money.gap === null ? 'Hueco desconocido: las vías de pago no se lanzan.' : money.gap > 0 ? `Faltan ${money.gap}: el cron seguirá con las vías de pago.` : 'Objetivo cubierto: no se gasta más hoy.'}</p>
+        <p className="card-meta">{money === null ? 'Leyendo el objetivo y el gasto…' : money.gap === null ? 'Hueco desconocido: no se lanzan vías de pago.' : money.gap > 0 ? `Faltan ${money.gap}: el cron sigue con vías de pago.` : 'Objetivo cubierto: hoy no se gasta más.'}</p>
         <p className="card-meta">Gasto del mes: {money === null ? '…' : money.spent === null ? '—' : `${usd(money.spent)}${money.cap !== null ? ` de ${usd(money.cap)} de topes` : ''}`}{money?.why ? ` · ${money.why}` : ''}</p>
         <button type="button" onClick={() => go('apis')}>Ver APIs y topes</button>
       </article>
@@ -175,8 +180,8 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
     <h2 className="section-title">Qué hacer ahora</h2>
     <div className="card-grid" style={{ gridTemplateColumns: '1fr' }}>{busy && !top.length
       ? <article className="source-card"><p className="card-meta">Leyendo…</p></article>
-      : top.map((s, i) => <article className="source-card" key={`${s.tab}-${i}`} data-testid="summary-step"><div className="card-head"><p style={{ fontSize: 14 }}>{s.text}</p><button className="primary" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => go(s.tab)}>{s.action} <ArrowRight size={14} /></button></div></article>)}</div>
-    <p className="card-meta">El centro de mando, la misión, el control de fuentes y el reparto del catálogo están en <button type="button" className="link-button" onClick={() => go('sources')}>Fuentes</button>.</p>
+      : top.map((s, i) => <article className="source-card dash-step" key={`${s.tab}-${i}`} data-testid="summary-step"><span className="step-index" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span><p>{s.text}</p><button className="primary" style={{ whiteSpace: 'nowrap' }} onClick={() => go(s.tab)}>{s.action} <ArrowRight size={14} /></button></article>)}</div>
+    <p className="card-meta">Más detalle en <button type="button" className="link-button" onClick={() => go('sources')}>Fuentes</button>.</p>
   </section>;
 }
 
