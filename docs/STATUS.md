@@ -1,3 +1,10 @@
+## Ruff 0.17.7: 98 avisos de lint corregidos y actualización reabierta — 2026-12-19
+
+- **Petición del propietario**: corregir los 98 avisos de lint que impedían actualizar ruff a 0.17.7 y volver a abrir la actualización con `verify` en verde.
+- **Cambio**: `requirements.txt` y `requirements-lock.txt` suben `ruff` de 0.15.6 a 0.17.7. Correcciones en las rutas que revisa `quality.yml` (`apps/api`, `scripts/openapi.py`, `tests/test_engine.py`): orden de imports (I001), `UTC` en vez de `timezone.utc` (UP017), `re.DOTALL`/`re.IGNORECASE` (FURB167), supresiones `noqa` obsoletas retiradas (RUF100), `ClassVar` en constantes de clase (RUF012), `async with` combinados (SIM117), condiciones anidadas unidas (SIM102), `sum(..., [])` sustituido por comprensión (RUF017), `dict` con comprensión (C402) y `# noqa: BLE001` con causa donde la captura amplia es intencionada (aislar el fallo de una fuente o de un trabajo). En `classification.accepted_role_families` se elimina la rama idéntica (RUF034) sin cambiar su resultado. En `domain._apply_verification` se conserva `.keys()` con `# noqa: SIM118` porque `opportunity` es `sqlite3.Row` y `in` recorre valores, no nombres de columna. Sustituye a la PR #254 cerrada.
+- **Pruebas** (*tested*): `ruff check apps/api scripts/openapi.py tests/test_engine.py` con ruff 0.17.7 → **All checks passed** (0 avisos); `python -m compileall` OK; `pytest -q` → **240 passed, 3 skipped**; `node scripts/handoff.mjs check`, `node tests/orphan-refs.mjs` y `git diff --check` OK.
+- **Límites**: el lint solo se probó en las rutas del workflow `verify` (las mismas de `quality.yml`); el resto de `verify` (Node/Next/e2e) queda a cargo de CI en la PR. No se tocó el árbol principal ni datos.
+
 ## Ciclo diario SOFIA autónomo (sin Claude) con garantía del 80 % — 2026-12-18 (noche)
 
 - **Petición del propietario**: dejar el ciclo diario SOFIA corriendo de forma autónoma en el repo, sin Claude ni ejecución manual, con un único punto de entrada no interactivo, workflow diario con secrets, umbral estricto >80 % aplicado por código y prueba real de que el caso <80 % se marca como fallo.

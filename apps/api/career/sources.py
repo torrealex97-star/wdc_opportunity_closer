@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+from datetime import UTC
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -12,8 +13,14 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
-from .connectors import Candidate, ProviderError, REGISTRY, watchlist_connectors, GoogleCompaniesSerpApi
-from .db import ROOT, connect, org, uid, now
+from .connectors import (
+    REGISTRY,
+    Candidate,
+    GoogleCompaniesSerpApi,
+    ProviderError,
+    watchlist_connectors,
+)
+from .db import ROOT, connect, now, org, uid
 from .pipeline import normalize_mapped
 from .source_strategy import source_presets
 
@@ -104,7 +111,7 @@ class ConnectionInput(BaseModel):
             except ValueError as exc:
                 if "No se permiten" in str(exc):
                     raise
-            if re.search(r"(?:token|key|password|secret|auth)=", parsed.query, re.I):
+            if re.search(r"(?:token|key|password|secret|auth)=", parsed.query, re.IGNORECASE):
                 raise ValueError("No guardes claves en los enlaces")
         return values
 
@@ -112,7 +119,7 @@ class ConnectionInput(BaseModel):
     @classmethod
     def safe_input(cls, value):
         text = json.dumps(value)
-        if len(text) > 30000 or re.search(r'"[^" ]*(?:token|password|secret|cookie|authorization|api_key)[^" ]*"\s*:', text, re.I):
+        if len(text) > 30000 or re.search(r'"[^" ]*(?:token|password|secret|cookie|authorization|api_key)[^" ]*"\s*:', text, re.IGNORECASE):
             raise ValueError("Input demasiado grande o con secretos: usa un Actor sin cookies y el campo de token")
         return value
 
@@ -214,17 +221,19 @@ def connection_token(organization, connection_id):
 async def apify_request(method, path, token, *, payload=None, params=None):
     # Fixed host, no redirects, secrets only in Authorization. No retry of billable POST.
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
-            async with client.stream(method, APIFY_BASE + path,
-                                     headers={"Authorization": "Bearer " + token}, json=payload, params=params) as response:
-                if response.status_code >= 300:
-                    raise ProviderError(f"Apify respondió {response.status_code}. Revisa token, ID y permisos en su consola.")
-                data = bytearray()
-                async for chunk in response.aiter_bytes():
-                    data.extend(chunk)
-                    if len(data) > 12_000_000:
-                        raise ProviderError("Dataset demasiado grande; reduce el límite")
-                return json.loads(data)
+        async with (
+            httpx.AsyncClient(timeout=15, follow_redirects=False) as client,
+            client.stream(method, APIFY_BASE + path,
+                          headers={"Authorization": "Bearer " + token}, json=payload, params=params) as response,
+        ):
+            if response.status_code >= 300:
+                raise ProviderError(f"Apify respondió {response.status_code}. Revisa token, ID y permisos en su consola.")
+            data = bytearray()
+            async for chunk in response.aiter_bytes():
+                data.extend(chunk)
+                if len(data) > 12_000_000:
+                    raise ProviderError("Dataset demasiado grande; reduce el límite")
+            return json.loads(data)
     except (httpx.HTTPError, ValueError) as exc:
         raise ProviderError("No se pudo confirmar la respuesta de Apify. Comprueba su consola antes de volver a ejecutar.") from exc
 
@@ -324,7 +333,7 @@ def get_or_create_google_connection(organization):
 async def launch_serpapi(organization, connection_id=None):
     """Run the WDC dorks through SerpApi engine=google_jobs under the daily budget.
     Reservation before I/O, same rules as Apify: one launch per day per source."""
-    from .collection import euro_rate, reserve, record_launch
+    from .collection import euro_rate, record_launch, reserve
     from .connectors import read_serpapi_token
     connection_id = connection_id or google_connection_id(organization)
     value = get_or_create_google_connection(organization)
@@ -421,7 +430,7 @@ async def launch_serpapi_companies(organization, connection_id=None):
     Reserva antes de I/O; si el cap no cubre todas, se consultan las primeras N
     (por prioridad) y el resto queda explícito como pendiente. Nunca se lanza
     sin presupuesto para al menos una búsqueda."""
-    from .collection import euro_rate, reserve, record_launch
+    from .collection import euro_rate, record_launch, reserve
     from .connectors import read_serpapi_token
     connection_id = connection_id or google_companies_connection_id(organization)
     value = get_or_create_google_companies_connection(organization)
@@ -470,7 +479,7 @@ async def launch_serpapi_companies(organization, connection_id=None):
 
 
 async def launch_scrape(connection_id, organization, allocation_cents=None):
-    from .collection import budget_quote, reserve, record_launch
+    from .collection import budget_quote, record_launch, reserve
     initial = get_connection(connection_id, organization)
     if initial.get('run_status') in {'STARTING', 'READY', 'RUNNING', 'TIMING-OUT', 'ABORTING', 'UNKNOWN'}:
         raise HTTPException(409, 'Ya hay una ejecución pendiente. Comprueba su estado.')
@@ -494,8 +503,8 @@ async def launch_scrape(connection_id, organization, allocation_cents=None):
             raise HTTPException(422, "Guarda un Actor, token y conexión activa antes de ejecutar")
         fingerprint = hashlib.sha256(json.dumps({k: value.get(k) for k in ["actor_id", "actor_input", "urls", "url_field", "url_format", "max_items", "build"]}, sort_keys=True).encode()).hexdigest()
         if value.get("last_fingerprint") == fingerprint and value.get("last_completed_at"):
-            from datetime import datetime, timezone
-            age = (datetime.now(timezone.utc) - datetime.fromisoformat(value["last_completed_at"])).total_seconds()
+            from datetime import datetime
+            age = (datetime.now(UTC) - datetime.fromisoformat(value["last_completed_at"])).total_seconds()
             if age < 21600 and value.get("dataset_id"):
                 return {**public_connection(value, organization), "message": "Reutilizamos la extracción de las últimas 6 horas. No se ha lanzado ni cobrado otro scraper."}
         reservation, cap = reserve(db, organization, connection_id, value['max_charge_usd'], rate, minimum, allocation_cents)
@@ -512,7 +521,7 @@ async def launch_scrape(connection_id, organization, allocation_cents=None):
         run = data["data"]
         value.update(run_id=run["id"], run_status=run["status"])
         record_launch(reservation, organization, run['id'], run['status'])
-    except Exception:
+    except Exception:  # noqa: BLE001 - lanzamiento enviado: se marca UNKNOWN en vez de reintentar el cobro
         value["run_status"] = "UNKNOWN"
         record_launch(reservation, organization, None, 'UNKNOWN')
         put_connection(value, organization)
@@ -663,7 +672,7 @@ def source_infos(organization):
                 "website": c.url} for c in watchlist_connectors(organization).values()]
     public += [{"code": c[0], "name": c[1], "category": c[2], "website": c[3], "setup_url": c[4] or "https://apify.com/store?search=web%20scraper", "note": c[5], "available": False} for c in CATALOG]
     public += [{"code": v["id"], "name": v["name"], "category": "Mis conexiones", "available": (v["enabled"] and bool(v["dataset_id"] or v["actor_id"])) or v["id"] in saved_sources, "note": "Catálogo local · consulta sin lanzar un nuevo scraper"} for v in connections(organization)]
-    from .source_strategy import strategy, discovery_url, suggested_searches
+    from .source_strategy import discovery_url, strategy, suggested_searches
     for entry in public:
         if entry["category"] != "Mis conexiones":
             entry.update(strategy(entry["code"]))

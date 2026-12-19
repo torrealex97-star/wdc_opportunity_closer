@@ -7,7 +7,7 @@ import asyncio
 import json
 import logging
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
 
@@ -82,7 +82,7 @@ def gate(job: dict, goal: SearchGoal) -> bool:
     if not published:
         return False
     try:
-        age_h = (datetime.now(timezone.utc) - datetime.fromisoformat(str(published))).total_seconds() / 3600
+        age_h = (datetime.now(UTC) - datetime.fromisoformat(str(published))).total_seconds() / 3600
     except (ValueError, TypeError):
         return False
     if age_h > goal.maximum_offer_age_hours or age_h < -1:
