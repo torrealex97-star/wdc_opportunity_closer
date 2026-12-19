@@ -3522,11 +3522,11 @@ function hasPendingSources(sourcesJson) {
 // Los cierres van en lotes (`db.batch`): cada lote es atómico y una sola pasada vacía la cola. Antes
 // iba fila a fila y, con 231 colgados, eran 231 viajes dentro del presupuesto de 12 s de la pasada.
 async function sweepStaleRuns(db, { nowMs = Date.now(), leaseMs = RUN_LEASE_MS, limit = RUN_SWEEP_LIMIT } = {}) {
-  const stale = await db.prepare(
+  const stale = await d1RunRetry(() => db.prepare(
     `SELECT id,day,status,created_at,heartbeat_at,phase,sources FROM collection_runs
       WHERE org_id=? AND status='running' AND coalesce(heartbeat_at, created_at) < ?
       ORDER BY created_at ASC LIMIT ${limit}`)
-    .bind(ORG, new Date(nowMs - leaseMs).toISOString()).all();
+    .bind(ORG, new Date(nowMs - leaseMs).toISOString()).all());
   const recovered = [];
   const statements = [];
   const completedAt = new Date(nowMs).toISOString();
@@ -3549,7 +3549,7 @@ async function sweepStaleRuns(db, { nowMs = Date.now(), leaseMs = RUN_LEASE_MS, 
   for (let i = 0; i < statements.length; i += RUN_SWEEP_BATCH) {
     const chunk = statements.slice(i, i + RUN_SWEEP_BATCH);
     try {
-      const results = await db.batch(chunk);
+      const results = await d1RunRetry(() => db.batch(chunk));
       chunk.forEach((_, k) => { recovered[i + k].changed = results?.[k]?.meta?.changes ?? null; });
     } catch (error) {
       // Un lote que falla se declara y corta: lo ya cerrado queda cerrado (el UPDATE es idempotente) y
@@ -3592,7 +3592,7 @@ async function runCollection(env, force = false, opts = {}) {
   const runDeadline = timeBudgetMs ? Date.now() + timeBudgetMs : 0;
   // Tope de fuentes de esta pasada (0 = sin tope, como el POST completo del cron).
   const maxSources = Number(opts.maxSources) > 0 ? Math.floor(Number(opts.maxSources)) : 0;
-  await ensureSchema(db);
+  await d1RunRetry(() => ensureSchema(db));
   const leaseMs = runLeaseMs(env);
   // Antes de decidir nada: cerrar lo colgado. Si no, su fila se queda `running` para siempre y el
   // guardián de «recogida en curso» deja de verla, así que nadie la cierra nunca.
@@ -3622,9 +3622,9 @@ async function runCollection(env, force = false, opts = {}) {
   // Forma de escritura: se migra a la forma barata ANTES de recoger, porque es lo que abarata todo lo
   // demás, y se cobra al mismo registro de cuota. Una o dos tablas por pasada; lo que no quepa, sigue.
   const migration = await migrateWriteShape(db, allowance, limits);
-  const last = await db.prepare(
+  const last = await d1RunRetry(() => db.prepare(
     "SELECT id,status,completed_at,sources FROM collection_runs WHERE org_id=? AND status='completed' ORDER BY created_at DESC LIMIT 1"
-  ).bind(ORG).first();
+  ).bind(ORG).first());
   if (!force && last?.completed_at) {
     const age = Date.now() - Date.parse(last.completed_at);
     // Una pasada que se aplazó a sí misma no cuenta como «recogida hecha»: si se esperara el
@@ -3638,8 +3638,8 @@ async function runCollection(env, force = false, opts = {}) {
     // Una recogida en curso (lecturas simultáneas) no se duplica: cada pasada repetiría fetches y
     // escrituras en D1. El criterio es el LEASE, no la edad: un run que late sigue bloqueando aunque
     // lleve una hora, y uno que dejó de latir ya se cerró arriba.
-    const inFlight = await db.prepare("SELECT id,created_at,heartbeat_at FROM collection_runs WHERE org_id=? AND status='running' ORDER BY created_at DESC LIMIT 1")
-      .bind(ORG).first();
+    const inFlight = await d1RunRetry(() => db.prepare("SELECT id,created_at,heartbeat_at FROM collection_runs WHERE org_id=? AND status='running' ORDER BY created_at DESC LIMIT 1")
+      .bind(ORG).first());
     if (inFlight && runLeaseState(inFlight, Date.now(), leaseMs)?.status === 'running') return { skipped: true, in_flight: inFlight.id };
   }
   const runId = 'run-' + crypto.randomUUID();
@@ -3667,8 +3667,8 @@ async function runCollection(env, force = false, opts = {}) {
   const states = catalog.map(s => ({ code: s.code, name: s.name, status: 'queued', fetched: 0, accepted: 0, cualificadas: null }));
   resetExtractFiltered();
   resetSourceNotes();
-  await db.prepare('INSERT INTO collection_runs (id,org_id,day,status,sources,created_at,heartbeat_at,phase) VALUES (?,?,?,?,?,?,?,?)')
-    .bind(runId, ORG, day, 'running', JSON.stringify(states), now(), now(), 'plan').run();
+  await d1RunRetry(() => db.prepare('INSERT INTO collection_runs (id,org_id,day,status,sources,created_at,heartbeat_at,phase) VALUES (?,?,?,?,?,?,?,?)')
+    .bind(runId, ORG, day, 'running', JSON.stringify(states), now(), now(), 'plan').run());
   const setState = (code, patch) => { const s = states.find(x => x.code === code); if (s) Object.assign(s, patch); };
   // Latido: dos columnas de la propia fila del run, una escritura por fase. No puede tumbar la
   // recogida (si falla, se anota y se sigue: el lease solo caduca si de verdad no hay latido).
@@ -3689,8 +3689,8 @@ async function runCollection(env, force = false, opts = {}) {
   // en una pasada; con el plan gratuito se aplazan las que no entran y la siguiente abre por ellas.
   const subLimits = subrequestLimits(env);
   // Pasadas ya cerradas hoy: es lo que hace avanzar la cabecera del plan (ver `planRun`).
-  const closed = await db.prepare("SELECT count(*) AS n FROM collection_runs WHERE org_id=? AND day=? AND status='completed'")
-    .bind(ORG, day).first();
+  const closed = await d1RunRetry(() => db.prepare("SELECT count(*) AS n FROM collection_runs WHERE org_id=? AND day=? AND status='completed'")
+    .bind(ORG, day).first());
   const { budget, ordered, resumed } = planRun(catalog, last?.sources, day, subLimits.max, subLimits.ceiling, { pass: closed?.n ?? 0, step: maxSources || 1 });
   // Día de la pasada fijado una vez: la rotación de términos que se declara abajo es la MISMA que
   // piden los extractores, aunque la invocación cruce la medianoche.
@@ -3852,8 +3852,8 @@ async function runCollection(env, force = false, opts = {}) {
   // La fase final dice QUÉ clase de pasada fue: una de fondo mide 2 fuentes a propósito y no puede
   // sostener la tasa del catálogo (ver `isBackgroundRun`). Antes las dos cerraban en `done` y el embudo
   // no podía distinguirlas sin adivinar por los aplazamientos.
-  await db.prepare('UPDATE collection_runs SET status=?, sources=?, completed_at=?, phase=? WHERE id=?')
-    .bind('completed', JSON.stringify(states), now(), timeBudgetMs ? 'done:background' : 'done', runId).run();
+  await d1RunRetry(() => db.prepare('UPDATE collection_runs SET status=?, sources=?, completed_at=?, phase=? WHERE id=?')
+    .bind('completed', JSON.stringify(states), now(), timeBudgetMs ? 'done:background' : 'done', runId).run());
   // Se anota la cuota del mes con lo que escribió esta pasada: los lotes de ingesta, su fila de run
   // y la fila final, más la propia fila del registro (que también es una fila escrita).
   const charged = await chargeWrites(env.DB, wrote + 3 + beats);
@@ -13896,7 +13896,7 @@ async function handleStar(request, env, jobId) {
 // 1.333 ms**. La recogida que arranca al leer solo aporta la escritura que remata una ventana que la
 // consulta ya casi llenaba. Por eso el arreglo es de la LECTURA: reintento acotado de esa firma, una
 // sola medición por pico de peticiones y la última medición buena cuando D1 sigue sin dejar medir.
-const FUNNEL_CACHE_SECONDS = 60;
+const FUNNEL_CACHE_SECONDS = 120;
 // Última medición BUENA, para servirla cuando D1 no deja ni empezar: es lo que impide que un pico de
 // la recogida deje el panel sin cifra. Se etiqueta (`stale`) y se sirve sin caché: nunca se disfraza
 // de medición de ahora.
@@ -13915,6 +13915,10 @@ const D1_BUSY = /overloaded|too many resources consumed|too many requests queued
 // ventana siguiente, cosa que los reintentos de 200–800 ms no hacían. El lote de ingesta es idempotente
 // (ids deterministas + INSERT OR IGNORE), así que repetirlo no duplica; una lectura se repite igual.
 const d1SourceRetry = read => d1BusyRetry(read, { attempts: 4, waitMs: 3000 });
+// Operaciones del ciclo de vida del run (abrir, cerrar, leer el último o el que está en curso):
+// si D1 está sobrecargada al arrancar o al cerrar, la pasada no se pierde; tres intentos con espera
+// creciente cruzan la ventana de 10 s de D1 igual que en las fuentes.
+const d1RunRetry = read => d1BusyRetry(read, { attempts: 3, waitMs: 3000 });
 async function d1BusyRetry(read, { attempts = 3, waitMs = 200 } = {}) {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -13949,6 +13953,17 @@ async function d1Read(run, stats = null, { attempts = 2, waitMs = FUNNEL_READ_WA
     }
   }
 }
+// El embudo mide dos consultas caras (pool de 800 payloads y catálogo agrupado). Repetir la medición
+// entera ante un `overloaded` volvía a pagar ambas consultas dentro de la misma ventana de 10 s y
+// agravaba la sobrecarga. Ahora cada lectura reintenta por separado (3 intentos) con una espera de
+// 5 s (dos esperas = 10 s, la ventana siguiente de D1). `FUNNEL_RETRY_WAIT_MS` solo existe para que las
+// pruebas no esperen de verdad. Un error que no es de D1 no se reintenta.
+const FUNNEL_MEASURE_WAIT_MS = 5000;
+function funnelRetryWaitMs(env) {
+  const override = Number(env?.FUNNEL_RETRY_WAIT_MS);
+  return Number.isFinite(override) && override >= 0 ? override : FUNNEL_MEASURE_WAIT_MS;
+}
+const funnelReadOpts = env => ({ attempts: 3, waitMs: funnelRetryWaitMs(env) });
 
 // Una medición en vuelo por aislado: seis peticiones simultáneas comparten la misma consulta en vez
 // de multiplicarla (medido el 2026-12-06: una ráfaga de 6 dio 1 x 200 y 5 x `overloaded`).
@@ -13967,9 +13982,10 @@ function wantsFreshFunnel(request) {
 }
 
 async function handleFunnel(env, request) {
-  // Caché de borde de 60 s: sin ella, tres peticiones seguidas agotaban el presupuesto de D1 de la
+  // Caché de borde de 2 min: sin ella, tres peticiones seguidas agotaban el presupuesto de D1 de la
   // ventana de 10 s (medido el 2026-12-06: 3 x 200 y 5 x `D1 DB is overloaded`). Se guarda la
-  // medición y **no** el fallo, para que el reintento pueda medir.
+  // medición y **no** el fallo, para que el reintento pueda medir. Las revisiones y el umbral usan
+  // `?cb=` y miden siempre de nuevo.
   const fresh = wantsFreshFunnel(request);
   const cache = typeof caches !== 'undefined' ? (caches.default ?? null) : null;
   if (!fresh && cache) {
@@ -13987,11 +14003,10 @@ async function handleFunnel(env, request) {
 
 async function measureFunnel(env, cache) {
   try {
-    // Tres intentos desde el 2026-12-10: el embudo cayó a `stale` tres veces en una hora (una de ellas
-    // en el CI, que lo cuenta como fallo) porque la ventana de 10 s de D1 se agota con las lecturas del
-    // panel y del cron a la vez. Reintentar no relaja nada: o hay medida nueva o se sirve la vieja con su
-    // causa; solo baja la probabilidad de que una ráfaga convierta una lectura buena en una copia vieja.
-    const body = await d1BusyRetry(() => funnelPayload(env), { attempts: 3, waitMs: 800 });
+    // El reintento vive en cada lectura de `funnelPayload` (ver `funnelReadOpts`): así una lectura
+    // sobrecargada no repite las dos consultas caras ya resueltas. O hay medida nueva o se sirve la
+    // última buena etiquetada (`stale`); nunca se disfraza de medición de ahora.
+    const body = await funnelPayload(env);
     const response = Response.json(body, { headers: { 'Cache-Control': `public, max-age=${FUNNEL_CACHE_SECONDS}` } });
     if (cache) {
       await cache.put(new Request(FUNNEL_KEY_URL), response.clone());
@@ -14019,8 +14034,9 @@ async function funnelPayload(env) {
   // Contador de reintentos de ESTA medición: viaja en la respuesta (`d1_reintentos`), para que el panel
   // y el check en vivo sepan que la cifra salió al segundo intento y no de una base sana.
   const stats = { reintentos: 0 };
-  await ensureSchema(db);
-  const { ranked, selectionTotal } = await d1Read(() => studentSurface(env, {
+  const funnelRead = run => d1Read(run, stats, funnelReadOpts(env));
+  await funnelRead(() => ensureSchema(db));
+  const { ranked, selectionTotal } = await funnelRead(() => studentSurface(env, {
     role: null, market: 'any', days: 10, includeBilingual: false,
     starredOnly: false, includeExtraRoles: true, editorialOnly: false,
   }), stats);
@@ -14034,7 +14050,7 @@ async function funnelPayload(env) {
     if (offer.is_selected) row.seleccionada += 1;
     row.roles[offer.role] = (row.roles[offer.role] ?? 0) + 1;
   }
-  const cat = await d1Read(() => db.prepare(`
+  const cat = await funnelRead(() => db.prepare(`
     SELECT p.source AS code, count(*) AS n FROM catalog_entries c
     JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
     JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
@@ -14043,13 +14059,13 @@ async function funnelPayload(env) {
     const entry = bySource.get(row.code);
     if (entry) entry.catalogo = row.n;
   }
-  const run = await d1Read(() => db.prepare('SELECT id,day,status,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first(), stats);
+  const run = await funnelRead(() => db.prepare('SELECT id,day,status,sources,created_at,heartbeat_at,phase FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 1').bind(ORG).first());
   // El run se presenta según su lease: uno colgado es `truncated` aunque la fila diga `running`.
   const lease = runLeaseState(run, Date.now(), runLeaseMs(env));
   // La medición vigente no es siempre la última pasada: las de fondo miden 2 fuentes y aplazan el
   // resto. Se toma la última que cubrió el mínimo y se publica cuál es en `medicion`.
   // `phase` viaja en la consulta porque es lo que distingue una pasada completa de una de fondo.
-  const measureRows = await d1Read(() => db.prepare('SELECT id,day,status,created_at,heartbeat_at,phase,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all(), stats);
+  const measureRows = await funnelRead(() => db.prepare('SELECT id,day,status,created_at,heartbeat_at,phase,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 12').bind(ORG).all());
   // Se publica la ÚLTIMA pasada completa, termine como termine. Antes se elegía la última que hubiera
   // cubierto el mínimo y el 2026-12-08 eso escondió una pasada real de 27/30 detrás de una de 30/30 de
   // 20 minutos antes: el embudo daba verde y el guardián también. Una pasada corta no puede quedar
@@ -14066,7 +14082,7 @@ async function funnelPayload(env) {
   // El contador del rescate de idioma (`idioma.titulo_es_cuerpo_en`), por fuente y por RUN: la última
   // pasada y la serie de las cinco últimas, para ver si la regla rescata algo en cuanto se despliegue.
   // Un run que no lo midió (build anterior) publica `null`, no 0: el panel pinta «—» con su causa.
-  const recent = await d1Read(() => db.prepare('SELECT id,day,status,created_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all(), stats);
+  const recent = await funnelRead(() => db.prepare('SELECT id,day,status,created_at,sources FROM collection_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 5').bind(ORG).all());
   const idiomaByCode = new Map();
   for (const row of recent?.results ?? []) {
     let parsed = [];
@@ -14098,8 +14114,8 @@ async function funnelPayload(env) {
   const gratis = freeSourcesTally(sources.map(s => ({ code: s.code, status: s.run_status, cualificadas: s.cualificadas, causa: s.fuente ?? null })));
   // La cifra del «siempre»: ventana de 7 días sobre el catálogo declarado. Se lee de `collection_runs`
   // (una consulta barata, con el corte por fecha en SQL) y se calcula con la misma regla que el test.
-  const windowRows = await d1Read(() => db.prepare('SELECT id, created_at, sources FROM collection_runs WHERE org_id=? AND created_at >= ? ORDER BY created_at DESC LIMIT 150')
-    .bind(ORG, new Date(Date.now() - FREE_WINDOW_DAYS * 86400000).toISOString()).all(), stats);
+  const windowRows = await funnelRead(() => db.prepare('SELECT id, created_at, sources FROM collection_runs WHERE org_id=? AND created_at >= ? ORDER BY created_at DESC LIMIT 150')
+    .bind(ORG, new Date(Date.now() - FREE_WINDOW_DAYS * 86400000).toISOString()).all());
   const ventana = freeWindowTally(windowRows?.results ?? []);
   return {
     engine: 'closer-ia-ops-engine', org: ORG,

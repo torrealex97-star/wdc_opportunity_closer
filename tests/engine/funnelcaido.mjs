@@ -4,7 +4,7 @@
 // 1101`**: `wrangler tail` enseñó la excepción sin capturar `D1_ERROR: D1 DB is overloaded. Too many
 // resources consumed within a 10 second window.` (dos peticiones seguidas a un diagnóstico que lee 800
 // filas de pool y todo el catálogo). Lo que se fija aquí: (1) un fallo de base en el embudo se dice con
-// 503 y su causa; (2) una medición buena se cachea 60 s en el borde, que es lo que evita que dos
+// 503 y su causa; (2) una medición buena se cachea 120 s en el borde, que es lo que evita que dos
 // peticiones seguidas vuelvan a pisarse en D1; (3) un 503 no se cachea; (4) **ninguna otra ruta** puede
 // morir con un 1101: el mismo fallo en `/api/status` y un error de programación también vuelven como
 // respuesta con causa.
@@ -21,7 +21,9 @@ copyFileSync(workerPath, stage);
 const worker = (await import(pathToFileURL(stage).href)).default;
 
 const OVERLOAD = 'D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.';
-const get = (path, DB) => worker.fetch(new Request(`https://engine.test${path}`), { DB }, {});
+// `FUNNEL_RETRY_WAIT_MS=1`: las esperas reales del embudo son de 5 s para cruzar la ventana de 10 s de
+// D1; en la prueba se acortan para no tardar medio minuto y comprobar los mismos reintentos.
+const get = (path, DB) => worker.fetch(new Request(`https://engine.test${path}`), { DB, FUNNEL_RETRY_WAIT_MS: '1' }, {});
 
 // D1 que falla como falló el de verdad: cualquier consulta lanza. `calls` cuenta sentencias para
 // poder distinguir «se reintentó» de «se rindió a la primera».
@@ -166,7 +168,7 @@ function fakeCache() {
 {
   const response = await get('/api/funnel', emptyDb());
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=60');
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=120');
   const body = await response.json();
   assert.equal(body.totales.elegible, 0, 'sin catálogo, cero elegibles medidos (no null: la consulta corrió)');
 }
@@ -347,9 +349,42 @@ function fakeCache() {
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
     const body = await response.json();
     assert.match(body.detail, /D1 DB is overloaded/, 'la causa del proveedor sigue ahí');
-    assert.match(body.detail, /tras 2 intentos/, 'y se declara que la lectura ya se reintentó');
+    assert.match(body.detail, /tras 3 intentos/, 'y se declara que la lectura ya se reintentó');
     assert.equal(cache.store.size, 0, 'el 503 no se cachea');
   } finally { cache.restore(); }
+}
+
+// 13) Un fallo en la lectura del catálogo no repite la consulta cara de la superficie: solo se reintenta
+//     la lectura que falló. Antes el reintento era de toda la medición y, en plena sobrecarga, volvía a
+//     ejecutar el pool de 800 payloads y el GROUP BY, alargando la ventana de D1.
+{
+  const db = { calls: 0, surface: 0, catalog: 0 };
+  const statement = sql => {
+    const stmt = {
+      sql, args: [],
+      bind(...args) { stmt.args = args; return stmt; },
+      async all() {
+        db.calls += 1;
+        if (/GROUP BY p\.source/.test(sql)) {
+          db.catalog += 1;
+          if (db.catalog === 1) throw new Error(OVERLOAD);
+          return { results: [] };
+        }
+        if (/FROM catalog_entries c/.test(sql) && /ORDER BY c\.first_seen_at/.test(sql)) db.surface += 1;
+        return { results: [] };
+      },
+      async first() { db.calls += 1; return null; },
+      async run() { db.calls += 1; return { meta: { changes: 0 } }; },
+    };
+    return stmt;
+  };
+  const flaky = { ...db, prepare: statement, async batch(stmts) { db.calls += 1; return stmts.map(() => ({ results: [] })); } };
+  const response = await get('/api/funnel', flaky);
+  assert.equal(response.status, 200, 'la lectura del catálogo se reintenta y el embudo mide');
+  assert.equal(db.catalog, 2, 'la lectura fallida se reintenta una vez');
+  assert.equal(db.surface, 1, 'la medición cara de la superficie NO se repite');
+  const body = await response.json();
+  assert.equal(body.d1_reintentos, 1, 'la respuesta declara el reintento');
 }
 
 // 11) Un pico de peticiones simultáneas mide UNA vez: era lo que agotaba la ventana de D1.
@@ -362,4 +397,4 @@ function fakeCache() {
   assert.equal(shared.calls, alone.calls, 'seis peticiones simultáneas comparten una sola medición');
 }
 
-console.log('PASS  fallos: el embudo y cualquier ruta responden con su causa (503 transitorio, 500 del código), la medición buena se cachea 60 s, el pico de D1 se reintenta y, si no hay medición nueva, se sirve la última buena etiquetada');
+console.log('PASS  fallos: el embudo y cualquier ruta responden con su causa (503 transitorio, 500 del código), la medición buena se cachea 120 s, el pico de D1 se reintenta y, si no hay medición nueva, se sirve la última buena etiquetada');
