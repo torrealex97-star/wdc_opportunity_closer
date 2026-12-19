@@ -40,6 +40,9 @@
     // La IA de desempate decide (no solo anota) desde la sesión 209, por decisión del propietario.
     // Sigue gastando el cupo diario de 100 aprobaciones y su propio tope de llamadas; sin clave de
     // Groq el revisor se declara «sin clave» y las reglas siguen mandando.
-    "AI_REVIEW_MODE": "live"
+    "AI_REVIEW_MODE": "live",
+    // Orden del propietario (2026-12-19): toda la app exige sesión de alumna. `/` redirige a /alumna
+    // y la búsqueda hospedada responde 401 sin sesión; `/alumna` y `/admin` mantienen su acceso.
+    "STUDENT_LOGIN_REQUIRED": "true"
   }
 }

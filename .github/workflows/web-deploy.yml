@@ -88,17 +88,25 @@ jobs:
             echo "::error::El build no dejó BUILD_ID: no se puede demostrar qué versión sirve el dominio."
             exit 1
           fi
-          code=000; served=""
+          code=000; loc=""; served=""
           for _ in $(seq 1 12); do
-            code=$(curl -s -o /tmp/home.html -w '%{http_code}' https://app.womendigitalclosers.com/ || echo 000)
+            code=$(curl -s -o /tmp/home.html -D /tmp/home.headers -w '%{http_code}' https://app.womendigitalclosers.com/ || echo 000)
+            loc=$(awk 'BEGIN{IGNORECASE=1} /^location:/{gsub("\r",""); print $2}' /tmp/home.headers | tail -1)
             served=$(curl -s --max-time 20 https://app.womendigitalclosers.com/BUILD_ID || true)
-            [ "$code" = "200" ] && [ "$served" = "$built" ] && break
+            { [ "$code" = "307" ] || [ "$code" = "308" ]; } && [ "$loc" = "/alumna" ] && [ "$served" = "$built" ] && break
             sleep 5
           done
-          echo "GET / -> HTTP $code"
+          echo "GET / sin sesión -> HTTP $code, Location: $loc"
           echo "BUILD_ID del build:  $built"
           echo "BUILD_ID del dominio: $served"
-          [ "$code" = "200" ]
-          grep -q "Women Digital" /tmp/home.html
+          [ "$code" = "307" ] || [ "$code" = "308" ]
+          [ "$loc" = "/alumna" ]
+          alumna=$(curl -s -o /tmp/alumna.html -w '%{http_code}' https://app.womendigitalclosers.com/alumna || echo 000)
+          search=$(curl -s -o /tmp/search.json -w '%{http_code}' -X POST https://app.womendigitalclosers.com/api/backend/opportunities/search -H 'Content-Type: application/json' -d '{"market":"any","days":10}' || echo 000)
+          echo "GET /alumna -> HTTP $alumna"
+          echo "POST /api/backend/opportunities/search sin sesión -> HTTP $search"
+          [ "$alumna" = "200" ]
+          grep -q "Women Digital" /tmp/alumna.html
           [ "$served" = "$built" ]
-          echo "El dominio sirve este build."
+          [ "$search" = "401" ]
+          echo "El dominio sirve este build con el login de alumnas activo."
