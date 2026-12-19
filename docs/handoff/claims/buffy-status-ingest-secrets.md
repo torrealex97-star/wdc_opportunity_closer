@@ -1,7 +1,8 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
 branch: docs/status-ingest-secrets-20261219
+pr: 283
 touches: docs/STATUS.md, docs/EXTERNAL_SOURCES.md
 date: 2026-12-19
 ---
