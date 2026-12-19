@@ -3,16 +3,27 @@ import io
 import json
 import os
 import secrets
-from .integrations import router as integrations_router
-from .ai import router as ai_router
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends, Header, HTTPException
+
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import Response
 from openpyxl import Workbook
-from .sources import router as sources_router, source_infos
+
+from .ai import router as ai_router
 from .db import connect, initialize, load_run, now, org, uid
-from .models import (Configuration, ExportRequest, SavedRequest, SavedSearch, SearchRequest,
-                     SearchRun, SourceProgress, StarRequest)
+from .integrations import router as integrations_router
+from .models import (
+    Configuration,
+    ExportRequest,
+    SavedRequest,
+    SavedSearch,
+    SearchRequest,
+    SearchRun,
+    SourceProgress,
+    StarRequest,
+)
+from .sources import router as sources_router
+from .sources import source_infos
 
 
 @asynccontextmanager
@@ -36,17 +47,22 @@ app = FastAPI(title="Career Platform API", version="0.1.0", lifespan=lifespan,
 app.include_router(sources_router)
 app.include_router(integrations_router)
 app.include_router(ai_router)
-from .collection import router as collection_router  # noqa: E402
+from .collection import router as collection_router
+
 app.include_router(collection_router)
-from .funnel import router as funnel_router  # noqa: E402
+from .funnel import router as funnel_router
+
 app.include_router(funnel_router)
-from .classification import router as classification_router  # noqa: E402
+from .classification import router as classification_router
+
 app.include_router(classification_router)
-from .opportunities import router as opportunities_router  # noqa: E402
+from .opportunities import router as opportunities_router
+
 app.include_router(opportunities_router)
-from .domain import router as domain_router  # noqa: E402
+from .domain import router as domain_router
+
 app.include_router(domain_router)
-from .orchestrator import SearchGoal, get_goal, save_goal  # noqa: E402
+from .orchestrator import SearchGoal, get_goal, save_goal
 
 
 @app.get("/v1/company-targets")

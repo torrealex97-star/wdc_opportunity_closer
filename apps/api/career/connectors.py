@@ -4,10 +4,13 @@ import html
 import json
 import re
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import AsyncIterator
+from typing import ClassVar
+
 import httpx
 from defusedxml import ElementTree
+
 from .db import connect
 from .models import SearchQuery
 
@@ -49,10 +52,10 @@ async def fetch(url: str, params: dict | None = None, ttl: int = 900, user_agent
                                 raise ProviderError("La fuente devolvió un redirect sin destino")
                             current = str(httpx.URL(current).join(location))
                             break
-                        if response.status_code == 429 or response.status_code >= 500:
-                            if attempt == 0:
-                                await asyncio.sleep(1)
-                                continue
+                        if (response.status_code == 429
+                                or response.status_code >= 500) and attempt == 0:
+                            await asyncio.sleep(1)
+                            continue
                         response.raise_for_status()
                         chunks = bytearray()
                         async for chunk in response.aiter_bytes():
@@ -168,7 +171,7 @@ class JobToday:
     async def batches(self, query):
         # El endpoint solo responde estable a User-Agent de navegador (verificado: CareerPlatform UA recibe anti-bot).
         cached = await fetch(self.url, ttl=3600, user_agent=self.BROWSER_UA)
-        match = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', cached, re.S)
+        match = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', cached, re.DOTALL)
         if not match:
             raise ProviderError("JobToday no incluye su listado embebido; formato cambiado")
         try:
@@ -211,9 +214,9 @@ class WeRemoto:
             "la oferta se marca «por confirmar» en vez de suponer LATAM.")
     # El listado responde a cualquier UA, pero el navegador es lo que ve un visitante: menos riesgo de cambios.
     BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125 Safari/537.36"
-    CARD = re.compile(r'<h3[^>]*><a[^>]*href="(/job-posts/id-[^"]+)"[^>]*>(.*?)</a></h3><p[^>]*>(.*?)</p>', re.S)
+    CARD = re.compile(r'<h3[^>]*><a[^>]*href="(/job-posts/id-[^"]+)"[^>]*>(.*?)</a></h3><p[^>]*>(.*?)</p>', re.DOTALL)
     # Perfiles de venta de la academia; el resto de la lista ni se pide.
-    SALES = re.compile(r'\b(sales|selling|vendedor|vendedora|ventas|comercial|closer|setter|account executive|sdr|business development|televenta|telemarketing)\b', re.I)
+    SALES = re.compile(r'\b(sales|selling|vendedor|vendedora|ventas|comercial|closer|setter|account executive|sdr|business development|televenta|telemarketing)\b', re.IGNORECASE)
     # Tope de fichas por pasada: las de venta de un día caben de sobra y el motor tiene presupuesto de peticiones.
     MAX_DETAILS = 8
 
@@ -242,7 +245,7 @@ class WeRemoto:
     async def detail(self, path):
         """Ficha: descripción, fecha exacta, empresa y países del `JobPosting` publicado por el portal."""
         html = await fetch(self.url + path, ttl=3600, user_agent=self.BROWSER_UA)
-        for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S):
+        for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.DOTALL):
             try:
                 data = json.loads(block)
             except ValueError:
@@ -286,7 +289,7 @@ class AtsCompany:
     a fabricated application link.
     """
     provider = "official_ats_v1"
-    URLS = {
+    URLS: ClassVar[dict[str, str]] = {
         "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs",
         "ashby": "https://api.ashbyhq.com/posting-api/job-board/{slug}",
         "recruitee": "https://{slug}.recruitee.com/api/offers/",
@@ -296,10 +299,10 @@ class AtsCompany:
     }
     # Dominios propios de Teamtailor verificados (careers.empresa.com/jobs.rss). Nunca se adivinan:
     # solo hosts comprobados con feed 200 y payload RSS válido.
-    CUSTOM_HOSTS = {
+    CUSTOM_HOSTS: ClassVar[dict[str, str]] = {
         "monestcapital": "https://careers.monestcapital.com/jobs.rss",  # Monest Capital / Inversor PRO, verificado 2026-09-23.
     }
-    KEY = {"greenhouse": "jobs", "ashby": "jobs", "recruitee": "offers", "lever": None, "smartrecruiters": "content", "teamtailor": None}
+    KEY: ClassVar[dict[str, str | None]] = {"greenhouse": "jobs", "ashby": "jobs", "recruitee": "offers", "lever": None, "smartrecruiters": "content", "teamtailor": None}
 
     def __init__(self, ats, slug, code=None, company_name=""):
         self.ats, self.slug = ats, slug
@@ -315,7 +318,7 @@ class AtsCompany:
         text = await fetch(self.url, ttl=3600)
         if self.ats == "personio":
             root = ElementTree.fromstring(text)
-            rows = [dict((child.tag, child.text or "") for child in pos) for pos in root.findall(".//position")]
+            rows = [{child.tag: child.text or "" for child in pos} for pos in root.findall(".//position")]
         elif self.ats == "teamtailor":
             # Feed RSS público de Teamtailor (formato verificado con producthackers 2026-09-23).
             root = ElementTree.fromstring(text)
@@ -361,7 +364,7 @@ def watchlist_connectors(organization=None):
                 JOIN watchlist_targets t ON t.watchlist_id=w.id WHERE w.enabled=1 AND w.org_id=?""",
                               (organization or current_org(),)).fetchall()
             targets = [(r["ats"], r["slug"], r["company_name"]) for r in rows]
-    except Exception:
+    except Exception:  # noqa: BLE001 - sin tabla de vigilancia se usan los valores por defecto
         targets = []
     if not targets:
         # Migración 5 siembra estos mismos; es el fallback para bases sin la tabla.
@@ -556,7 +559,7 @@ class FreeHire:
     # Realidad de la publicación según freehire: solo 'fresh' y sin señal cuentan;
     # 'stale' y 'likely-evergreen' se excluyen para no presentar como nueva una ficha
     # que su origen repinta en cada rastreo.
-    KEEP_REALITY = {"fresh", None}
+    KEEP_REALITY: ClassVar[set[str | None]] = {"fresh", None}
 
     def __init__(self, code="freehire", name="FreeHire"):
         self.code, self.name = code, name

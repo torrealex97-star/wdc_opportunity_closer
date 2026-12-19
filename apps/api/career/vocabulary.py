@@ -136,7 +136,7 @@ ALIASES = {name: sorted(set(terms)) for name, terms in ROLE_FAMILIES.items()}
 # puede ser lider de equipo, formación o RRHH; match() ya los usa por substring
 # en descripcion via hiring language. Los perfiles y equivalentes bastan aqui.
 ALIASES['digital_sales'] = sorted(set(
-    sum(ALIASES.values(), []) + DIGITAL_SALES_EXTRA))
+    [term for terms in ALIASES.values() for term in terms] + DIGITAL_SALES_EXTRA))
 ALIASES['sales'] = sorted(set(
     ALIASES['digital_sales'] + ['business development', 'cierre consultivo']))
 

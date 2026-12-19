@@ -10,8 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from .db import connect, load_run, now, org, uid
 from .integrations import save_secret, save_setting, setting
-from .sources import read_token
 from .llm import MODELS, PROVIDERS, LLMError
+from .sources import read_token
 
 router = APIRouter(prefix="/v1")
 PROMPT_VERSION = "offer-review-v1"
@@ -175,7 +175,7 @@ async def process_one():
             raise ValueError("La IA devolvió una cita sin respaldo literal. Resultado descartado para revisión.")
         payload["result"] = result.model_dump()
         status = "completed"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - se registra como fallo del trabajo
         status = "uncertain" if isinstance(exc, LLMError) and exc.code == "uncertain" else "failed"
         payload["error_code"] = exc.code if isinstance(exc, LLMError) else "invalid_output"
         payload["error"] = str(exc) if isinstance(exc, ValueError) and not isinstance(exc, ValidationError) else "Respuesta de IA no válida. Revisa la configuración; no se ha reintentado."

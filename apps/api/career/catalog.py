@@ -1,6 +1,6 @@
 """Ten-day local catalog. First-seen tombstones prevent old listings resurfacing."""
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from .db import connect, now
 from .models import Job
@@ -92,7 +92,7 @@ def search_catalog(run_id, organization, query):
 
 
 def catalog_counts(organization):
-    current = datetime.now(timezone.utc)
+    current = datetime.now(UTC)
     with connect() as db:
         rows = db.execute('SELECT c.first_seen_at,p.payload FROM catalog_entries c JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id '
                           'JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id WHERE c.org_id=? AND c.expires_at>?',

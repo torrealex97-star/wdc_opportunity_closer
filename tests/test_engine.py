@@ -2,20 +2,29 @@ import asyncio
 import io
 import json
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
+
 import pytest
-from pydantic import SecretStr
-from fastapi.testclient import TestClient
-from openpyxl import load_workbook
 from career import connectors
-from career.connectors import AtsCompany, Candidate, Himalayas, WeWorkRemotely, ProviderError, REGISTRY, watchlist_connectors
+from career.connectors import (
+    REGISTRY,
+    AtsCompany,
+    Candidate,
+    Himalayas,
+    ProviderError,
+    WeWorkRemotely,
+    watchlist_connectors,
+)
 from career.db import connect, load_run, now
 from career.main import app
 from career.models import SearchQuery
 from career.pipeline import ingest, match, normalize, plain, safe_url
-from career.worker import execute
 from career.presentation import professional_role
+from career.worker import execute
+from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+from pydantic import SecretStr
 
 
 def _host(url: str) -> str:
@@ -64,7 +73,7 @@ def test_match_recognizes_admissions_and_sector_terms():
              'salary_currency': None, 'salary_period': None}
     result = match(offer, SearchQuery())
     assert result, 'las ofertas de admisiones deben contar para digital_sales'
-    score, reasons, _ = result
+    score, _, _ = result
     assert score >= 60
 
 
@@ -178,9 +187,8 @@ def test_cross_org_reads_writes_exports_are_denied(client, candidate, monkeypatc
     assert client.patch(f'/v1/jobs/{job["id"]}/star', json={"starred": True}).status_code == 404
     assert client.post("/v1/exports", json={"run_id": run["id"], "job_ids": [job["id"]], "format": "json"}).status_code == 404
     assert client.get("/v1/search-runs").json() == []
-    with connect() as db:
-        with pytest.raises(sqlite3.IntegrityError):
-            db.execute("INSERT INTO search_results VALUES(?,?,?,?)", ("org-b", run["id"], job["id"], "{}"))
+    with connect() as db, pytest.raises(sqlite3.IntegrityError):
+        db.execute("INSERT INTO search_results VALUES(?,?,?,?)", ("org-b", run["id"], job["id"], "{}"))
 
 
 def test_strict_filters_do_not_invent_eligibility(candidate):
@@ -193,13 +201,13 @@ def test_strict_filters_do_not_invent_eligibility(candidate):
     item["locations"] = []
     assert match(item, SearchQuery(market="ES", include_unknown=False)) is None
     assert match(item, SearchQuery(market="ES", include_unknown=True))[2]
-    item["published_at"] = (datetime.now(timezone.utc) - timedelta(days=100)).isoformat()
+    item["published_at"] = (datetime.now(UTC) - timedelta(days=100)).isoformat()
     assert match(item, SearchQuery()) is None
 
 
 def test_expired_and_misleading_sdr_substring(candidate):
     item = normalize("himalayas", candidate.payload)
-    item["expires_at"] = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    item["expires_at"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     assert match(item, SearchQuery()) is None
     item["expires_at"] = None
     item["title"] = "Cloud specialist"
@@ -605,7 +613,7 @@ def test_uncertain_scrape_is_not_retried(client, monkeypatch):
 
 
 def test_new_public_connector_contracts(client, monkeypatch):
-    from career.connectors import PublicJSON, GetOnBoard
+    from career.connectors import GetOnBoard, PublicJSON
     async def fake_fetch(url, params=None, ttl=900):
         if 'getonbrd' in url:
             return json.dumps({'data': [{'id': 'closer', 'attributes': {'title': 'Closer digital', 'description': 'Buscamos experiencia en ventas para el equipo.', 'remote_modality': 'hybrid', 'countries': ['Chile'], 'published_at': 1789684387}, 'links': {'public_url': 'https://www.getonbrd.com/jobs/test'}}], 'meta': {'total_pages': 1}})
@@ -717,9 +725,9 @@ def test_serpapi_connector_maps_google_jobs(client, monkeypatch, tmp_path):
 def test_google_run_respects_budget_and_registry(client, monkeypatch):
     """El endpoint google/run reserva presupuesto y el registry expone el conector con clave."""
     monkeypatch.setenv("CAREER_ORG_ID", "local-wdc")
+    from career.connectors import google_serpapi_connector
     from career.integrations import save_secret
     from career.sources import registry
-    from career.connectors import google_serpapi_connector
     save_secret('serpapi', SecretStr('test-key'), False, 'local-wdc')
     reg = registry('local-wdc')
     assert 'google' in reg, 'con clave guardada, google entra en el registry'
@@ -747,7 +755,7 @@ def test_google_daily_collection_includes_serpapi_with_key(client, monkeypatch):
     # Con clave y conexion activa: google entra en la lista (INSERT OR IGNORE reutiliza el run del día,
     # así que borramos para forzar re-encolado con la nueva lista de fuentes).
     from career.integrations import save_secret
-    from career.sources import put_connection, get_or_create_google_connection
+    from career.sources import get_or_create_google_connection, put_connection
     save_secret('serpapi', SecretStr('test-key'), False, 'local-wdc')
     value = get_or_create_google_connection('local-wdc')
     value['enabled'] = True
@@ -784,7 +792,7 @@ def _add_linkedin_guest_company(slug, name, priority=1):
 def test_google_company_dorks_anchor_exact_company(client, monkeypatch):
     """Patrón del usuario: "empresa" (rol OR ...) España, en orden estable por prioridad."""
     monkeypatch.setenv("CAREER_ORG_ID", "local-wdc")
-    from career.sources import google_company_dorks, company_watch_targets
+    from career.sources import company_watch_targets, google_company_dorks
     pairs = google_company_dorks([('Academia Ejemplo', 'Academia Ejemplo'), ('Bootcamp Dos', 'Bootcamp Dos')])
     assert [p[0] for p in pairs] == ['Academia Ejemplo', 'Bootcamp Dos']
     dork = pairs[0][2]
@@ -889,13 +897,13 @@ def test_launch_serpapi_companies_reserves_and_closes_on_run_completion(client, 
     assert closed['actual_usd'] and closed['actual_usd'] > 0
     # El run_status de la conexión interna vuelve a terminal: sin esto, el segundo intento
     # daría 409 "ejecución pendiente" para siempre (también afectaba a los dorks google).
-    from career.sources import get_connection, check_connection
+    from career.sources import check_connection, get_connection
     conn = get_connection('google-companies-serpapi', 'local-wdc')
     assert conn['run_status'] == 'SUCCEEDED', conn['run_status']
     check = asyncio.run(check_connection('google-companies-serpapi', 'local-wdc'))
     assert 'SUCCEEDED' in check['message']
     # La red de seguridad en collect() es idempotente: nada ya RUNNING queda sin cerrar.
-    from career.collection import enqueue, collect
+    from career.collection import collect, enqueue
     with connect() as db:
         db.execute("DELETE FROM collection_runs WHERE org_id='local-wdc'")
     enqueue('local-wdc')
