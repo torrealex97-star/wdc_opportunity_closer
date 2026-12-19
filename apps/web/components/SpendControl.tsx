@@ -76,7 +76,7 @@ export default function SpendControl({ owner, onSessionLost }: { owner: boolean;
   return <section aria-label="Control de inversión" data-testid="spend-control" style={{ marginBottom: 28 }}>
     <h2 className="section-title">Control de inversión</h2>
     <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }}>
-      Lo gastado este mes y el tope de cada proveedor de pago. El gasto es lo ya registrado, no una estimación: antes de cada búsqueda automática la app lo compara con el tope y, al llegar, no lanza nada más y lo dice. Una raya (—) significa que no se pudo leer, no que sea cero.
+      Gastado este mes y tope mensual por proveedor de pago. Antes de cada búsqueda se compara con el tope; al llegar, no se lanza más. Gasto registrado, no estimado: «—» = no se pudo leer, no cero.
     </p>
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     {notice && <div className="auth-note" role="status" style={{ marginBottom: 16 }}>{notice}</div>}
@@ -88,7 +88,7 @@ export default function SpendControl({ owner, onSessionLost }: { owner: boolean;
       {!data.spent_readable && <p className="inline-hint" role="alert">No se pudo leer el historial de gasto de Bright Data, SerpApi, ZenRows y ScrapingBee: la app no lanzará gasto nuevo con ellos hasta poder comprobarlo.</p>}
       <div className="scorecard-scroll stack-wrap" style={{ marginBottom: 12 }}>
         <table className="scorecard-table stack-table" data-testid="spend-table">
-          <caption>Gasto del mes y tope por proveedor de pago, en dólares (la moneda en la que se registra).</caption>
+          <caption>Gasto del mes y tope por proveedor, en dólares (moneda de registro).</caption>
           <thead><tr>
             <th scope="col">Proveedor</th><th scope="col">Clave</th><th scope="col">Gastado</th><th scope="col">Tope</th><th scope="col">Uso del tope</th><th scope="col">Peticiones</th><th scope="col">Origen del tope</th>{owner && <th scope="col">Cambiar tope (USD)</th>}
           </tr></thead>
@@ -124,7 +124,7 @@ export default function SpendControl({ owner, onSessionLost }: { owner: boolean;
         </table>
       </div>
       {rows.some(row => row.partial) && <p className="card-meta">* Gasto mínimo: alguna ejecución no informó su importe, así que el total real puede ser mayor.</p>}
-      <p className="card-meta">Las pruebas de clave y cada búsqueda automática se anotan en el momento. Un gasto que no se pudo anotar se declara en el resultado de la recogida. Los topes son un límite de esta app: ponlos también en la cuenta de cada proveedor.</p>
+      <p className="card-meta">Cada prueba y búsqueda se anota al momento; si no se pudo, se declara en la recogida. Pon también el tope en la cuenta de cada proveedor.</p>
     </>}
   </section>;
 }

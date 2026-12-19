@@ -58,7 +58,7 @@ export default function CompanyPages({ owner, onSessionLost }: { owner: boolean;
   }
 
   return <section aria-label="Empresas" data-testid="company-pages">
-    <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }}>Tres formas de seguir una empresa, sin mezclarlas: un ATS público entra solo en cada pasada; una página propia se revisa con el mismo extractor JSON-LD/RSS de la app y se compara por huella; y las que solo publican en LinkedIn no se rastrean: se busca su oferta en Google Jobs. Dar de alta una empresa exige una URL que responda 200 y traiga ofertas; no se añade ninguna a ojo.</p>
+    <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }}>ATS públicos entran solos; las páginas propias se revisan con extractor JSON-LD/RSS; las de solo LinkedIn se buscan en Google Jobs. Alta solo con URL que responda 200 y traiga ofertas.</p>
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     <div className="admin-toolbar" style={{ justifyContent: 'flex-end' }}>
       <button onClick={load} disabled={busy === 'load'}>{busy === 'load' ? <LoaderCircle size={15} className="spin" /> : <RefreshCcw size={15} />} Actualizar</button>
@@ -69,7 +69,7 @@ export default function CompanyPages({ owner, onSessionLost }: { owner: boolean;
         const list = data?.companies.filter(company => company.kind === kind) ?? [];
         return <article className="dash-kpi" key={kind}><span className="eyebrow">{COMPANY_KIND_LABEL[kind].toUpperCase()}</span><strong>{data ? list.length : '—'}</strong><p>{kind === 'ats' ? `${list.reduce((sum, company) => sum + (company.live ?? 0), 0)} anuncios vivos conocidos` : kind === 'careers' ? 'Con extractor propio y diff por revisión.' : 'Sin rastreo de la red; búsqueda en Google Jobs.'}</p></article>;
       })}
-      <article className="dash-kpi"><span className="eyebrow">HERMES / MANUS</span><strong>—</strong><p>No disponibles (ADR-009). No se finge su estado ni se usa como proveedor.</p></article>
+      <article className="dash-kpi"><span className="eyebrow">HERMES / MANUS</span><strong>—</strong><p>No disponible (ADR-009); no se finge su estado.</p></article>
     </div>
 
     {busy === 'load' && !data ? <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando empresas…</p>
@@ -92,6 +92,6 @@ export default function CompanyPages({ owner, onSessionLost }: { owner: boolean;
               {owner && company.kind === 'careers' && company.url && <button type="button" disabled={busy !== null} onClick={() => void review(company)}>{busy === company.code ? <LoaderCircle size={14} className="spin" /> : <Building2 size={14} />} Revisar ahora</button>}
             </td></tr>;
         })}</tbody></table></div>}
-    <p className="card-meta">Una página sin `JobPosting` ni RSS no genera ofertas: se declara «sin ofertas detectadas», no se inventa una ficha. La cortesía por dominio y el límite de peticiones los aplica el motor y el adaptador de lectura; este panel no rastrea en bucle.</p>
+    <p className="card-meta">Sin `JobPosting` ni RSS no hay oferta: se declara «sin ofertas detectadas». Este panel no rastrea en bucle.</p>
   </section>;
 }

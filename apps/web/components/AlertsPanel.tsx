@@ -17,11 +17,11 @@ export default function AlertsPanel({ onSessionLost }: { onSessionLost: () => vo
   useEffect(load, [load]);
   if (error) return <div className="alert error" role="alert" data-testid="alerts-error"><span>{error}</span> <button onClick={load}><RefreshCcw size={14} /> Reintentar</button></div>;
   if (!data) return <p className="muted" role="status"><LoaderCircle size={14} className="spin" /> Leyendo los avisos…</p>;
-  const blockers = [!data.enabled && 'Apagados: STUDENT_ALERTS_ENABLED no está en «1» (enviar correo automático a alumnas lo autoriza el propietario).', !data.secret_set && 'Falta ALERTS_SECRET (16 caracteres o más): sin él no se firma la baja y no se envía nada.', !data.key_saved && 'Falta la clave de Resend (APIs).'].filter(Boolean) as string[];
+  const blockers = [!data.enabled && 'Apagados: falta STUDENT_ALERTS_ENABLED=1 (lo autoriza el propietario).', !data.secret_set && 'Falta ALERTS_SECRET (16+ caracteres): sin él no se firma la baja.', !data.key_saved && 'Falta la clave de Resend (APIs).'].filter(Boolean) as string[];
   const w = data.week;
   return <section aria-label="Avisos de ofertas por email" data-testid="alerts-panel">
     <h2 className="section-title">Avisos de ofertas por email</h2>
-    <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }} data-testid="alerts-state">{blockers.length ? `No se envía nada. ${blockers.join(' ')}` : `Activos: como máximo ${data.cap_per_day} ofertas al día por alumna, solo a quien dio su consentimiento.`}</p>
+    <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }} data-testid="alerts-state">{blockers.length ? `No se envía nada. ${blockers.join(' ')}` : `Activos: máximo ${data.cap_per_day} ofertas al día por alumna, solo con consentimiento.`}</p>
     <div className="stat-strip">
       <div><strong>{num(data.opted_in)}</strong><span>alumnas con consentimiento</span></div>
       <div><strong>{num(w?.sent)}</strong><span>avisos enviados · últimos 7 días</span></div>

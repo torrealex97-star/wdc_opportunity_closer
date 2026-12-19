@@ -225,22 +225,22 @@ export default function SourcesCenter({ sources, external = [], paused = [], eng
 
   return <>
     <h2 className="section-title">Fuentes de datos</h2>
-    {engineDown && <p className="card-meta" style={{ marginBottom: 12 }}>Sin datos del motor cloud en esta consulta: el estado de las fuentes que no son externas no se puede comprobar ahora mismo.</p>}
+    {engineDown && <p className="card-meta" style={{ marginBottom: 12 }}>Sin datos del motor cloud: las fuentes no externas no se pueden comprobar ahora.</p>}
 
     <div className="source-dashboard" data-testid="sources-kpis">
-      <article className="dash-kpi"><span className="eyebrow">GRATIS Y OPERATIVAS</span><strong>{freeSources}</strong><p>Sin clave ni coste por petición. Siempre van primero.</p></article>
-      <article className="dash-kpi"><span className="eyebrow">CON CLAVE</span><strong>{keyedSources}</strong><p>Fuentes con alguna vía de clave ya guardada. Guardar no gasta.</p></article>
-      <article className="dash-kpi"><span className="eyebrow">DE PAGO ACTIVAS</span><strong>{paidActive}</strong><p>{paidActive ? [...PAID].filter(id => keys.has(id)).map(id => PROVIDER_NAMES[id] ?? id).join(' · ') : 'Ningún proveedor de pago configurado.'}</p></article>
-      <article className="dash-kpi"><span className="eyebrow">CON FALLO</span><strong>{engineDown ? '—' : rows.filter(failed).length}</strong><p>{engineDown ? 'Sin datos del motor en esta consulta.' : 'La causa está en la fila; una caída no oculta las demás.'}</p></article>
-      <article className="dash-kpi is-money"><span className="eyebrow">GASTO DEL MES</span><strong>{summaryError ? '—' : spendTotal === null ? '—' : usd(spendTotal)}</strong><p>{summaryError ? summaryError : spendCap === null ? 'Sin tope legible: no se lanza gasto nuevo.' : `Tope ${usd(spendCap)} · ${spend.map(item => `${PROVIDER_NAMES[item.id] ?? item.id} ${usd(item.spent)}`).join(' · ') || 'sin proveedores de pago configurados'}`}</p></article>
-      <article className="dash-kpi"><span className="eyebrow">APROBADAS POR DÓLAR</span><strong>—</strong><p>Se calcula en «Resultados por fuente» con las candidaturas reales; aquí no se estima.</p></article>
+      <article className="dash-kpi"><span className="eyebrow">GRATIS Y OPERATIVAS</span><strong>{freeSources}</strong><p>Sin clave ni coste. Van primero.</p></article>
+      <article className="dash-kpi"><span className="eyebrow">CON CLAVE</span><strong>{keyedSources}</strong><p>Con alguna vía de clave guardada.</p></article>
+      <article className="dash-kpi"><span className="eyebrow">DE PAGO ACTIVAS</span><strong>{paidActive}</strong><p>{paidActive ? [...PAID].filter(id => keys.has(id)).map(id => PROVIDER_NAMES[id] ?? id).join(' · ') : 'Sin proveedor de pago.'}</p></article>
+      <article className="dash-kpi"><span className="eyebrow">CON FALLO</span><strong>{engineDown ? '—' : rows.filter(failed).length}</strong><p>{engineDown ? 'Sin datos del motor en esta consulta.' : 'La causa está en la fila.'}</p></article>
+      <article className="dash-kpi is-money"><span className="eyebrow">GASTO DEL MES</span><strong>{summaryError ? '—' : spendTotal === null ? '—' : usd(spendTotal)}</strong><p>{summaryError ? summaryError : spendCap === null ? 'Sin tope legible: no se lanza gasto.' : `Tope ${usd(spendCap)} · ${spend.map(item => `${PROVIDER_NAMES[item.id] ?? item.id} ${usd(item.spent)}`).join(' · ') || 'sin proveedores de pago'}`}</p></article>
+      <article className="dash-kpi" data-testid="sources-last-run"><span className="eyebrow">ÚLTIMA RECOGIDA</span><strong>{engineDown ? '—' : engine?.last_run?.day ?? '—'}</strong><p>{engineDown ? 'Sin datos del motor en esta consulta.' : engine?.last_run ? `${RUN[engine.last_run.status] ?? engine.last_run.status ?? 'sin estado'}` : 'El motor no informa de ninguna pasada.'}</p></article>
     </div>
 
     <div className="sources-hub">
       <div className="sources-hub-head">
         <div><span className="eyebrow">CÓMO SE CONECTA CADA UNA</span><h3>La cascada va de lo gratis a lo que se paga.</h3></div>
-        <p className="card-meta">Cada tarjeta enseña sus vías en orden. Si la primera falla o vuelve vacía, se prueba la siguiente; JobSpy es la última y solo se lanza con proxies sanos. Sin clave no hay conexión: dice «sin clave».</p>
-        <p className="card-meta" data-testid="agent-gap"><strong>{AGENT_GAP_FILL.label}:</strong> {AGENT_GAP_FILL.requirement} No se pinta como conectado ni se simula su estado.</p>
+        <p className="card-meta">Cada tarjeta ordena sus vías: si una falla o vuelve vacía, prueba la siguiente. Sin clave no hay conexión.</p>
+        <p className="card-meta" data-testid="agent-gap"><strong>{AGENT_GAP_FILL.label}:</strong> {AGENT_GAP_FILL.requirement} No se simula su estado.</p>
         <p className="card-meta"><button type="button" data-testid="test-all" disabled={busy !== null || (batch?.startsWith('Probando') ?? false)} onClick={() => void testAll()}>Probar todas las fuentes (10 resultados cada una, tope 5 US$)</button>{batch && <span role="status" data-testid="test-all-status"> {batch}</span>}</p>
         {summary?.orders_error && <p className="inline-hint" role="alert">{summary.orders_error}</p>}
       </div>
@@ -268,7 +268,7 @@ export default function SourcesCenter({ sources, external = [], paused = [], eng
               </ol>
               {owner && <details className="route-order">
                 <summary>Orden de vías: {order.length ? 'personalizado' : 'por coste'}</summary>
-                <p className="card-meta">Sin cambios manda el orden por coste. Puedes subir o bajar una vía; JobSpy y el agente quedan siempre al final.</p>
+                <p className="card-meta">Sin cambios manda el coste; JobSpy y el agente quedan al final.</p>
                 <ol className="route-list">
                   {steps.map((step, index) => <li key={`order-${step.route.id}`} className={step.ready ? 'is-ready' : 'is-off'}>
                     <span className="route-name">{step.route.label}</span>
@@ -355,7 +355,7 @@ export default function SourcesCenter({ sources, external = [], paused = [], eng
 
     {(connections.length > 0 || paid.length > 0) && <>
       <h2 className="section-title">Conexiones del sistema</h2>
-      <p className="card-meta">Solo lectura: las claves se guardan y se prueban en <button type="button" className="link-button" onClick={onOpenApis}>Panel → APIs</button>. «Con fallo» no es «sin clave»: la clave está guardada y la última prueba la rechazó.</p>
+      <p className="card-meta">Solo lectura: las claves se guardan en <button type="button" className="link-button" onClick={onOpenApis}>Panel → APIs</button>. «Con fallo» es clave guardada y rechazada; «sin clave» es distinto.</p>
       <div className="card-grid">{[...connections, ...paid].map(item => <article className="source-card" key={item.id}>
         <div className="card-head"><h3>{item.name}</h3><span className={statusClass(item.status)}>{CONN[item.status]}</span></div>
         <p className="card-meta">{item.detail}{item.ms ? ` · ${item.ms} ms` : ''}</p></article>)}</div>

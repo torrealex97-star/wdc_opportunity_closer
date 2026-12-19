@@ -14,6 +14,7 @@ import { hasPay } from './offerFacts';
 import { ROLE_LABELS, ROLE_OPTIONS } from '../lib/vocabulary';
 import { studentQuery, studentQueryFromParams, savedStudentQuery } from '../lib/studentQuery';
 import { request } from './client';
+import { SAVED_OFFERS_KEY } from '../lib/studentLocalData';
 import type { components } from '../../../packages/contracts/api';
 
 // `caution` no es contrato del motor: lo añade `externalSurface.toOpportunity` a las ofertas externas que las
@@ -224,7 +225,7 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      const stored = JSON.parse(window.localStorage.getItem('wdc_saved_offers') ?? '[]');
+      const stored = JSON.parse(window.localStorage.getItem(SAVED_OFFERS_KEY) ?? '[]');
       if (Array.isArray(stored)) setLocalSaves(stored.filter((id): id is string => typeof id === 'string'));
     } catch { /* marcador corrupto: sin guardadas, nunca se rompe la vista */ }
   }, []);
@@ -275,7 +276,7 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
       if (hosted) {
         // Marcador local de la alumna: persiste en SU navegador y nunca toca el engine.
         const next = localSaves.includes(offer.id) ? localSaves.filter(id => id !== offer.id) : [...localSaves, offer.id];
-        localStorage.setItem('wdc_saved_offers', JSON.stringify(next));
+        localStorage.setItem(SAVED_OFFERS_KEY, JSON.stringify(next));
         setLocalSaves(next);
         const after = (item: Offer): Offer => ({ ...item, starred: next.includes(item.id) });
         setItems(old => old.map(after).filter(item => !saved || next.includes(item.id)));

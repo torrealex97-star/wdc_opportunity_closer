@@ -46,6 +46,8 @@ export default function PracticeSettings({ onSessionLost }: { onSessionLost: () 
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [axisStatus, setAxisStatus] = useState<'all' | 'active' | 'inactive'>('all');
+  const [axisQuery, setAxisQuery] = useState('');
 
   const load = useCallback(() => {
     setBusy(true); setError('');
@@ -70,6 +72,8 @@ export default function PracticeSettings({ onSessionLost }: { onSessionLost: () 
   const axes = config.rubrics[room];
   const activeAxes = axes.filter(axis => axis.enabled);
   const weight = activeAxes.reduce((sum, axis) => sum + axis.weight, 0);
+  const axisQueryNorm = axisQuery.trim().toLowerCase();
+  const filteredAxes = axes.filter(axis => (axisStatus === 'all' || (axisStatus === 'active') === axis.enabled) && (!axisQueryNorm || `${axis.label} ${axis.id} ${axis.guide}`.toLowerCase().includes(axisQueryNorm)));
 
   function edit(next: Config) { setConfig(next); setDirty(true); setNotice(''); }
   function patchAxis(id: string, patch: Partial<RubricAxis>) {
@@ -188,12 +192,12 @@ export default function PracticeSettings({ onSessionLost }: { onSessionLost: () 
     return lines;
   }
 
-  return <section aria-label="Criterios de práctica">
+  return <section aria-label="Criterios de práctica" className="practice-settings">
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     {meta.source === 'defaults' && meta.reason && <div className="alert" role="status"><span>{meta.reason}</span></div>}
     {notice && <div className="auth-note" role="status" style={{ marginBottom: 20 }}>{notice}</div>}
 
-    <div className="stat-strip">
+    <div className="stat-strip" aria-label="Resumen de criterios">
       <span><strong>{rooms.length}</strong>rúbricas por sala</span>
       <span><strong>{activeAxes.length}/{axes.length}</strong>criterios activos en esta sala</span>
       <span><strong>{weight}</strong>peso activo (se normaliza)</span>
@@ -208,10 +212,29 @@ export default function PracticeSettings({ onSessionLost }: { onSessionLost: () 
     </div>
     <p className="card-meta">{rooms.find(item => item.id === room)?.note}</p>
 
-    <div className="table-wrap rubric-wrap" style={{ marginTop: 16 }}>
+    <section className="rubric-weight-chart" data-testid="practice-weight-chart" aria-label="Peso por criterio activo">
+      <div><span className="eyebrow">REPARTO DE PESO · {roomLabel(room)}</span><h3>Peso por criterio activo</h3></div>
+      {activeAxes.length ? <ul className="rubric-weight-bars">
+        {activeAxes.map(axis => <li key={axis.id} className="rubric-weight-row">
+          <span>{axis.label}</span><b>{axis.weight} · {weight > 0 ? Math.round(axis.weight / weight * 100) : 0} %</b>
+          <span className="rubric-weight-track" aria-hidden="true"><span style={{ width: `${weight > 0 ? Math.max(2, Math.round(axis.weight / weight * 100)) : 0}%` }} /></span>
+        </li>)}
+      </ul> : <p className="card-meta">— Activa algún criterio para ver el reparto de peso.</p>}
+      <p className="card-meta">El peso se normaliza al 100 % al puntuar; la tabla tiene los valores exactos.</p>
+    </section>
+
+    <div className="dash-filter-bar" data-testid="practice-axis-filter">
+      <span className="filter-chips" role="group" aria-label="Filtrar criterios por estado">
+        {([['all', 'Todos'], ['active', 'Activos'], ['inactive', 'Inactivos']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={axisStatus === id} onClick={() => setAxisStatus(id)}>{label}</button>)}
+      </span>
+      <label htmlFor="practice-axis-search">Buscar criterio<input id="practice-axis-search" type="search" value={axisQuery} onChange={e => setAxisQuery(e.target.value)} placeholder="nombre, id o guía" /></label>
+      <span className="filter-count">{filteredAxes.length} de {axes.length}</span>
+    </div>
+
+    {filteredAxes.length ? <div className="table-wrap rubric-wrap">
       <table className="data-table rubric-table">
         <thead><tr><th scope="col">Activo</th><th scope="col">Criterio</th><th scope="col" className="num">Peso</th><th scope="col">Qué debe demostrar (lo lee la IA)</th><th scope="col">Fuente en la skill</th><th scope="col"><span className="sr-only">Acciones</span></th></tr></thead>
-        <tbody>{axes.map(axis => <tr key={axis.id}>
+        <tbody>{filteredAxes.map(axis => <tr key={axis.id}>
           <td data-label="Activo">
             <label className="check-label" title={axis.enabled ? 'Se puntúa y se envía a la IA' : 'No se puntúa ni se envía a la IA'}>
               <input type="checkbox" checked={axis.enabled} onChange={event => patchAxis(axis.id, { enabled: event.target.checked })} aria-label={`Activar ${axis.label}`} />
@@ -246,13 +269,13 @@ export default function PracticeSettings({ onSessionLost }: { onSessionLost: () 
           </td>
         </tr>)}</tbody>
       </table>
-    </div>
+    </div> : <p className="empty" role="status">Ningún criterio coincide con el filtro.</p>}
     <div className="rubric-actions">
-      <span className="card-meta">Los criterios no se crean desde el panel: cada uno declara la skill y la sección de donde sale. Puedes editar, ponderar, activar/desactivar y restaurar versiones. {weight !== 100 ? `Los pesos activos suman ${weight}; la nota se normaliza igual.` : 'Los pesos activos suman 100: la nota se lee como la de la skill.'}</span>
+      <span className="card-meta">Cada criterio declara su skill y sección: puedes editarlo, ponderarlo, activarlo o restaurar versiones. {weight !== 100 ? `Los pesos activos suman ${weight}; la nota se normaliza igual.` : 'Los pesos activos suman 100: la nota se lee como la de la skill.'}</span>
     </div>
 
     <h2 className="section-title">Cualificación de la llamada</h2>
-    <p className="card-meta" style={{ marginBottom: 12 }}>En las salas marcadas, el feedback incluye el estado de las cuatro preguntas —dinero, decisión, necesidad y momento— con su cita y la decisión (avanzó, paró, debió parar). La entrevista no se audita: no es una llamada de venta.</p>
+    <p className="card-meta" style={{ marginBottom: 12 }}>En las salas marcadas, el feedback evalúa dinero, decisión, necesidad y momento con su cita y decisión. La entrevista no se audita.</p>
     <div className="rubric-bant">
       {rooms.map(item => <label key={item.id} className="check-label">
         <input type="checkbox" checked={config.bant[item.id]} onChange={event => edit({ ...config, bant: { ...config.bant, [item.id]: event.target.checked } })} />
@@ -262,7 +285,7 @@ export default function PracticeSettings({ onSessionLost }: { onSessionLost: () 
     <p className="card-meta" style={{ marginTop: 8 }}>{(['budget', 'authority', 'need', 'timing'] as BantLetter[]).map(letter => BANT_LABELS[letter]).join(' · ')}</p>
 
     <h2 className="section-title">Corrección prioritaria</h2>
-    <p className="card-meta" style={{ marginBottom: 12 }}>El feedback elige UNA corrección con este orden de impacto. Arriba = manda antes. Si hay un fallo de adherencia al método o de lead, ese manda sobre la lista.</p>
+    <p className="card-meta" style={{ marginBottom: 12 }}>El feedback elige UNA corrección según este orden. Arriba manda antes; un fallo de método o de lead manda sobre la lista.</p>
     <ol className="rubric-priorities">{config.priorities.map((priority, index) => <li key={index} className="rubric-priority">
       <span className="rubric-priority-index">{index + 1}</span>
       <label htmlFor={`priority-${index}`} className="sr-only">Prioridad {index + 1}</label>
@@ -287,7 +310,7 @@ export default function PracticeSettings({ onSessionLost }: { onSessionLost: () 
     </div>
 
     <h2 className="section-title">Historial de cambios</h2>
-    <p className="card-meta" style={{ marginBottom: 12 }}>Cada guardado crea una versión con la rúbrica completa: quién, cuándo y qué pesos o guías cambiaron respecto a la anterior. Restaurar guarda una versión nueva y no reescribe el historial; se conservan las últimas 20. Es solo de lectura: no recalcula las prácticas ya puntuadas.</p>
+    <p className="card-meta" style={{ marginBottom: 12 }}>Cada guardado crea una versión con quién, cuándo y qué cambió. Restaurar crea otra y no reescribe el historial; se conservan las últimas 20. No recalcula prácticas ya puntuadas.</p>
     {versions.length === 0 ? <p className="card-meta">— Todavía no hay versiones: la configuración activa son los criterios por defecto de las skills.</p> : <ul className="rubric-versions">
       {versions.map(({ entry, diff }) => <li key={entry.version}>
         <div className="rubric-version-head">
