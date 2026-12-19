@@ -1,7 +1,8 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
 branch: ci/engine-deploy-workflow
+pr: 281
 touches: .github/workflows/engine-deploy.yml, sites/engine/wrangler.toml, .gitignore, docs/OWNER_GUIDE.md, docs/STATUS.md
 date: 2026-12-19
 ---
