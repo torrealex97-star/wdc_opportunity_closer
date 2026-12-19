@@ -9,8 +9,7 @@ import asyncio
 import json
 
 import pytest
-
-import career.connectors as connectors
+from career import connectors
 from career.connectors import FreeHire, ProviderError
 from career.models import SearchQuery
 from career.pipeline import normalize

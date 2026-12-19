@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.apify_trial import adapt_input, events, launch_card, portals  # noqa: E402
+from scripts.apify_trial import adapt_input, events, launch_card, portals
 
 
 def test_catalogo_real_se_lee_entero():

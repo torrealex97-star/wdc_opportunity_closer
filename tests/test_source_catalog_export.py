@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from export_source_catalog import ENGINE_CODE_OF_PANEL, OUT, build  # noqa: E402
+from export_source_catalog import ENGINE_CODE_OF_PANEL, OUT, build
 
 
 def _engine_codes():

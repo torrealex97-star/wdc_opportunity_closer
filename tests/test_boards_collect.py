@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 
-import boards_collect as bc  # noqa: E402
+import boards_collect as bc
 
 GH = {'jobs': [
     {'id': 1, 'title': 'Closer de ventas', 'absolute_url': 'https://job-boards.greenhouse.io/acme/jobs/1', 'location': {'name': 'Madrid, Spain'}, 'updated_at': '2026-11-20T10:00:00-05:00',
@@ -88,7 +88,7 @@ def test_all_boards_failing_is_declared_not_zero():
 
 def test_duplicate_urls_across_boards_are_sent_once():
     boards = [{'ats': 'greenhouse', 'slug': 'acme', 'name': 'Acme'}, {'ats': 'greenhouse', 'slug': 'acme', 'name': 'Acme'}]
-    report, by_source = bc.collect(boards, fetch=lambda url: GH, workers=1)
+    _, by_source = bc.collect(boards, fetch=lambda url: GH, workers=1)
     assert len(by_source['ats-greenhouse']) == 2
 
 

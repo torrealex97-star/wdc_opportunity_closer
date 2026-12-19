@@ -24,13 +24,13 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'apps' / 'api'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from career.vocabulary import fold  # noqa: E402
-from workable_collect import ROLE, SPANISH_HINT, scrub  # noqa: E402  (mismo vocabulario y mismo saneado de contacto)
+from career.vocabulary import fold
+from workable_collect import ROLE, SPANISH_HINT, scrub
 
 SOURCE = 'scrapling-web'
 FRESH_DAYS = 10
@@ -111,10 +111,10 @@ def _text(value):
 
 def parse_date(value):
     try:
-        dt = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        dt = datetime.fromisoformat(str(value))
     except (TypeError, ValueError):
         return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def location_of(post):
@@ -133,7 +133,7 @@ def location_of(post):
 
 def candidate_from(post, url, now=None):
     """(candidato, motivo). Nunca inventa: sin título, empresa, rol, fecha vigente o texto en español -> (None, motivo)."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     title, company = _text(post.get('title')), _text(post.get('hiringOrganization'))
     if not title or not company:
         return None, 'sin título o empresa'
@@ -188,7 +188,7 @@ def run_site(name, site, fetch, sleep=time.sleep, pause=PAUSE_SECONDS, limit=MAX
 def post_ingest(url, token, candidates, note):
     body = json.dumps({'source': SOURCE, 'via': 'scrapling', 'candidates': candidates, 'note': note}).encode()
     request = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {token}'})
-    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - URL fijada por el operador
+    with urllib.request.urlopen(request, timeout=60) as response:
         return json.loads(response.read())
 
 

@@ -8,9 +8,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'apps/api'))
 
-from career import connectors  # noqa: E402
-from career.connectors import ProviderError, WeRemoto  # noqa: E402
-from career.pipeline import normalize  # noqa: E402
+from career import connectors
+from career.connectors import ProviderError, WeRemoto
+from career.pipeline import normalize
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'weremoto'
 LISTA = (FIXTURES / 'lista.html').read_text(encoding='utf-8')

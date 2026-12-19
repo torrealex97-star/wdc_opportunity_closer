@@ -56,7 +56,8 @@ def render(rows: list[dict]) -> str:
         'export const COMPANY_PAGES_SEED: readonly CompanyPageSeed[] = [',
     ]
     for row in rows:
-        lines.append('  { slug: %s, name: %s, monitoring: %s, url: %s },' % tuple(json.dumps(row[k], ensure_ascii=False) for k in ('slug', 'name', 'monitoring', 'url')))
+        slug, name, monitoring, url = (json.dumps(row[k], ensure_ascii=False) for k in ('slug', 'name', 'monitoring', 'url'))
+        lines.append(f'  {{ slug: {slug}, name: {name}, monitoring: {monitoring}, url: {url} }},')
     lines += ['];', '']
     return '\n'.join(lines)
 

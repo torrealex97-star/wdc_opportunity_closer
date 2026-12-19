@@ -7,12 +7,13 @@ import asyncio
 import json
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+
 import httpx
 from career.connectors import REGISTRY, JobToday
-from career.sources import CATALOG
 from career.source_strategy import actor_matches
+from career.sources import CATALOG
 
 QUERIES = {'laborum': 'bumeran', 'europe-language': 'europe language jobs',
            'linkedin-posts': 'linkedin posts', 'facebook': 'facebook posts',
@@ -54,7 +55,7 @@ async def audit_jobtoday_slugs(client):
 
     async def check(connector):
         async with semaphore:
-            record = {'checked_at': datetime.now(timezone.utc).isoformat(), 'url': connector.url,
+            record = {'checked_at': datetime.now(UTC).isoformat(), 'url': connector.url,
                       'status': 'ok', 'canonical_url': connector.url, 'http_status': None}
             try:
                 response = await client.get(connector.url, follow_redirects=False,
@@ -74,7 +75,7 @@ async def audit_jobtoday_slugs(client):
             print(connector.code, record['status'], record['canonical_url'], flush=True)
             return connector.code, record
 
-    return {'checked_at': datetime.now(timezone.utc).isoformat(),
+    return {'checked_at': datetime.now(UTC).isoformat(),
             'slugs': dict(await asyncio.gather(*(check(c) for c in REGISTRY.values() if isinstance(c, JobToday))))}
 
 async def main(only=None):
@@ -87,7 +88,7 @@ async def main(only=None):
                 return response.json()['data']
         async def audit(row):
             code, name, _, _, link, _ = row
-            record = {'checked_at': datetime.now(timezone.utc).isoformat(), 'candidates': [], 'status': 'not_found'}
+            record = {'checked_at': datetime.now(UTC).isoformat(), 'candidates': [], 'status': 'not_found'}
             try:
                 base = QUERIES.get(code, name.split(' · ')[0].split(' / ')[0])
                 queries = list(dict.fromkeys([base, *SWEEP.get(code, [])]))

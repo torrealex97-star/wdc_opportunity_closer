@@ -42,7 +42,8 @@ def test_funnel_uses_fetched_from_daily_run_and_snapshot_is_idempotent(api):
     add('embudo-uno')
     run = client.post('/v1/collection/refresh', json={}).json()['latest']
     assert run['day']
-    from career import collection, funnel as funnel_module
+    from career import collection
+    from career import funnel as funnel_module
     collection.progress(run['id'], 'org-test', 'himalayas', fetched=12, accepted=1)
     collection.progress(run['id'], 'org-test', 'himalayas', status='completed')
     assert funnel_module.save_snapshot('org-test', run['id']) is True
