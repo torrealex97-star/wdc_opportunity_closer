@@ -1,7 +1,8 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
 branch: docs/status-pasada-real-20261219
+pr: 282
 touches: docs/STATUS.md
 date: 2026-12-19
 ---
