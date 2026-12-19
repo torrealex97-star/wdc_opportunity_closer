@@ -1455,19 +1455,31 @@ textarea{width:100%;border:1px solid var(--line);border-radius:7px;padding:11px 
 [data-testid="alerts-panel"] .stat-strip,
 [aria-label="Alumnas"]>.stat-strip,
 [data-testid="voice-limits"]>.stat-strip,
-.student-progress>.stat-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin:14px 0 22px}
+.student-progress>.stat-strip,
+.practice-settings>.stat-strip,
+.users-panel>.stat-strip,
+.emails-tab .stat-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin:14px 0 22px}
 [data-testid="alerts-panel"] .stat-strip>*,
 [aria-label="Alumnas"]>.stat-strip>*,
 [data-testid="voice-limits"]>.stat-strip>*,
-.student-progress>.stat-strip>*{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--sheet);min-width:0;font-size:11.5px;line-height:1.35;box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
+.student-progress>.stat-strip>*,
+.practice-settings>.stat-strip>*,
+.users-panel>.stat-strip>*,
+.emails-tab .stat-strip>*{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--sheet);min-width:0;font-size:11.5px;line-height:1.35;box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
 [data-testid="alerts-panel"] .stat-strip strong,
 [aria-label="Alumnas"]>.stat-strip strong,
 [data-testid="voice-limits"]>.stat-strip strong,
-.student-progress>.stat-strip strong{display:flex;align-items:center;gap:6px;margin:0;font-family:var(--font-display);font-size:30px;font-weight:600;line-height:1;color:var(--ink)}
+.student-progress>.stat-strip strong,
+.practice-settings>.stat-strip strong,
+.users-panel>.stat-strip strong,
+.emails-tab .stat-strip strong{display:flex;align-items:center;gap:6px;margin:0;font-family:var(--font-display);font-size:30px;font-weight:600;line-height:1;color:var(--ink)}
 .student-progress>.stat-strip strong svg{color:var(--accent)}
 [data-testid="alerts-panel"] .stat-strip .card-meta,
 [aria-label="Alumnas"]>.stat-strip .card-meta,
-.student-progress>.stat-strip .card-meta{grid-column:1/-1;margin:0}
+.student-progress>.stat-strip .card-meta,
+.practice-settings>.stat-strip .card-meta,
+.users-panel>.stat-strip .card-meta,
+.emails-tab .stat-strip .card-meta{grid-column:1/-1;margin:0}
 [data-testid="sources-kpis"]{grid-template-columns:repeat(3,minmax(0,1fr))}
 .source-dashboard .dash-kpi strong{font-size:30px;line-height:1.05}
 .source-dashboard .dash-kpi.is-money{background:linear-gradient(135deg,var(--sage-soft),var(--sheet) 70%)}
@@ -1519,6 +1531,51 @@ textarea{width:100%;border:1px solid var(--line);border-radius:7px;padding:11px 
 .student-progress .kv dd{font-family:var(--font-display);font-size:24px;line-height:1.1;margin-top:4px}
 [data-surface="admin"] .empty,
 .student-progress .empty{padding:18px 20px;border:1px dashed var(--line);border-radius:14px;background:var(--sheet)}
+/* --- Pasada visual de Correos, Criterios y Usuarios (2026-12-19): tarjetas, filtros y gráficos. Solo tokens. --- */
+.emails-tab{min-width:0}
+.email-health>*{min-width:0}
+.email-log{min-width:0}
+.email-log>.table-wrap{max-width:100%}
+.dash-filter-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin:0 0 14px}
+.filter-chips{display:flex;flex-wrap:wrap;gap:6px}
+.filter-chips button{min-height:34px;padding:5px 11px;border-radius:999px;font-size:11px;gap:5px}
+.filter-chips button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.filter-chip-count{font-size:10px;color:var(--secondary);font-variant-numeric:tabular-nums}
+.filter-chips button[aria-pressed=true] .filter-chip-count{color:var(--accent)}
+.dash-filter-bar label{margin:0;flex:1 1 220px;min-width:0;gap:4px;font-size:11px}
+.dash-filter-bar input{min-height:38px;padding:8px 10px;font-size:12px}
+.filter-count{font-size:11px;color:var(--secondary);white-space:nowrap;margin-left:auto}
+.rubric-room-tabs{display:flex;flex-wrap:wrap;gap:4px 6px;margin:16px 0 8px;border-bottom:1px solid var(--line);padding-bottom:0}
+.rubric-room-tabs button{border:1px solid transparent;border-bottom:0;background:transparent;color:var(--secondary);padding:8px 13px;min-height:38px;border-radius:10px 10px 0 0;font-size:12px}
+.rubric-room-tabs button:hover{background:var(--inset)}
+.rubric-room-tabs button.is-active{background:var(--sheet);border-color:var(--line);color:var(--accent);box-shadow:inset 0 2px 0 var(--accent)}
+.practice-settings .rubric-wrap{margin-top:16px;border:1px solid var(--line);border-radius:14px;background:var(--sheet)}
+.practice-settings .rubric-bant{padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--sheet)}
+.rubric-priority{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--sheet)}
+.rubric-priority-index{border:1px solid var(--line);background:var(--accent-soft);color:var(--accent)}
+.rubric-versions>li{padding:14px 16px;border-radius:12px;background:var(--sheet);box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
+.rubric-weight-chart,.email-health-chart,.users-role-chart{display:grid;gap:10px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--sheet);min-width:0;box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
+.rubric-weight-chart{margin:14px 0 16px}
+.rubric-weight-chart>div,.email-health-chart>div,.users-role-chart>div{display:grid;gap:2px}
+.rubric-weight-chart h3,.email-health-chart h3,.users-role-chart h2{margin:0;font-family:var(--font-display);font-size:22px;font-weight:600;line-height:1.15;color:var(--ink)}
+.rubric-weight-chart>.card-meta,.email-health-chart>.card-meta{margin:0;font-size:11px}
+.rubric-weight-bars,.email-chart-bars,.users-role-bars{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.rubric-weight-row,.email-chart-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:baseline;font-size:11.5px;line-height:1.4;color:var(--secondary)}
+.rubric-weight-row b,.email-chart-row b{font-size:11px;font-weight:600;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.rubric-weight-track,.email-chart-track{grid-column:1/-1;display:block;height:8px;border-radius:99px;background:var(--inset);overflow:hidden}
+.rubric-weight-track span,.email-chart-track span{display:block;height:100%;border-radius:99px;background:var(--accent)}
+.email-health-kpis .dash-kpi{padding:16px;box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
+.email-health-kpis .dash-kpi strong{font-family:var(--font-display);font-size:34px;line-height:1;font-weight:600;overflow-wrap:anywhere}
+.email-health-kpis .dash-kpi p{font-size:11px;line-height:1.45;color:var(--secondary)}
+.email-health-kpis .dash-kpi .eyebrow{color:var(--secondary);font-size:9px;line-height:1.5}
+.email-flow-stats{margin-bottom:18px}
+.users-top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:16px;align-items:start;margin-bottom:16px}
+.users-invite{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,170px) auto;align-items:end;gap:12px;margin:0}
+.users-readonly{padding:16px 18px;border:1px dashed var(--line);border-radius:14px;background:var(--sheet)}
+.users-role-row{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:11.5px;color:var(--secondary)}
+.users-role-row b{min-width:1ch;font-family:var(--font-display);font-size:20px;font-weight:600;line-height:1;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.users-role-track{display:block;height:8px;border-radius:99px;background:var(--inset);overflow:hidden}
+.users-role-track span{display:block;height:100%;border-radius:99px;background:var(--accent)}
 @media(max-width:1350px){.source-card>.health-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){[data-testid="sources-kpis"]{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){
@@ -1531,4 +1588,15 @@ textarea{width:100%;border:1px solid var(--line);border-radius:7px;padding:11px 
   .source-card>.health-card-grid{grid-template-columns:1fr}
   .health-info-row{grid-template-columns:1fr}
   .dash-hero .hero-figure{align-items:flex-start;padding:8px 12px}
+}
+@media(max-width:900px){.users-top{grid-template-columns:1fr}}
+@media(max-width:760px){
+  .dash-filter-bar .filter-count{margin-left:0}
+  .email-health-kpis .dash-kpi strong{font-size:28px}
+  .users-invite{grid-template-columns:1fr}
+  .users-role-row{grid-template-columns:96px minmax(0,1fr) auto}
+}
+@media(max-width:560px){
+  .dash-filter-bar label{flex-basis:100%}
+  .email-health-chart,.rubric-weight-chart,.users-role-chart{padding:14px}
 }
