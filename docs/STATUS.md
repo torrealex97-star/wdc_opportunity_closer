@@ -1,3 +1,10 @@
+## Pasada real del motor gratuito: 29/30 fuentes dando ofertas (96,7 %) — 2026-12-19
+
+- **Pasada real** (*verified*, `POST /api/collect?scope=free`): `run-cbace112-7fd6-4e54-a5c2-5c682affc9b2`, de 2026-12-19T15:12:55Z a 2026-12-19T15:14:45Z (110,7 s), HTTP 200. **30/30 fuentes medidas (cobertura 100 %), 29/30 dando al menos una oferta cualificada = 96,7 %** (> 80 %); único cero `remoteok` (0 cualificadas, `completed`); 0 fallos y sin errores D1 (`D1_ERROR` ausente, `d1_reintentos: 0`).
+- **Relectura de hoy del motor** (*verified*, `GET /api/status` → HTTP 200 en 5,5 s): `latest_run` es `run-cbace112-7fd6-4e54-a5c2-5c682affc9b2`, `day: 2026-12-19`, `status: completed`, `phase: done`; 30 fuentes, 30 `completed`, 29 con `cualificadas > 0` (96,7 %), ninguna sin medir; el único cero es `remoteok`; `d1_reintentos: 0` y sin `D1_ERROR` en la respuesta.
+- **Registro relacionado**: el ciclo diario automático del 12:31 UTC (`run-0d203124-e781-4a83-bd2e-859eeca00752`) dio la misma cifra (96,7 %, 29/30, `remoteok` a cero) en `docs/ops/CICLO_DIARIO.md` y `docs/ops/REGISTRO_FUENTES.md`.
+- **Límites** (*verified*): no se relanzó la recogida para esta anotación; la cifra se confirma leyendo `/api/status`. El cero de `remoteok` es real y está justificado como NO_DEMAND en `docs/ops/REGISTRO_FUENTES.md`. No se tocaron D1, Supabase, datos ni los cambios sin confirmar de otras sesiones en `sites/engine/worker.js` y `tests/engine/` del árbol principal.
+
 ## Despliegue de dashboards y verificación en producción — 2026-12-19 (tarde)
 
 - **Commit y push**: `061a6c7` feat(web) + merge `3f8aaa0` con `origin/main` (incluye la PR #280 del motor; no se incluyeron los 5 archivos locales del motor ajenos). Push `3db2eed..3f8aaa0` a `main`.
