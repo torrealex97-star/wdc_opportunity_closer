@@ -1,3 +1,11 @@
+## Despliegue de dashboards y verificación en producción — 2026-12-19 (tarde)
+
+- **Commit y push**: `061a6c7` feat(web) + merge `3f8aaa0` con `origin/main` (incluye la PR #280 del motor; no se incluyeron los 5 archivos locales del motor ajenos). Push `3db2eed..3f8aaa0` a `main`.
+- **Despliegue** (*verified*): [Web deploy run 50510164654](https://github.com/torrealex97-star/wdc_opportunity_closer/actions/runs/50510164654) **success** en 1m12s; Worker `closer-web` versión `3ae4de2e-c3b9-4173-a3da-9d8c7d0a541e`; `https://app.womendigitalclosers.com/BUILD_ID` = `j1za_-L5j2GF5lcK6_h5c`, idéntico al build del workflow. El CSS servido `/_next/static/chunks/24tmi3ul42386.css` tiene SHA-256 `8f5d59b1089932e72f1d8e5cd29f8b747062955e257952c88819285fd373a416`, idéntico al local, y contiene `hero-free-bar`, `health-card-grid` y `practice-room-tab`.
+- **Rutas públicas** (*verified*): `/` → 307 a `/alumna`; `/admin` y `/alumna` → 200; `/api/admin/session` → `{"configured":true,"authenticated":false}`; POST `/api/backend/opportunities/search` sin sesión → 401. Playwright real sin interceptar: `/admin` y `/alumna` a 1280 y 390 con 0 desbordes, 0 errores de consola y 0 peticiones fallidas.
+- **Pantallas del panel** (*tested*, activos reales de producción + API local simulada): sin credenciales de Supabase Auth del propietario en este entorno no se abrió una sesión real contra Supabase de producción; se cargaron HTML/JS/CSS reales del dominio y se redirigieron las llamadas `/api/*` al servidor local con mocks (sin escrituras a producción). A 1280 y 390: Resumen, Fuentes, APIs, Alumnas, Recogida y reglas, Empresas, Resultados por fuente y Voz dieron `overflow=0`, 0 errores de consola, 0 `pageerror` y 0 peticiones fallidas; la ficha de Progreso se abrió como modal y también dio `overflow=0` en documento y diálogo, sin errores.
+- **Límites**: no verificado con datos reales de producción ni con una sesión real de operador; hace falta un login del propietario para validar las cifras reales de esas pantallas. El CI «Quality» de `3f8aaa0` seguía en ejecución al cerrar esta comprobación.
+
 ## Pasada visual de dashboards y recorte de texto — 2026-12-19 (tarde)
 
 - **Petición**: «Hay muchos dashboards poco visuales y mucho texto, soluciónalo».
