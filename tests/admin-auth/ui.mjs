@@ -28,6 +28,8 @@ await step('login y Resumen: contador del objetivo, pendientes y siguiente paso'
   assert.equal(await exceptionsCard.locator('b').innerText(), '0', 'en el mock no hay excepciones humanas');
   // Las dos colas se declaran por separado: el total esconde cuál tiene trabajo si no se desglosa.
   assert.match(await exceptionsCard.innerText(), /0 del motor · 0 de fuentes externas/);
+  const freeSources = page.getByTestId('summary-free-sources'); await freeSources.waitFor();
+  assert.match((await freeSources.innerText()).replace(/\s+/g, ' '), /66,7 % \(2\/3\) · no supera el 80 %/, 'el objetivo de gratuitas se ve en el Resumen con su cifra real');
   assert.ok(await page.getByText(/1 fuente\(s\) fallan/).isVisible());
   assert.equal(await page.getByText(/sin revisar/).count(), 0, 'el resumen ya no pide revisar borradores a mano');
 });
@@ -204,6 +206,12 @@ await step('Voz: sección propia con topes, cascada del más barato al más caro
   assert.equal((await page.getByTestId('voice-limits').getByText('Sin clave').count()), 4, 'sin claves, cada proveedor dice «Sin clave», no «0»');
   assert.match(await page.getByTestId('voice-chosen').innerText(), /Ningún proveedor disponible: guarda una clave en APIs/);
   await page.getByTestId('voice-limits').getByRole('button', { name: 'APIs', exact: true }).click(); await page.getByRole('heading', { name: 'APIs y conexiones.' }).waitFor();
+  const health = page.getByTestId('platform-health'); await health.getByTestId('platform-free').waitFor({ timeout: 15000 });
+  assert.match(await health.getByTestId('platform-free').innerText(), /66,7 % · 2\/3/, 'salud técnica: fuentes gratuitas con su cifra');
+  assert.match(await health.getByTestId('platform-kpis').innerText(), /205\.672 \/ 425\.000 escrituras del mes/, 'cuota de escritura real');
+  assert.match(await health.getByTestId('platform-gaps').innerText(), /p50\/p95\/p99/, 'los huecos de latencia se declaran');
+  if (!(await health.locator('details').evaluate(el => el.open))) await health.locator('details summary').click();
+  await health.getByTestId('platform-checks').getByText('Supabase Auth', { exact: true }).waitFor();
   await page.getByLabel('Clave de ElevenLabs (voz)').waitFor(); await page.getByLabel('Clave de Deepgram (voz)').waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   await openTab(page, 'summary');
@@ -644,6 +652,8 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   await alumna.goto(BASE + '/'); await alumna.getByRole('button', { name: 'Mi progreso' }).click(); await alumna.getByRole('heading', { name: 'Tu progreso.' }).waitFor();
   await alumna.locator('.stat-strip').waitFor();
   const strip = await alumna.locator('.stat-strip').innerText(); assert.match(strip, /1\s*prácticas/); assert.match(strip, /72\s*nota media/);
+  await alumna.getByTestId('saved-offers').waitFor(); assert.match(strip, /\d+\s*guardadas en este navegador/, 'las guardadas locales se muestran con su etiqueta');
+  assert.match(await alumna.getByTestId('applications-gap').innerText(), /Tiempos por etapa: no medidos/);
   // La formación cuenta cursos: el repaso aprobado (4/4) deja Onboarding como aprobado, no «estudiado».
   assert.match(await alumna.locator('.student-progress .plain-list li', { hasText: 'Onboarding' }).innerText(), /Aprobado/);
   await alumna.getByTestId('this-week').waitFor(); const week = await alumna.getByTestId('this-week').innerText(); assert.match(week, /Completar 3 prácticas en la sala · \d\/3/); assert.match(week, /Enviar 5 candidaturas · \d\/5/); assert.ok(!/sin practicar/.test(week), 'una práctica de hoy no avisa de inactividad');
@@ -661,6 +671,7 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   await board.getByTestId('followup').waitFor(); assert.match(await board.getByTestId('followup').innerText(), /Pendientes de acompañar|por acompañar/, 'la tarjeta de acompañamiento existe');
   assert.match(await board.getByTestId('retention').innerText(), /Elige 30 o 90 días/, 'con 7 días no se mide la retención');
   assert.match(await board.innerText(), /Respuesta de las empresas[\s\S]*Tasa de respuesta\s*100 %/); await board.getByTestId('refer').waitFor();
+  await board.getByTestId('placement-gap').waitFor(); assert.match(await board.getByTestId('placement-gap').innerText(), /No se mide todavía/);
   if (process.env.SHOT3) await board.screenshot({ path: process.env.SHOT3 });
   assert.match(await board.getByRole('heading', { level: 2 }).first().innerText(), /\d+ de \d+ han practicado/, 'el titular dice la conclusión');
   await page.setViewportSize({ width: 390, height: 844 });

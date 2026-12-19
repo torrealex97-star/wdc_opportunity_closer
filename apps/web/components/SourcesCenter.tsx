@@ -233,7 +233,7 @@ export default function SourcesCenter({ sources, external = [], paused = [], eng
       <article className="dash-kpi"><span className="eyebrow">DE PAGO ACTIVAS</span><strong>{paidActive}</strong><p>{paidActive ? [...PAID].filter(id => keys.has(id)).map(id => PROVIDER_NAMES[id] ?? id).join(' · ') : 'Ningún proveedor de pago configurado.'}</p></article>
       <article className="dash-kpi"><span className="eyebrow">CON FALLO</span><strong>{engineDown ? '—' : rows.filter(failed).length}</strong><p>{engineDown ? 'Sin datos del motor en esta consulta.' : 'La causa está en la fila; una caída no oculta las demás.'}</p></article>
       <article className="dash-kpi is-money"><span className="eyebrow">GASTO DEL MES</span><strong>{summaryError ? '—' : spendTotal === null ? '—' : usd(spendTotal)}</strong><p>{summaryError ? summaryError : spendCap === null ? 'Sin tope legible: no se lanza gasto nuevo.' : `Tope ${usd(spendCap)} · ${spend.map(item => `${PROVIDER_NAMES[item.id] ?? item.id} ${usd(item.spent)}`).join(' · ') || 'sin proveedores de pago configurados'}`}</p></article>
-      <article className="dash-kpi"><span className="eyebrow">APROBADAS POR DÓLAR</span><strong>—</strong><p>Se calcula en «Resultados por fuente» con las candidaturas reales; aquí no se estima.</p></article>
+      <article className="dash-kpi" data-testid="sources-last-run"><span className="eyebrow">ÚLTIMA RECOGIDA</span><strong>{engineDown ? '—' : engine?.last_run?.day ?? '—'}</strong><p>{engineDown ? 'Sin datos del motor en esta consulta.' : engine?.last_run ? `${RUN[engine.last_run.status] ?? engine.last_run.status ?? 'sin estado'}` : 'El motor no informa de ninguna pasada.'}</p></article>
     </div>
 
     <div className="sources-hub">

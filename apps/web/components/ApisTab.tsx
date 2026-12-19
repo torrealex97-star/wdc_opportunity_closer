@@ -6,6 +6,7 @@ import { providerBreakdown, providerTotals, type SourceRow } from '../lib/source
 import SpendControl from './SpendControl';
 import WaterfallPanel from './WaterfallPanel';
 import SourceSample from './SourceSample';
+import PlatformHealth from './PlatformHealth';
 
 type Connection = { provider: string; name: string; configured: boolean; last4: string | null; updated_by: string | null; updated_at: string | null; last_test_at: string | null; last_test_ok: boolean | null; last_test_detail: string | null };
 import { dateTime as fmt, dec } from '../lib/fmt';
@@ -67,6 +68,7 @@ export default function ApisTab({ owner, onSessionLost }: { owner: boolean; onSe
   }
   return <section aria-label="APIs y conexiones">
     <p className="card-meta" style={{ marginTop: 0, marginBottom: 20, maxWidth: 760 }}>Las claves se guardan cifradas en el servidor y no vuelven al navegador: solo ves los últimos 4 caracteres. Guardar una clave no gasta nada. «Probar» usa la comprobación más barata de cada proveedor: en las APIs oficiales es gratis; en Bright Data, ZenRows y ScrapingBee hace <strong>una</strong> petición real (~0,0015–0,002 USD) porque no hay endpoint de cuenta que valide la zona, y la ficha lo avisa. El motor solo usa un proveedor de pago cuando lo ordenas y hay tope.</p>
+    <PlatformHealth onSessionLost={onSessionLost} />
     <WaterfallPanel owner={owner} onSessionLost={onSessionLost} />
     <SpendControl owner={owner} onSessionLost={onSessionLost} />
     <SourceSample onSessionLost={onSessionLost} />

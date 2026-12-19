@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Award, Flame, LoaderCircle, RotateCw } from 'lucide-react';
+import { Award, Bookmark, Flame, LoaderCircle, RotateCw } from 'lucide-react';
 import { REVIEW_REFS } from './trainingRefs';
 import { TRAINING_COURSES } from '../lib/trainingCourses';
 import { DEFAULT_CURRICULUM, TOTAL_LESSONS } from '../lib/trainingCurriculum';
@@ -10,6 +10,7 @@ import type { AppFunnel, Mastery, XpResult } from '../lib/studentMetrics';
 import type { DirectReview, Goal, IdleNudge } from '../lib/studentRetention';
 import { AXIS_LABELS } from '../lib/practiceAxes';
 import { MIN_AXIS_SAMPLES } from '../lib/nextPractice';
+import { SAVED_OFFERS_KEY } from '../lib/studentLocalData';
 
 // Progreso de la alumna (adaptado del panel «Mis métricas» de closer-ai-coach): solo datos reales de su actividad.
 // Un periodo sin datos es «—», nunca 0; una carga fallida no se pinta como vacío; cada gráfico trae su tabla.
@@ -65,6 +66,9 @@ export default function StudentProgress({ endpoint = '/api/student/progress', au
   const coach = audience === 'coach';
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const [state, setState] = useState<State>({ kind: 'loading' });
+  // Guardadas: viven SOLO en el navegador de la alumna (localStorage). En la ficha de coaching no se
+  // leen: serían las del navegador de quien acompaña, no las suyas.
+  const [savedOffers, setSavedOffers] = useState<number | null>(null);
   const seq = useRef(0);
   const load = useCallback((period: number) => {
     const mine = ++seq.current; setState({ kind: 'loading' });
@@ -77,6 +81,20 @@ export default function StudentProgress({ endpoint = '/api/student/progress', au
     }).catch(() => { if (mine === seq.current) setState({ kind: 'error', message: 'No se pudo conectar. Revisa tu conexión.' }); });
   }, [endpoint]);
   useEffect(() => { load(days); }, [days, load]);
+  useEffect(() => {
+    if (coach) { setSavedOffers(null); return; }
+    const read = () => {
+      try {
+        const raw = window.localStorage.getItem(SAVED_OFFERS_KEY);
+        if (raw === null) { setSavedOffers(0); return; }
+        const parsed: unknown = JSON.parse(raw);
+        setSavedOffers(Array.isArray(parsed) ? parsed.filter(id => typeof id === 'string').length : null);
+      } catch { setSavedOffers(null); }
+    };
+    read();
+    window.addEventListener('storage', read);
+    return () => window.removeEventListener('storage', read);
+  }, [coach]);
   const copy = heading ?? DEFAULT_HEADING[coach ? 'coach' : 'student'];
 
   return <section aria-label={coach ? 'Progreso de la alumna' : 'Tu progreso'} className="student-progress">
@@ -87,7 +105,7 @@ export default function StudentProgress({ endpoint = '/api/student/progress', au
       ? <div className="empty"><h3>La sesión del panel ha caducado.</h3><p>Vuelve a entrar en el panel para leer esta ficha.</p></div>
       : <div className="empty"><h3>Entra con tu cuenta para guardar tu progreso.</h3><p>Puedes practicar y estudiar igualmente, pero solo queda registrado si has iniciado sesión.</p><a className="primary" href="/alumna">Iniciar sesión</a></div>)}
     {state.kind === 'error' && <div className="alert error" role="alert"><span>{state.message}</span><button onClick={() => load(days)}><RotateCw size={14} /> Reintentar</button></div>}
-    {state.kind === 'ready' && <Ready progress={state.progress} metrics={state.metrics} retention={state.retention} coach={coach} />}
+    {state.kind === 'ready' && <Ready progress={state.progress} metrics={state.metrics} retention={state.retention} coach={coach} savedOffers={savedOffers} />}
   </section>;
 }
 
@@ -106,7 +124,7 @@ function ThisWeek({ retention: r, coach }: { retention: Retention; coach: boolea
     <p className="card-meta">Los objetivos son una guía para coger ritmo, no una evaluación.</p></article>;
 }
 
-function Ready({ progress: p, metrics, retention, coach }: { progress: Progress; metrics: Metrics | null; retention: Retention | null; coach: boolean }) {
+function Ready({ progress: p, metrics, retention, coach, savedOffers }: { progress: Progress; metrics: Metrics | null; retention: Retention | null; coach: boolean; savedOffers: number | null }) {
   const empty = !p.lifetime.practice.count && !p.lifetime.training.modules.length && !p.lifetime.training.examBest;
   return <>
     {p.truncated && <p className="card-meta" role="status">Tienes tanta actividad que solo se han leído los últimos 5.000 movimientos: los totales pueden quedarse cortos.</p>}
@@ -116,6 +134,7 @@ function Ready({ progress: p, metrics, retention, coach }: { progress: Progress;
       <span><strong>{dash(p.practice.best)}</strong>mejor nota</span>
       <span><strong>{int(p.sessions)}</strong>entradas</span>
       <span><strong><Flame size={14} aria-hidden="true" /> {int(p.streak.current)}</strong>{p.streak.current === 1 ? 'día seguido' : 'días seguidos'} (mejor racha: {int(p.streak.best)})</span>
+      {!coach && <span data-testid="saved-offers"><strong><Bookmark size={14} aria-hidden="true" /> {savedOffers === null ? '—' : int(savedOffers)}</strong>guardadas en este navegador</span>}
     </div>
     {metrics && <Level xp={metrics.xp} />}
     {empty && <div className="empty"><h3>{coach ? 'Todavía no hay actividad.' : 'Aún no hay actividad.'}</h3><p>{coach ? 'No ha hecho ninguna práctica ni repasado un módulo todavía. Los totales de arriba son ceros reales.' : 'Haz tu primera práctica en la sala o repasa un módulo de Formación y aquí verás tu evolución.'}</p></div>}
@@ -143,13 +162,14 @@ function Ready({ progress: p, metrics, retention, coach }: { progress: Progress;
         {metrics.mastery.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th scope="col">Escenario</th><th scope="col" className="num">Veces</th><th scope="col" className="num">Media</th><th scope="col" className="num">Mejor</th></tr></thead>
           <tbody>{metrics.mastery.map(m => <tr key={m.ref}><th scope="row">{scenarioById(m.ref)?.title ?? m.ref}</th><td className="num">{m.count}</td><td className="num">{m.avg}</td><td className="num">{m.best}</td></tr>)}</tbody></table></div>
           : <p className="card-meta">— Aún no hay prácticas con nota.</p>}</article>}
-      {metrics && <article className="progress-card"><h2>Mis candidaturas</h2>
+      {metrics && <article className="progress-card"><h2>{coach ? 'Sus candidaturas' : 'Mis candidaturas'}</h2>
         {metrics.applications ? <><p className="card-meta">{coach ? 'Lo que ha anotado ella' : 'Lo que has anotado tú'}: la app no recibe las respuestas de las empresas.</p>
           <dl className="kv"><div><dt>Enviadas</dt><dd>{metrics.applications.sent}</dd></div><div><dt>Con respuesta</dt><dd>{metrics.applications.responded}</dd></div>
             <div><dt>Tasa de respuesta</dt><dd>{metrics.applications.responseRate === null ? '— (aún no has enviado ninguna)' : `${metrics.applications.responseRate} %`}</dd></div>
             <div><dt>Entrevistas</dt><dd>{metrics.applications.interviews}</dd></div><div><dt>Ofertas</dt><dd>{metrics.applications.offers}</dd></div></dl>
           {metrics.applications_truncated && <p className="card-meta" role="status">Tienes más de 10.000 candidaturas anotadas: estas cifras son parciales.</p>}</>
-          : <p className="card-meta">— {coach ? 'No se pudieron leer sus candidaturas ahora mismo.' : 'No se pudieron leer tus candidaturas ahora mismo.'}</p>}</article>}
+          : <p className="card-meta">— {coach ? 'No se pudieron leer sus candidaturas ahora mismo.' : 'No se pudieron leer tus candidaturas ahora mismo.'}</p>}
+        <p className="card-meta" data-testid="applications-gap">{coach ? 'Guardadas: — no disponible en esta ficha; viven solo en el navegador de la alumna.' : 'Las guardadas viven solo en este navegador y no cuentan como candidaturas.'} Tiempos por etapa: no medidos (solo se guarda el estado actual y la fecha del último cambio).</p></article>}
       <article className="progress-card"><h2><Award size={16} aria-hidden="true" /> Logros</h2>
         <ul className="achievements">{p.lifetime.achievements.map(a => <li key={a.id} data-on={a.unlocked}><strong>{a.label}</strong><br /><small>{a.unlocked ? 'Conseguido' : 'Por conseguir'}</small></li>)}</ul></article>
     </div>

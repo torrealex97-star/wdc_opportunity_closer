@@ -1,15 +1,16 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowRight, LoaderCircle, RefreshCcw, ServerCrash, Wallet } from 'lucide-react';
-import { int, usd } from '../lib/fmt';
+import { int, pct as fmtPct, usd } from '../lib/fmt';
 import { studentQuery, type StudentQuery } from '../lib/studentQuery';
+import { summarizeFreeSources } from '../lib/platformHealth';
 
 // Resumen: una pantalla, una pregunta — «¿vamos a llegar y qué toco ahora?». Objetivo + 3 cifras + cola +
 // cómo mucho 3 acciones. El centro de mando, la misión, el control de fuentes y el reparto del catálogo
 // viven en Fuentes: son tablas por fuente, no la decisión del día (propuesta del panel, incremento 2).
 export const TARGET_CLOSERS_ES = 20;
 // Solo lo que esta pantalla lee: la tabla por fuente y el reparto del catálogo viven en Fuentes.
-type Overview = { external?: { pending: number; counts?: Record<string, number> | null }; engine: Record<string, unknown> | null; engine_reason?: 'allowance' | 'timeout' | 'down' | null; sources: Array<{ code: string; name: string; run_status: string | null }> };
+type Overview = { external?: { pending: number; counts?: Record<string, number> | null }; engine: Record<string, unknown> | null; engine_reason?: 'allowance' | 'timeout' | 'down' | null; free_sources?: unknown; sources: Array<{ code: string; name: string; run_status: string | null }> };
 type Student = { items: Array<{ id: string }> };
 type Go = (tab: 'inbox' | 'quick' | 'external' | 'apify' | 'review' | 'catalog' | 'sources' | 'apis' | 'engine') => void;
 
@@ -108,6 +109,7 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
   const missing = [engineCounts === null ? `motor${engineShort ? ` (${engineShort})` : ''}` : '', extCounts === null ? 'fuentes externas' : ''].filter(Boolean);
   const gap = !busy && missing.length ? `sin datos: ${missing.join(' y ')}` : '';
   const failed = overview?.sources.filter(s => s.run_status === 'failed') ?? [];
+  const free = summarizeFreeSources(overview?.free_sources);
   const reached = visible >= TARGET_CLOSERS_ES;
   const steps: Array<{ text: string; action: string; tab: Parameters<Go>[0] }> = [];
   // Cada aviso lleva a la cola que de verdad tiene trabajo; antes siempre abría la del motor.
@@ -116,6 +118,7 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
   if (engineExceptions) steps.push({ text: `Hay ${engineExceptions} oferta(s) del motor que esperan criterio humano.`, action: 'Ver excepciones del motor', tab: 'review' });
   if (extPending > 0) steps.push({ text: `Hay ${extPending} borrador(es) de fuentes externas esperando la pasada automática (reglas + IA). No hace falta que las revises a mano.`, action: 'Clasificar ahora', tab: 'external' });
   if (failed.length) steps.push({ text: `${failed.length} fuente(s) fallan en la última recogida: ${failed.slice(0, 3).map(f => f.name).join(', ')}${failed.length > 3 ? '…' : ''}.`, action: 'Ver fuentes', tab: 'sources' });
+  if (!busy && free?.cumple === false && free.pct !== null) steps.push({ text: `Las fuentes gratuitas no superan el objetivo: ${free.dando ?? '—'}/${free.total ?? '—'} dan ofertas (${fmtPct(free.pct, 1)}). El umbral es más del 80 %.`, action: 'Ver fuentes', tab: 'sources' });
   // «No quedan ofertas por revisar» solo se puede afirmar con las DOS colas leídas y en cero: con el motor
   // caído el total es «—», y decir que no queda nada sería justo lo contrario de lo que pasa.
   if (!reached && exceptions === 0 && extPending === 0 && !!overview) steps.push({ text: 'No quedan ofertas por revisar. Para llegar al objetivo hacen falta más: lanza un actor de Apify (scraping a escala sin proxies propios) o guarda las claves de InfoJobs, Adzuna y Jooble.', action: 'Abrir Apify', tab: 'apify' });
@@ -139,6 +142,12 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
       </div>
       <div className="hero-figure"><strong>{closers ?? (busy ? '…' : '—')}</strong><span>de {TARGET_CLOSERS_ES}</span></div>
       <span className={reached ? 'status ok' : 'status'} style={{ gridColumn: '1/-1', justifySelf: 'start' }}>{!closersKnown ? (busy ? '…' : 'Sin datos') : reached ? 'Cumplido' : `Faltan ${Math.max(0, TARGET_CLOSERS_ES - visible)}`}</span>
+      <p className="card-meta" data-testid="summary-free-sources" style={{ gridColumn: '1/-1', margin: 0 }}>
+        <strong>Fuentes gratuitas dando ofertas:</strong>{' '}
+        {busy ? 'Leyendo…' : free && free.pct !== null
+          ? <><strong>{fmtPct(free.pct, 1)}</strong> ({free.dando ?? '—'}/{free.total ?? '—'}) · {free.cumple === true ? 'supera el 80 %' : free.cumple === false ? 'no supera el 80 %' : 'sin veredicto'}{free.windowPct !== null ? ` · 7 días: ${fmtPct(free.windowPct, 1)}` : ''}</>
+          : free ? <>— sin tasa{free.alerta ? `: ${free.alerta}` : ''}</> : overview ? '— el motor no publica el dato de fuentes gratuitas.' : '— sin datos del motor.'}
+      </p>
     </article>
     <div className="dash-kpis">
       <article className="dash-kpi" data-testid="kpi-exceptions">

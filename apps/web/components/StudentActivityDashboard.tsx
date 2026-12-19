@@ -59,7 +59,8 @@ export default function StudentActivityDashboard({ students, summaries, days, ap
       <article className="progress-card"><h2>Respuesta de las empresas</h2>
         {appsAvailable ? <><p className="card-meta">Candidaturas enviadas y respuestas que han anotado las propias alumnas (la app no recibe esos correos).</p>
           <dl className="kv"><div><dt>Enviadas</dt><dd>{data.sent}</dd></div><div><dt>Con respuesta</dt><dd>{data.responded}</dd></div><div><dt>Tasa de respuesta</dt><dd>{data.sent ? `${Math.round((data.responded / data.sent) * 100)} %` : '— (nada enviado)'}</dd></div></dl></>
-          : <p className="card-meta">— No se pudieron leer las candidaturas ahora mismo.</p>}</article>
+          : <p className="card-meta">— No se pudieron leer las candidaturas ahora mismo.</p>}
+        <p className="card-meta">Hueco: los tiempos por etapa no se miden; solo se guarda el estado actual y la fecha de envío.</p></article>
       <article className="progress-card" data-testid="retention"><h2>Retención</h2>
         {days >= 30 ? <><p className="card-meta">Alumnas con acceso y alta anterior al corte que han entrado o practicado en los últimos {days} días.</p>
           <dl className="kv">{[data.r30, data.r90].map(item => <div key={item.minAgeDays}><dt>Con alta de más de {item.minAgeDays} días</dt><dd>{item.pct === null ? '— (ninguna aún)' : `${item.retained} de ${item.eligible} · ${item.pct} %`}</dd></div>)}</dl></>
@@ -68,6 +69,8 @@ export default function StudentActivityDashboard({ students, summaries, days, ap
         <p className="card-meta">Sugerencia con reglas a la vista: examen superado, al menos {REFER.practices} prácticas con nota media de {REFER.avg} o más y {REFER.sent} candidaturas enviadas. La decisión es tuya; no es una evaluación de la alumna.</p>
         {data.refer.length ? <ul className="plain-list">{data.refer.slice(0, NUDGE_LIMIT).map(item => <li key={item.id}><strong>{item.email}</strong><br /><small>{item.reasons.join(' · ')}</small></li>)}</ul>
           : <p className="card-meta">{appsAvailable ? 'Ninguna cumple todavía todas las reglas.' : '— Sin poder leer las candidaturas no se puede proponer a nadie.'}</p>}</article>
+      <article className="progress-card" data-testid="placement-gap"><h2>Salida a proyecto</h2>
+        <p className="card-meta">— No se mide todavía: la app no registra si una alumna entra en un proyecto ni la fecha de inicio. «Candidatas a derivar» es una sugerencia con reglas, no un resultado. Falta registrar proyecto, fecha de inicio y origen para medir el recorrido completo y sus tiempos.</p></article>
     </div>
     </details>
   </div>;
