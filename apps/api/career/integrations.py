@@ -2,7 +2,7 @@
 import asyncio
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
@@ -10,8 +10,14 @@ from pydantic import BaseModel, Field, SecretStr
 
 from .connectors import ProviderError, fetch
 from .db import connect, now, org, uid
-from .sources import (CATALOG_BY_CODE, ConnectionInput, _save_connection, apify_request,
-                      read_token, secret_path)
+from .sources import (
+    CATALOG_BY_CODE,
+    ConnectionInput,
+    _save_connection,
+    apify_request,
+    read_token,
+    secret_path,
+)
 from .vocabulary import ALIASES as _VOCAB_ALIASES
 
 router = APIRouter(prefix="/v1")
@@ -114,8 +120,9 @@ async def check_serpapi():
     token = read_token(org(), "account-serpapi")
     if not token:
         raise HTTPException(422, "Pega tu clave de SerpApi y guarda la conexión primero")
-    from .connectors import fetch
     from urllib.parse import urlencode
+
+    from .connectors import fetch
     probe = urlencode({"engine": "google", "q": "serpapi", "api_key": token})
     try:
         data = json.loads(await fetch("https://serpapi.com/search?" + probe, ttl=0))
@@ -252,7 +259,7 @@ async def prepare(body: PrepareSource):
     if source not in CATALOG_BY_CODE:
         raise HTTPException(422, "Elige una fuente del catálogo")
     query = (CATALOG_BY_CODE[source][1].split(" · ")[0] if source != "custom" else (urlsplit(body.urls[0]).hostname if body.urls else "jobs")) + " jobs scraper"
-    from .source_strategy import audit, actor_matches
+    from .source_strategy import actor_matches, audit
     verified = [c['actor'] for c in audit().get(source, {}).get('candidates', [])]
     candidates = list(dict.fromkeys(([PREFERRED[source]] if source in PREFERRED else []) + verified))
     if source == 'facebook' and any(is_facebook_group_url(url) for url in body.urls):
@@ -291,7 +298,7 @@ async def prepare(body: PrepareSource):
             price = pricing[-1] if pricing else {}
             if price.get("pricingModel") not in {"PAY_PER_EVENT", "PRICE_PER_DATASET_ITEM"}:
                 return None  # No rental/subscription or open-ended compute in the guided path.
-            mapping = dict((key, paths[0]) for key, paths in FIELDS.items())
+            mapping = {key: paths[0] for key, paths in FIELDS.items()}
             if actor == "haketa/infojobs-scraper":
                 mapping.update(company="company", locations="city", published_at="publishedAt", work_mode="teleworking")
             value = ConnectionInput(name=CATALOG_BY_CODE[source][1], source=source, actor_id=actor, urls=body.urls, url_field=url_key, url_format=mode, actor_input=actor_input, mapping=mapping, max_items=body.max_items, max_charge_usd=body.max_charge_usd, auto_mapping=True, build=build["buildNumber"])
@@ -311,7 +318,7 @@ async def prepare(body: PrepareSource):
     if not plan:
         raise HTTPException(422, preparation_errors[0] if preparation_errors else "No encontramos un scraper compatible con límites verificables para estos enlaces. Prueba un enlace de búsqueda más específico; la conexión avanzada sigue disponible.")
     plan_id = uid()
-    plan.update(id=plan_id, expires_at=(datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat())
+    plan.update(id=plan_id, expires_at=(datetime.now(UTC) + timedelta(minutes=30)).isoformat())
     with connect() as db:
         db.execute("INSERT INTO integration_plans VALUES(?,?,?)", (plan_id, org(), json.dumps(plan)))
     return plan

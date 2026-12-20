@@ -3,15 +3,15 @@ import asyncio
 import json
 import logging
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
-from defusedxml import ElementTree
 
+from defusedxml import ElementTree
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .catalog import catalog_counts, prune, collection_query
-from .connectors import REGISTRY, fetch, watchlist_connectors, ProviderError
+from .catalog import catalog_counts, collection_query, prune
+from .connectors import REGISTRY, ProviderError, fetch, watchlist_connectors
 from .db import connect, now, org, uid
 from .models import SourceProgress
 from .pipeline import ingest
@@ -54,8 +54,8 @@ def day_key():
 
 def settings(organization, db=None):
     if db is None:
-        with connect() as db:
-            return settings(organization, db)
+        with connect() as conn:
+            return settings(organization, conn)
     row = db.execute("SELECT payload FROM integration_settings WHERE org_id=? AND provider='daily-collection'", (organization,)).fetchone()
     return CollectionSettings.model_validate_json(row['payload']) if row else CollectionSettings()
 
@@ -90,9 +90,12 @@ def status():
 
 
 def enqueue(organization):
-    from .sources import (connections, get_or_create_google_connection,
-                          get_or_create_google_companies_connection)
-    from .sources import read_token
+    from .sources import (
+        connections,
+        get_or_create_google_companies_connection,
+        get_or_create_google_connection,
+        read_token,
+    )
     sources = [SourceProgress(code=c.code, name=c.name).model_dump() for c in REGISTRY.values()]
     sources += [SourceProgress(code=c.code, name=c.name).model_dump() for c in watchlist_connectors(organization).values()]
     # SerpApi entra en la recogida diaria solo con clave guardada y conexión activa.
@@ -132,7 +135,7 @@ async def euro_rate():
     xml = await fetch('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml', ttl=3600)
     root = ElementTree.fromstring(xml)
     dated = next(e for e in root.iter() if 'time' in e.attrib)
-    age = (datetime.now(timezone.utc).date() - datetime.fromisoformat(dated.attrib['time']).date()).days
+    age = (datetime.now(UTC).date() - datetime.fromisoformat(dated.attrib['time']).date()).days
     rate = float(next(e.attrib['rate'] for e in root.iter() if e.attrib.get('currency') == 'USD'))
     if not 0 <= age <= 7 or not .5 < rate < 2:
         raise ValueError('Tipo de cambio no vigente')
@@ -157,7 +160,7 @@ async def budget_quote(value, token):
         return await euro_rate(), minimum
     except HTTPException:
         raise
-    except Exception:
+    except Exception:  # noqa: BLE001 - cualquier fallo bloquea el scraper de pago
         raise HTTPException(422, 'No se pudo verificar el precio o el cambio EUR/USD. No se iniciará ningún scraper de pago.') from None
 
 
@@ -232,8 +235,15 @@ def progress(run_id, organization, code, **changes):
 
 
 async def collect(run_id, organization):
-    from .sources import (ApifyDataset, check_connection, get_connection, launch_scrape,
-                          connections, read_token, get_or_create_google_connection)
+    from .sources import (
+        ApifyDataset,
+        check_connection,
+        connections,
+        get_connection,
+        get_or_create_google_connection,
+        launch_scrape,
+        read_token,
+    )
     with connect() as db:
         row = db.execute('SELECT sources,day FROM collection_runs WHERE org_id=? AND id=?', (organization, run_id)).fetchone()
     sources = json.loads(row['sources'])
@@ -305,7 +315,7 @@ async def collect(run_id, organization):
             if not fetched:
                 warning = warning or 'La fuente devolvió cero registros. Revisa la consulta o el dataset; no se han añadido ofertas.'
             progress(run_id, organization, code, status='completed', warning=warning)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - una fuente caída no detiene las demás
             message = str(exc.detail) if isinstance(exc, HTTPException) else 'No se pudo completar esta fuente. Las demás continúan.'
             if warning:
                 message = warning + ' ' + message

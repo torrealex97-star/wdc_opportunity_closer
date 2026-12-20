@@ -5,13 +5,12 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from fastapi.testclient import TestClient
-
-from career import ai, integrations, sources, connectors, llm, collection
+from career import ai, collection, connectors, integrations, llm, sources
 from career.db import connect, initialize, load_run, now
 from career.main import app
 from career.models import SearchQuery
 from career.worker import execute
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture
@@ -46,7 +45,7 @@ def vendor():
             elif '/models/' in path:
                 status = 401 if state['mode'] == 'unauthorized' else 200
                 result = {'id': path.split('/models/', 1)[1]}
-            elif path.endswith('/responses') or path.endswith('/chat/completions'):
+            elif path.endswith(('/responses', '/chat/completions')):
                 if 'role_family' in json.dumps(body.get('response_format') or {}):
                     # Clasificación LLM de oportunidades (ADR-007): cita literal de la oferta.
                     output = {'role_family': 'closer', 'confidence': 'media',
@@ -101,7 +100,7 @@ def api(tmp_path, monkeypatch, vendor):
 
 
 def prepare_connected(api):
-    client, state = api
+    client, _ = api
     response = client.post('/v1/integrations/apify', json={'token': 'fake-apify-secret'})
     assert response.status_code == 200 and 'fake-apify-secret' not in response.text
     assert client.post('/v1/integrations/apify/check').status_code == 200
@@ -115,7 +114,7 @@ def prepare_connected(api):
 
 
 def imported_job(api):
-    client, state = api
+    client, _ = api
     connection = prepare_connected(api)
     path = '/v1/source-connections/' + connection['id']
     assert client.post(path + '/scrape').status_code == 200

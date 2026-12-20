@@ -109,9 +109,7 @@ def actor_matches(source, actor):
         return False
     if source == 'linkedin' and not any(word in name for word in ['job', 'search-api']):
         return False
-    if source == 'linkedin-posts' and 'post' not in name:
-        return False
-    return True
+    return not (source == 'linkedin-posts' and 'post' not in name)
 
 
 @lru_cache(maxsize=1)

@@ -24,13 +24,14 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'apps' / 'api'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from workable_collect import MARKETS, SPANISH_HINT, TAG, role_match, scrub  # noqa: E402
-from career.vocabulary import fold  # noqa: E402,F401 - (workable_collect ya añade apps/api al path)
+from career.vocabulary import fold
+from workable_collect import MARKETS, SPANISH_HINT, TAG, role_match, scrub
 
 SEED = Path(__file__).resolve().parent / 'boards_seed.json'
 BATCH = 100
@@ -38,8 +39,8 @@ WORKERS = 6
 DEADLINE_SECONDS = 20 * 60
 TIMEOUT = 25
 PLACES = re.compile(r'\b(espana|spain|madrid|barcelona|valencia|sevilla|seville|bilbao|malaga|zaragoza|mexico|cdmx|colombia|bogota|medellin|argentina|buenos aires|chile|santiago de chile|peru|lima|uruguay|montevideo|ecuador|venezuela|costa rica|panama|republica dominicana|dominican republic|guatemala|bolivia|paraguay|el salvador|honduras|nicaragua|puerto rico|latam|latin america|latinoamerica|hispanoamerica|spanish[- ]speaking)\b')
-ES_WORDS = frozenset('de la el en para con los las una un del por que ventas equipo experiencia cliente clientes trabajo puesto empresa oferta buscamos formacion comision'.split())
-EN_WORDS = frozenset('the and for with you your our will team experience work role join are is of to in a'.split())
+ES_WORDS = frozenset(['de', 'la', 'el', 'en', 'para', 'con', 'los', 'las', 'una', 'un', 'del', 'por', 'que', 'ventas', 'equipo', 'experiencia', 'cliente', 'clientes', 'trabajo', 'puesto', 'empresa', 'oferta', 'buscamos', 'formacion', 'comision'])
+EN_WORDS = frozenset(['the', 'and', 'for', 'with', 'you', 'your', 'our', 'will', 'team', 'experience', 'work', 'role', 'join', 'are', 'is', 'of', 'to', 'in', 'a'])
 MAX_DESCRIPTION = 6000
 
 
@@ -62,8 +63,8 @@ def iso(text):
         except (TypeError, ValueError):
             return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).isoformat().replace('+00:00', 'Z')
 
 
 def plain(text):
@@ -162,11 +163,11 @@ ADAPTERS = {
 def fetch_default(url):
     request = urllib.request.Request(url, headers={'User-Agent': 'WDC-boards/1.0', 'Accept': 'application/json, application/rss+xml, */*'})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310 - hosts fijados por ADAPTERS
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             body = response.read().decode('utf-8', 'replace')
     except urllib.error.HTTPError as error:
         raise FetchError(error.code, f'HTTP {error.code}') from error
-    except Exception as error:  # noqa: BLE001 - red, DNS, TLS, tiempo: cada tablero falla a su manera
+    except Exception as error:
         raise FetchError(None, f'{type(error).__name__}: {error}'[:120]) from error
     return body if url.endswith('.rss') else json.loads(body)
 
@@ -182,7 +183,7 @@ def enrich_smartrecruiters(candidates, slug, fetch, limit=25):
             comp = (data or {}).get('compensation')
             if comp and comp.get('min') and comp.get('max') and not c.get('salary'):
                 c['salary'] = f"{comp['min']}–{comp['max']} {comp.get('currency') or ''}".strip()
-        except Exception:  # noqa: BLE001 - la ficha falla a su manera; no se inventa
+        except Exception:  # noqa: BLE001, S112 - la ficha falla a su manera; no se inventa y se sigue con las demás
             continue
 
 
@@ -243,7 +244,7 @@ def send(by_source, post, report):
 def post_ingest(url, token, source, candidates, note):
     body = json.dumps({'source': source, 'via': 'boards-collect', 'candidates': candidates, 'note': note}).encode()
     request = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {token}'})
-    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - URL fijada por el operador
+    with urllib.request.urlopen(request, timeout=60) as response:
         return json.loads(response.read())
 
 

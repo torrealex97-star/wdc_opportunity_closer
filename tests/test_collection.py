@@ -1,13 +1,10 @@
 """Catalog/scheduler/budget integration against SQLite and the local HTTP vendor."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi import HTTPException
-
 import test_integrations as fixtures
-
 from career import collection
 from career.catalog import prune
 from career.connectors import Candidate, Himalayas
@@ -15,7 +12,7 @@ from career.db import connect, load_run, now
 from career.models import SearchQuery
 from career.pipeline import ingest
 from career.worker import execute
-
+from fastapi import HTTPException
 
 api = fixtures.api
 vendor = fixtures.vendor
@@ -64,8 +61,8 @@ def test_expiry_hides_history_exports_and_prevents_rediscovery(api):
     run = search(client, 'himalayas', 'expiry-search-before')
     job = run['jobs'][0]
     with connect() as db:
-        expired = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
-        first_seen = (datetime.now(timezone.utc) - timedelta(days=10, seconds=1)).isoformat()
+        expired = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+        first_seen = (datetime.now(UTC) - timedelta(days=10, seconds=1)).isoformat()
         db.execute('UPDATE catalog_entries SET first_seen_at=?,expires_at=?', (first_seen, expired))
         raw_before = [tuple(row) for row in db.execute('SELECT * FROM raw_items')]
     assert client.get('/v1/search-runs/' + run['id']).json()['jobs'] == []
@@ -131,7 +128,7 @@ def test_new_expired_version_invalidates_catalog(api):
                'description': 'Trabajo remoto en español. Ventas para nuestro equipo.', 'pubDate': now()}
     ingest(Candidate('stable', payload), Himalayas(), SearchQuery(), None, 'org-test')
     assert len(search(client, 'himalayas', 'version-before')['jobs']) == 1
-    payload['expiryDate'] = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    payload['expiryDate'] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     assert not ingest(Candidate('stable', payload), Himalayas(), SearchQuery(), None, 'org-test')
     assert not search(client, 'himalayas', 'version-after')['jobs']
 
@@ -162,8 +159,8 @@ def test_same_url_across_connections_keeps_original_expiry(api):
                'description': 'Trabajo remoto en español. Ventas para nuestro equipo.', 'pubDate': now()}
     ingest(Candidate('original', payload), Himalayas(), SearchQuery(), None, 'org-test')
     with connect() as db:
-        first_seen = (datetime.now(timezone.utc) - timedelta(days=11)).isoformat()
-        expiry = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        first_seen = (datetime.now(UTC) - timedelta(days=11)).isoformat()
+        expiry = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         db.execute('UPDATE catalog_entries SET first_seen_at=?,expires_at=?', (first_seen, expiry))
     class Another(Himalayas):
         code = 'another-connection'

@@ -3,11 +3,13 @@ import json
 import logging
 import threading
 import time
+
 from .connectors import ProviderError
-from .sources import registry as source_registry, ApifyDataset, get_connection
 from .db import connect, initialize, now
 from .models import SearchQuery
 from .pipeline import ingest
+from .sources import ApifyDataset, get_connection
+from .sources import registry as source_registry
 
 logger = logging.getLogger("career.worker")
 
@@ -60,7 +62,7 @@ async def run_source(connector, query, run_id, organization):
                           fetched=fetched, accepted=accepted)
         await _db(update_source, run_id, organization, connector.code, status="completed",
                   latency_ms=int((time.monotonic() - start) * 1000))
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - una fuente caída no detiene la pasada
         logger.warning("connector_failed source=%s type=%s", connector.code, type(error).__name__)
         warning = str(error) if isinstance(error, ProviderError) else "La fuente no ha podido completar la consulta. Los resultados recibidos se conservan."
         await _db(update_source, run_id, organization, connector.code, status="failed", warning=warning,
@@ -108,8 +110,8 @@ async def layered_or_classic(run_id, organization, query, registry):
 async def main():
     initialize()
     from .ai import ai_loop
-    from .collection import collection_loop
     from .classification import classification_loop
+    from .collection import collection_loop
     collection_task = asyncio.create_task(collection_loop())
     collection_task.add_done_callback(lambda task: task.result() if not task.cancelled() else None)
     ai_task = asyncio.create_task(ai_loop())

@@ -9,13 +9,11 @@ import json
 from career.connectors import Himalayas, ProviderError, WeWorkRemotely
 from career.db import connect, now
 from career.models import SearchQuery
-from career.orchestrator import (SearchGoal, SourceStat, dynamic_priority,
-                                 execute_layered, get_goal)
+from career.orchestrator import SearchGoal, SourceStat, dynamic_priority, execute_layered, get_goal
 from career.pipeline import ingest
 
 # Fixture client: BD aislada por test + TestClient autenticado (definida en test_engine).
-from tests.test_engine import client as client_fixture, candidate  # noqa: F401
-
+from tests.test_engine import client as client_fixture
 
 client = client_fixture  # pytest resuelve 'client' como fixture al inyectarlo en cada test
 
@@ -157,7 +155,7 @@ def test_source_failure_does_not_stop_the_search(client):
             yield []
     registry = {"himalayas": Himalayas(), "weworkremotely": Broken()}
     # himalayas real fallaría por red; se sustituye el fetch para que devuelva una oferta válida.
-    import career.connectors as connectors
+    from career import connectors
     payload = paid_candidate("Unica Viva").payload
     async def fake_fetch(url, params=None, ttl=900):
         return json.dumps({"jobs": [payload]})

@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 
-import workable_collect as wc  # noqa: E402
+import workable_collect as wc
 
 
 def job(title, url, country='ES', company='Acme', ref='r1', city='Madrid', remote='false', date='Wed, 28 Jul 2021 10:24:17 UTC'):
@@ -92,5 +92,5 @@ def test_enrich_strips_html_contacts_and_reports_failures_without_inventing():
 
 def test_enrich_respects_the_cap():
     cands = [{'url': f'https://apply.workable.com/a/j/K{i}/', 'description': None} for i in range(5)]
-    done, failed, skipped = wc.enrich(cands, fetch=lambda api: {'description': 'texto'}, sleep=lambda s: None, limit=3)
+    done, _, skipped = wc.enrich(cands, fetch=lambda api: {'description': 'texto'}, sleep=lambda s: None, limit=3)
     assert done == 3 and skipped == 2 and cands[4]['description'] is None

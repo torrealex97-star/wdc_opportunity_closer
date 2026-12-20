@@ -37,20 +37,22 @@ async def request(provider, method, path, token, payload=None):
         raise LLMError(f"Conecta una clave de {provider.title()} en Fuentes → Motor de IA", "auth")
     base = GROQ_BASE if provider == "groq" else OPENAI_BASE
     try:
-        async with httpx.AsyncClient(timeout=40, follow_redirects=False) as client:
-            async with client.stream(method, base + path, headers={"Authorization": "Bearer " + token}, json=payload) as response:
-                if response.status_code >= 300:
-                    code = "rate_limited" if response.status_code == 429 else "auth" if response.status_code in (401, 403) else "uncertain" if response.status_code >= 500 else "provider_error"
-                    raise LLMError(f"{provider.title()} respondió {response.status_code}. Revisa clave, cuota y acceso al modelo. No se ha reintentado automáticamente.", code)
-                data = bytearray()
-                async for chunk in response.aiter_bytes():
-                    data.extend(chunk)
-                    if len(data) > 1_000_000:
-                        raise LLMError("La respuesta de IA excede el tamaño permitido", "invalid_output")
-                value = json.loads(data)
-                if not isinstance(value, dict):
-                    raise LLMError("Respuesta de IA no válida", "invalid_output")
-                return value
+        async with (
+            httpx.AsyncClient(timeout=40, follow_redirects=False) as client,
+            client.stream(method, base + path, headers={"Authorization": "Bearer " + token}, json=payload) as response,
+        ):
+            if response.status_code >= 300:
+                code = "rate_limited" if response.status_code == 429 else "auth" if response.status_code in (401, 403) else "uncertain" if response.status_code >= 500 else "provider_error"
+                raise LLMError(f"{provider.title()} respondió {response.status_code}. Revisa clave, cuota y acceso al modelo. No se ha reintentado automáticamente.", code)
+            data = bytearray()
+            async for chunk in response.aiter_bytes():
+                data.extend(chunk)
+                if len(data) > 1_000_000:
+                    raise LLMError("La respuesta de IA excede el tamaño permitido", "invalid_output")
+            value = json.loads(data)
+            if not isinstance(value, dict):
+                raise LLMError("Respuesta de IA no válida", "invalid_output")
+            return value
     except (httpx.HTTPError, json.JSONDecodeError) as exc:
         raise LLMError("No se ha confirmado la respuesta de IA. No se reintentará automáticamente para evitar duplicar consumo.", "uncertain") from exc
 

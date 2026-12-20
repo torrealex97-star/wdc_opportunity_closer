@@ -1,7 +1,7 @@
 """Recolector Scrapling sin red: enlaces de ficha, JSON-LD JobPosting, filtros de rol/fecha/caducidad/idioma y estado por sitio."""
 import json
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -9,9 +9,9 @@ import pytest
 pytest.importorskip('scrapling.parser')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 
-import scrapling_collect as sc  # noqa: E402
+import scrapling_collect as sc
 
-NOW = datetime(2026, 12, 6, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 6, tzinfo=UTC)
 SITE = {'list': 'https://workremoto.com/', 'host': 'workremoto.com', 'detail': r'/empleo/[^/?#]+'}
 
 

@@ -56,6 +56,7 @@ def test_per_search_caps_and_optional_enrichment_are_bounded():
 def test_public_connectors_use_sales_category_before_download(monkeypatch):
     import asyncio
     import json
+
     from career.connectors import REGISTRY
     from career.models import SearchQuery
     calls = []

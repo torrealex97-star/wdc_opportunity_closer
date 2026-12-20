@@ -37,7 +37,7 @@ def salary(row):
     low, high, cur, interval = (clean(row.get(k)) for k in ('min_amount', 'max_amount', 'currency', 'interval'))
     if not (low or high):
         return None
-    fmt = lambda v: f'{float(v):,.0f}'.replace(',', '.')  # noqa: E731
+    fmt = lambda v: f'{float(v):,.0f}'.replace(',', '.')
     amount = f'{fmt(low)}–{fmt(high)}' if low and high else fmt(low or high)
     unit = {'yearly': 'año', 'monthly': 'mes', 'weekly': 'semana', 'daily': 'día', 'hourly': 'hora'}.get(interval or '', interval)
     return ' '.join(p for p in (amount, cur or '€', f'/ {unit}' if unit else None) if p)
@@ -71,7 +71,7 @@ def map_rows(rows, site):
 def post(url, token, source, candidates, note=None):
     body = json.dumps({'source': source, 'via': 'jobspy', 'candidates': candidates, 'note': note}).encode()
     request = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {token}'})
-    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - URL fijada por el operador
+    with urllib.request.urlopen(request, timeout=60) as response:
         return json.loads(response.read())
 
 
@@ -109,7 +109,7 @@ def validate_proxies(raw, timeout=8.0, opener=None):
         start = time.monotonic()
         try:
             request = urllib.request.Request('https://api.ipify.org?format=json', headers={'User-Agent': 'WDC-jobspy/1.0'})
-            with build(proxy).open(request, timeout=timeout) as response:  # noqa: S310 - destino fijo
+            with build(proxy).open(request, timeout=timeout) as response:
                 elapsed = time.monotonic() - start
                 if response.status == 200 and elapsed < 8:
                     healthy.append({'proxy': proxy, 'ms': round(elapsed * 1000)})
@@ -123,14 +123,14 @@ def validate_proxies(raw, timeout=8.0, opener=None):
 def build_kwargs(site, query, env=None, proxies=None):
     """Argumentos de scrape_jobs verificados contra la firma de JobSpy 1.3.0 (tests/test_jobspy_collect.py los comprueba)."""
     env = os.environ if env is None else env
-    kwargs = dict(
-        site_name=[site], search_term=query_for(site, query), results_wanted=RESULTS_WANTED, hours_old=HOURS_OLD,
+    kwargs = {
+        'site_name': [site], 'search_term': query_for(site, query), 'results_wanted': RESULTS_WANTED, 'hours_old': HOURS_OLD,
         # OJO: el parámetro se llama country_indeed (JobSpy ignora los desconocidos y buscaría en EE. UU.). Aplica a Indeed y Glassdoor.
-        country_indeed='Spain',
-        location=LOCATIONS.get(site, 'España'),
-        description_format='plain',    # sin Markdown ni HTML en el texto que verá el panel
-        verbose=0,
-    )
+        'country_indeed': 'Spain',
+        'location': LOCATIONS.get(site, 'España'),
+        'description_format': 'plain',    # sin Markdown ni HTML en el texto que verá el panel
+        'verbose': 0,
+    }
     if site == 'linkedin' and env.get('LINKEDIN_FETCH_DESCRIPTION', '1') != '0':
         # Sin descripción no se puede comprobar idioma ni perfil: cuesta una petición extra por oferta.
         kwargs['fetch_description'] = True
