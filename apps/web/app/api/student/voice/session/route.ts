@@ -1,5 +1,5 @@
-import { NextRequest } from 'next/server';
-import { withCookies } from '../../../../../lib/adminAuth';
+import type { NextRequest } from 'next/server';
+import { originBlocked, withCookies } from '../../../../../lib/adminAuth';
 import { authenticateStudent } from '../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../lib/students';
 import { voiceStatus } from '../../../../../lib/voice';
@@ -22,6 +22,7 @@ export const runtime = 'nodejs';
 // sano; devuelve la URL firmada, el guion del personaje y un boleto firmado. Si algo falla, `fallback: 'browser'` dice a la interfaz que siga
 // con la voz del navegador (siempre hay una vía): nunca se deja a la alumna sin sala.
 export async function POST(request: NextRequest) {
+  if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   const auth = await authenticateStudent(request);
   if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
   const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);

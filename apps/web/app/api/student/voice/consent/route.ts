@@ -1,5 +1,5 @@
-import { NextRequest } from 'next/server';
-import { withCookies } from '../../../../../lib/adminAuth';
+import type { NextRequest } from 'next/server';
+import { originBlocked, withCookies } from '../../../../../lib/adminAuth';
 import { authenticateStudent } from '../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../lib/students';
 import { ORG } from '../../../../../lib/external';
@@ -21,6 +21,7 @@ async function who(request: NextRequest) {
 const reply = (auth: { setCookies: string[] }, body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
 
 export async function POST(request: NextRequest) {
+  if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   const w = await who(request); if ('error' in w) return w.error;
   const r = await serviceRest('student_voice_consent?on_conflict=org_id,student_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   const w = await who(request); if ('error' in w) return w.error;
   const r = await serviceRest(`student_voice_consent?org_id=eq.${ORG}&student_id=eq.${w.id}`, {
     method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ revoked_at: new Date().toISOString() }),
