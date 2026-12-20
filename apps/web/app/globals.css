@@ -782,9 +782,10 @@ textarea{font:inherit;width:100%;min-width:0;border:1px solid var(--line);border
 /* --- Sala de AI roleplay: dos salas, categorías y carita del personaje (2026-11-18) ---
    La llamada se agrupa por momento (inicio, objeciones, completa) y la entrevista por tipo
    de entrevistador. La carita es un monograma: no hay fotos inventadas. Solo tokens. */
-.practice-rooms{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
-.practice-room-tab{border:1px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0;background:var(--inset);color:var(--secondary);font-size:12px;padding:10px 14px;min-height:42px}
-.practice-room-tab.is-active{background:var(--sheet);color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}
+.practice-rooms{display:flex;gap:4px 6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:0}
+.practice-room-tab{min-height:40px;padding:8px 13px;border:1px solid transparent;border-bottom:0;border-radius:10px 10px 0 0;background:transparent;color:var(--secondary);font-size:12px;justify-content:flex-start}
+.practice-room-tab:hover:not(.is-active){background:var(--inset)}
+.practice-room-tab.is-active{background:var(--sheet);border-color:var(--line);color:var(--accent);box-shadow:inset 0 2px 0 var(--accent)}
 .practice-categories{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
 .practice-categories-label{font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:var(--secondary);font-weight:650}
 .practice-categories>div{display:flex;gap:6px;flex-wrap:wrap}
@@ -908,9 +909,6 @@ textarea{font:inherit;width:100%;min-width:0;border:1px solid var(--line);border
 @media(max-width:700px){.qualify-question legend{font-size:17px}.qualify-option{padding:14px}.qualify-actions button{flex:1 1 auto}}
 
 /* Criterios de práctica (panel) y auditoría BANT (feedback de la alumna). */
-.rubric-room-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}
-.rubric-room-tabs button{border:1px solid var(--line);background:var(--sheet);color:var(--ink);padding:8px 14px;border-radius:999px;font-size:var(--text-sm)}
-.rubric-room-tabs button.is-active{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .rubric-table input,.rubric-table select,.rubric-table textarea,.rubric-priority textarea{width:100%;font:inherit;font-size:var(--text-sm);color:var(--ink);background:var(--inset);border:1px solid var(--line);border-radius:7px;padding:9px 10px}
 .rubric-table textarea,.rubric-priority textarea{resize:vertical;line-height:1.5;field-sizing:content;min-height:calc(1.5em*3 + 18px)}
 .rubric-id{display:block;margin-top:3px;color:var(--secondary);font-size:var(--text-2xs);letter-spacing:.4px}
@@ -954,13 +952,13 @@ textarea{font:inherit;width:100%;min-width:0;border:1px solid var(--line);border
 .rubric-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
 .rubric-bant{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 16px}
 .rubric-priorities{list-style:none;margin:0;padding:0}
-.rubric-priority{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:start;margin-bottom:8px}
-.rubric-priority-index{display:grid;place-items:center;width:24px;height:24px;margin-top:9px;border-radius:999px;background:var(--inset);color:var(--secondary);font-size:var(--text-xs);font-weight:600;font-variant-numeric:tabular-nums}
+.rubric-priority{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:start;margin-bottom:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--sheet)}
+.rubric-priority-index{display:grid;place-items:center;width:24px;height:24px;margin-top:9px;border:1px solid var(--line);border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:var(--text-xs);font-weight:600;font-variant-numeric:tabular-nums}
 .rubric-priority-actions{display:flex;gap:4px;margin-top:6px}
 .rubric-priority-actions button{padding:6px;min-height:34px}
 .rubric-save{margin-top:28px;padding-top:16px;border-top:1px solid var(--line)}
 .rubric-versions{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.rubric-versions>li{display:block;padding:10px 12px;background:var(--sheet);border:1px solid var(--line);border-radius:9px;font-size:var(--text-sm);color:var(--secondary)}
+.rubric-versions>li{display:block;padding:14px 16px;background:var(--sheet);border:1px solid var(--line);border-radius:12px;font-size:var(--text-sm);color:var(--secondary);box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
 .rubric-version-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
 .rubric-version-head>span:nth-child(2){flex:1;min-width:220px}
 .rubric-version-head button{margin-left:auto}
@@ -1447,10 +1445,6 @@ textarea{width:100%;border:1px solid var(--line);border-radius:7px;padding:11px 
 [data-surface="admin"] .search-panel{padding:18px 20px}
 [data-surface="admin"] .card-meta,
 .student-progress .card-meta{line-height:1.5}
-.practice-rooms{gap:4px 6px;border-bottom:1px solid var(--line);padding-bottom:0}
-.practice-room-tab{min-height:38px;padding:8px 13px;border:1px solid transparent;border-bottom:0;border-radius:10px 10px 0 0;background:transparent;color:var(--secondary);font-size:12px;justify-content:flex-start}
-.practice-room-tab:hover:not(.is-active){background:var(--inset)}
-.practice-room-tab.is-active{background:var(--sheet);border-color:var(--line);color:var(--accent);box-shadow:inset 0 2px 0 var(--accent)}
 [data-testid="alerts-panel"]{margin-bottom:22px}
 [data-testid="alerts-panel"] .stat-strip,
 [aria-label="Alumnas"]>.stat-strip,
@@ -1538,22 +1532,16 @@ textarea{width:100%;border:1px solid var(--line);border-radius:7px;padding:11px 
 .email-log>.table-wrap{max-width:100%}
 .dash-filter-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin:0 0 14px}
 .filter-chips{display:flex;flex-wrap:wrap;gap:6px}
-.filter-chips button{min-height:34px;padding:5px 11px;border-radius:999px;font-size:11px;gap:5px}
+.filter-chips button{min-height:40px;padding:5px 11px;border-radius:999px;font-size:11px;gap:5px}
 .filter-chips button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .filter-chip-count{font-size:10px;color:var(--secondary);font-variant-numeric:tabular-nums}
 .filter-chips button[aria-pressed=true] .filter-chip-count{color:var(--accent)}
 .dash-filter-bar label{margin:0;flex:1 1 220px;min-width:0;gap:4px;font-size:11px}
-.dash-filter-bar input{min-height:38px;padding:8px 10px;font-size:12px}
+.dash-filter-bar input{min-height:40px;padding:8px 10px;font-size:12px}
 .filter-count{font-size:11px;color:var(--secondary);white-space:nowrap;margin-left:auto}
 .rubric-room-tabs{display:flex;flex-wrap:wrap;gap:4px 6px;margin:16px 0 8px;border-bottom:1px solid var(--line);padding-bottom:0}
-.rubric-room-tabs button{border:1px solid transparent;border-bottom:0;background:transparent;color:var(--secondary);padding:8px 13px;min-height:38px;border-radius:10px 10px 0 0;font-size:12px}
-.rubric-room-tabs button:hover{background:var(--inset)}
-.rubric-room-tabs button.is-active{background:var(--sheet);border-color:var(--line);color:var(--accent);box-shadow:inset 0 2px 0 var(--accent)}
-.practice-settings .rubric-wrap{margin-top:16px;border:1px solid var(--line);border-radius:14px;background:var(--sheet)}
+.practice-settings .rubric-wrap{margin-top:16px;border-radius:14px}
 .practice-settings .rubric-bant{padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--sheet)}
-.rubric-priority{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--sheet)}
-.rubric-priority-index{border:1px solid var(--line);background:var(--accent-soft);color:var(--accent)}
-.rubric-versions>li{padding:14px 16px;border-radius:12px;background:var(--sheet);box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
 .rubric-weight-chart,.email-health-chart,.users-role-chart{display:grid;gap:10px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--sheet);min-width:0;box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
 .rubric-weight-chart{margin:14px 0 16px}
 .rubric-weight-chart>div,.email-health-chart>div,.users-role-chart>div{display:grid;gap:2px}
@@ -1562,11 +1550,12 @@ textarea{width:100%;border:1px solid var(--line);border-radius:7px;padding:11px 
 .rubric-weight-bars,.email-chart-bars,.users-role-bars{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .rubric-weight-row,.email-chart-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:baseline;font-size:11.5px;line-height:1.4;color:var(--secondary)}
 .rubric-weight-row b,.email-chart-row b{font-size:11px;font-weight:600;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
-.rubric-weight-track,.email-chart-track{grid-column:1/-1;display:block;height:8px;border-radius:99px;background:var(--inset);overflow:hidden}
-.rubric-weight-track span,.email-chart-track span{display:block;height:100%;border-radius:99px;background:var(--accent)}
-.email-health-kpis .dash-kpi{padding:16px;box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
-.email-health-kpis .dash-kpi strong{font-family:var(--font-display);font-size:34px;line-height:1;font-weight:600;overflow-wrap:anywhere}
-.email-health-kpis .dash-kpi p{font-size:11px;line-height:1.45;color:var(--secondary)}
+.rubric-weight-track,.email-chart-track{grid-column:1/-1}
+.rubric-weight-track,.email-chart-track,.users-role-track{display:block;height:8px;border-radius:99px;background:var(--inset);overflow:hidden}
+.rubric-weight-track span,.email-chart-track span,.users-role-track span{display:block;height:100%;border-radius:99px;background:var(--accent)}
+.email-health-kpis .dash-kpi{box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent)}
+.email-health-kpis .dash-kpi strong{font-family:var(--font-display);font-size:34px;line-height:1;overflow-wrap:anywhere}
+.email-health-kpis .dash-kpi p{line-height:1.45}
 .email-health-kpis .dash-kpi .eyebrow{color:var(--secondary);font-size:9px;line-height:1.5}
 .email-flow-stats{margin-bottom:18px}
 .users-top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:16px;align-items:start;margin-bottom:16px}
@@ -1574,8 +1563,6 @@ textarea{width:100%;border:1px solid var(--line);border-radius:7px;padding:11px 
 .users-readonly{padding:16px 18px;border:1px dashed var(--line);border-radius:14px;background:var(--sheet)}
 .users-role-row{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:11.5px;color:var(--secondary)}
 .users-role-row b{min-width:1ch;font-family:var(--font-display);font-size:20px;font-weight:600;line-height:1;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
-.users-role-track{display:block;height:8px;border-radius:99px;background:var(--inset);overflow:hidden}
-.users-role-track span{display:block;height:100%;border-radius:99px;background:var(--accent)}
 @media(max-width:1350px){.source-card>.health-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){[data-testid="sources-kpis"]{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){

@@ -145,11 +145,12 @@ function UsersTab({ me, onSessionLost }: { me: Me; onSessionLost: () => void }) 
   const [notice, setNotice] = useState('');
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'owner' | 'admin'>('all');
+  const [loadFailed, setLoadFailed] = useState(false);
   const owner = me.role === 'owner';
   const load = useCallback(() => {
-    setBusy(true);
+    setBusy(true); setLoadFailed(false); setError('');
     api<{ users: Row[] }>('users').then(d => { setUsers(d.users); setError(''); })
-      .catch(err => { if ((err as Error).message.includes('Sesión')) onSessionLost(); setError((err as Error).message); })
+      .catch(err => { setLoadFailed(true); if ((err as Error).message.includes('Sesión')) onSessionLost(); setError((err as Error).message); })
       .finally(() => setBusy(false));
   }, [onSessionLost]);
   useEffect(load, [load]);
@@ -169,25 +170,26 @@ function UsersTab({ me, onSessionLost }: { me: Me; onSessionLost: () => void }) 
   }
   const owners = users.filter(u => u.role === 'owner').length;
   const admins = users.filter(u => u.role === 'admin').length;
+  const dataReady = !busy && !loadFailed;
   const queryNorm = query.trim().toLowerCase();
   const filteredUsers = users.filter(u => (roleFilter === 'all' || u.role === roleFilter) && (!queryNorm || `${u.email} ${u.invited_by ?? ''}`.toLowerCase().includes(queryNorm)));
   return <section aria-label="Usuarios del panel" className="users-panel">
-    {error && <div className="alert error" role="alert"><span>{error}</span></div>}
+    {error && <div className="alert error" role="alert"><span>{error}</span>{loadFailed && <button type="button" onClick={load} disabled={busy}><RefreshCcw size={14} /> Reintentar</button>}</div>}
     {notice && <div className="auth-note" role="status" style={{ marginBottom: 20 }}>{notice}</div>}
     <div className="stat-strip" aria-label="Resumen de accesos">
-      <span><strong>{busy ? '—' : users.length}</strong>personas con acceso</span>
-      <span><strong>{busy ? '—' : owners}</strong>propietarios</span>
-      <span><strong>{busy ? '—' : admins}</strong>administradores</span>
+      <span><strong>{dataReady ? users.length : '—'}</strong>personas con acceso</span>
+      <span><strong>{dataReady ? owners : '—'}</strong>propietarios</span>
+      <span><strong>{dataReady ? admins : '—'}</strong>administradores</span>
     </div>
     <div className="users-top">
-      {owner ? <form className="search-panel admin-toolbar users-invite" onSubmit={invite}>
-        <label className="grow" htmlFor="invite-email">Invitar a una persona<input id="invite-email" type="email" required placeholder="nombre@empresa.com" value={email} onChange={e => setEmail(e.target.value)} /></label>
+      {owner ? <form className="search-panel users-invite" onSubmit={invite}>
+        <label htmlFor="invite-email">Invitar a una persona<input id="invite-email" type="email" required placeholder="nombre@empresa.com" value={email} onChange={e => setEmail(e.target.value)} /></label>
         <label htmlFor="invite-role">Rol<select id="invite-role" value={role} onChange={e => setRole(e.target.value as 'admin' | 'owner')}><option value="admin">Administrador</option><option value="owner">Propietario</option></select></label>
         <button className="primary" disabled={!email}><UserPlus size={16} /> Enviar invitación</button></form>
         : <p className="card-meta users-readonly">Solo el propietario puede invitar o quitar personas.</p>}
       <section className="users-role-chart" aria-label="Personas por rol">
         <div><span className="eyebrow">REPARTO DE ACCESOS</span><h2>Personas por rol</h2></div>
-        {busy ? <p className="card-meta">Cargando…</p> : !users.length ? <p className="card-meta">— Sin accesos todavía.</p> : <ul className="users-role-bars">
+        {busy ? <p className="card-meta">Cargando…</p> : loadFailed ? <p className="card-meta">— No se pudo leer la lista de personas.</p> : !users.length ? <p className="card-meta">— Sin accesos todavía.</p> : <ul className="users-role-bars">
           <li className="users-role-row"><span>Propietario</span><span className="users-role-track" aria-hidden="true"><span style={{ width: `${Math.round(owners / users.length * 100)}%` }} /></span><b>{owners}</b></li>
           <li className="users-role-row"><span>Administrador</span><span className="users-role-track" aria-hidden="true"><span style={{ width: `${Math.round(admins / users.length * 100)}%` }} /></span><b>{admins}</b></li>
         </ul>}
@@ -198,9 +200,10 @@ function UsersTab({ me, onSessionLost }: { me: Me; onSessionLost: () => void }) 
         {([['all', 'Todos'], ['owner', 'Propietario'], ['admin', 'Administrador']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={roleFilter === id} onClick={() => setRoleFilter(id)}>{label}</button>)}
       </span>
       <label htmlFor="users-search">Buscar persona<input id="users-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="email o quién invitó" /></label>
-      <span className="filter-count">{filteredUsers.length} de {users.length}</span>
+      <span className="filter-count">{dataReady ? `${filteredUsers.length} de ${users.length}` : '—'}</span>
     </div>
     {busy ? <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando…</p>
+      : loadFailed ? null
       : !filteredUsers.length ? <p className="empty" role="status">{users.length ? 'Ninguna persona coincide con el filtro.' : '— Todavía no hay personas con acceso.'}</p>
       : <div className="table-wrap"><table className="data-table">
       <thead><tr><th>Persona</th><th>Rol</th><th>Alta</th><th /></tr></thead>

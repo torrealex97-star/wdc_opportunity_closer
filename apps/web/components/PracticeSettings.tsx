@@ -208,7 +208,8 @@ export default function PracticeSettings({ onSessionLost }: { onSessionLost: () 
 
     <div className="rubric-room-tabs" role="tablist" aria-label="Sala">
       {rooms.map(item => <button key={item.id} type="button" role="tab" aria-selected={room === item.id}
-        className={room === item.id ? 'is-active' : ''} onClick={() => setRoom(item.id)}>{item.label}</button>)}
+        className={`practice-room-tab ${room === item.id ? 'is-active' : ''}`}
+        onClick={() => { setRoom(item.id); setAxisStatus('all'); setAxisQuery(''); }}>{item.label}</button>)}
     </div>
     <p className="card-meta">{rooms.find(item => item.id === room)?.note}</p>
 
