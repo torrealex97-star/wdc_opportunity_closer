@@ -6,6 +6,13 @@
 - **Verificación** (*tested*): `/tmp/ruff0177-venv/bin/ruff check .` (ruff 0.17.7) → `All checks passed!`; `python -m pytest -q tests/test_source_catalog_export.py` → OK; `node scripts/handoff.mjs check`, `node tests/orphan-refs.mjs`, `node tests/secrets.mjs`, `python tests/test_docs_links.py` y `git diff --check` → OK. El CI real se comprueba en la PR de esta rama.
 - **Límites**: no se tocaron D1, Supabase, secretos, despliegues ni los cambios sin confirmar del árbol principal.
 
+## `admin-practice` verificado con el CSS nuevo de Criterios — 2026-12-20
+
+- **Petición**: «Ejecuta tests/browser/admin-practice.spec.ts con su servidor en :3100 y comprueba que el cambio de CSS de Criterios no rompe el guardado, la vista a 390 ni el ancho de la tabla».
+- **Ejecución** (*tested*): servidor local con `npm run dev` (API 8100 + web 3100); `PLAYWRIGHT_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npx playwright test tests/browser/admin-practice.spec.ts --workers=1 --reporter=line`. Warmup 200 en `/`, `/admin`, `/api/backend/config` y `/api/student/session`; **1 passed (9.4 s), exit=0**. El primer intento con un `next dev` aislado sin el backend falló en el warmup (`/api/backend/config` 503); con el lanzador oficial pasó.
+- **Qué comprueba** (*tested*): la prueba levanta su propio `next dev` con SQLite temporal (`PRACTICE_DB_PATH`), Supabase vacío y un modelo simulado. Valida el guardado real de nombre, peso y guía; historial v1 con diff; recarga y persistencia; desactivar/reactivar un criterio; rúbrica propia de Evaluación de llamadas; cualificación y prioridades; restauración de versión y de los valores de las skills; y que la nota cambia con el peso guardado (53 con 100/190; 10 al restaurar). A 390 px, `.rubric-wrap` cumple `scrollWidth - clientWidth <= 1` y `#guide-apertura` conserva un ancho legible; sin errores de consola (solo se filtra el 503 esperado del motor apagado).
+- **Limpieza y límites** (*tested*): sin procesos en 3100/8100, sin base ni caché `.next-e2e-*` nueva, `next-env.d.ts` restaurado y los archivos ajenos del motor/.worktrees intactos. Prueba local con SQLite temporal y modelo simulado, no contra Supabase real; solo Chromium headless. Entrada de STATUS sin commit ni push en esta comprobación.
+
 ## Code review y pruebas desplegados y verificados en producción — 2026-12-20
 
 - **Commit y push**: `9a3130f` (fix del review en CSS, Correos, Criterios, Usuarios, pruebas y STATUS) + merge `1c2dd75` con `origin/main` (13 commits nuevos; conflicto solo en `docs/STATUS.md`, resuelto conservando las entradas de ambas ramas); push `cb2a886..1c2dd75` a `main`. No se incluyeron los archivos ajenos del motor ni los duplicados `* 2.*`.
