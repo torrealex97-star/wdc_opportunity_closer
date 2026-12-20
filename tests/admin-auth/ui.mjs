@@ -15,6 +15,7 @@ const results = [];
 // Navegación por sección: el panel tiene cuatro módulos con pestañas y cada sección conserva su enlace (#quick, #sources…).
 const openTab = (page, id) => page.evaluate(h => { if (location.hash !== `#${h}`) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); }, id);
 const step = async (name, fn) => { try { await fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, String(e.message).split('\n').slice(0, 4).join(' | ')]); } };
+const squash = text => String(text).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 
 await step('login y Resumen: contador del objetivo, pendientes y siguiente paso', async () => {
   await page.goto(BASE + '/admin'); await page.getByLabel('Email').fill('owner@test.dev'); await page.getByLabel('Contraseña').fill('Correcta-12345');
@@ -871,6 +872,266 @@ await step('Correos: editor por bloques sin HTML, aviso del motor marcado intern
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Correos sin scroll horizontal en móvil');
   await page.setViewportSize({ width: 1280, height: 900 });
+});
+
+await step('Correos: tarjetas, gráfico y filtros con envíos sembrados, y sin desborde en móvil', async () => {
+  const now = Date.now(), ago = d => new Date(now - d * 864e5).toISOString();
+  const prevLog = state.emailLog, prevEvents = state.emailEvents, prevSuppressions = state.emailSuppressions, prevPrefs = state.studentEmailPrefs, prevTablesMissing = state.emailTablesMissing;
+  const seededLog = [
+    { id: 'ui-log-1', org_id: 'cloud-wdc', template_key: 'welcome', recipient: 'ana@test.dev', subject: 'Bienvenida a WDC', kind: 'real', status: 'sent', detail: null, provider_id: 're-1', created_at: ago(1) },
+    { id: 'ui-log-2', org_id: 'cloud-wdc', template_key: 'welcome', recipient: 'luis@test.dev', subject: 'Bienvenida a WDC', kind: 'real', status: 'sent', detail: null, provider_id: 're-2', created_at: ago(2) },
+    { id: 'ui-log-3', org_id: 'cloud-wdc', template_key: 'offers', recipient: 'carla@test.dev', subject: 'Ofertas nuevas para ti', kind: 'real', status: 'sent', detail: null, provider_id: 're-3', created_at: ago(3) },
+    { id: 'ui-log-4', org_id: 'cloud-wdc', template_key: 'reminder', recipient: 'marta@test.dev', subject: 'Tu práctica te espera', kind: 'real', status: 'sent', detail: null, provider_id: 're-4', created_at: ago(4) },
+    { id: 'ui-log-5', org_id: 'cloud-wdc', template_key: 'reminder', recipient: 'roto@test.dev', subject: 'Tu práctica te espera', kind: 'real', status: 'failed', detail: 'Resend 422: destinatario rechazado', provider_id: null, created_at: ago(5) },
+    { id: 'ui-log-6', org_id: 'cloud-wdc', template_key: 'welcome', recipient: 'bloqueado@test.dev', subject: 'Bienvenida a WDC', kind: 'real', status: 'skipped', detail: 'Dirección bloqueada', provider_id: null, created_at: ago(6) },
+  ];
+  state.emailLog = seededLog;
+  state.emailEvents = [
+    { id: 'ui-event-1', org_id: 'cloud-wdc', event_type: 'email.delivered', recipient: 'ana@test.dev', occurred_at: ago(1), created_at: ago(1), detail: null },
+    { id: 'ui-event-2', org_id: 'cloud-wdc', event_type: 'email.delivered', recipient: 'luis@test.dev', occurred_at: ago(2), created_at: ago(2), detail: null },
+    { id: 'ui-event-3', org_id: 'cloud-wdc', event_type: 'email.bounced', recipient: 'roto@test.dev', occurred_at: ago(2), created_at: ago(2), detail: { bounce_type: 'Permanent' } },
+    { id: 'ui-event-4', org_id: 'cloud-wdc', event_type: 'email.complained', recipient: 'queja@test.dev', occurred_at: ago(3), created_at: ago(3), detail: { reason: 'marcó como spam' } },
+  ];
+  state.emailSuppressions = new Map([
+    ['cloud-wdc|roto@test.dev', { org_id: 'cloud-wdc', email: 'roto@test.dev', reason: 'bounce', detail: 'Buzón inexistente', created_at: ago(2) }],
+    ['cloud-wdc|queja@test.dev', { org_id: 'cloud-wdc', email: 'queja@test.dev', reason: 'complaint', detail: 'Marcó como spam', created_at: ago(3) }],
+  ]);
+  state.studentEmailPrefs = [
+    { org_id: 'cloud-wdc', user_id: '11111111-1111-4111-8111-111111111111', reminders_opted_in_at: ago(10) },
+    { org_id: 'cloud-wdc', user_id: '22222222-2222-4222-8222-222222222222', reminders_opted_in_at: ago(11) },
+  ];
+  try {
+    await page.reload(); await openTab(page, 'emails');
+    await page.getByTestId('emails-tab').waitFor();
+    // Tarjetas de flujos: 4 editables, 4 activos tras activar recordatorios en el paso anterior, 0 apagados y 1 recordatorio enviado en 30 días.
+    await page.getByTestId('emails-section-flows').click();
+    const flows = page.getByTestId('emails-flows'); await flows.waitFor();
+    const flowStats = flows.locator('.email-flow-stats');
+    assert.deepEqual((await flowStats.locator('strong').allInnerTexts()).map(t => t.trim()), ['4', '4', '0', '1']);
+    assert.match(squash(await flowStats.innerText()), /4\s*flujos editables\s*4\s*activos\s*0\s*apagados\s*1\s*recordatorios enviados · 30 días/);
+
+    await page.getByTestId('emails-section-health').click();
+    const health = page.getByTestId('emails-health'); await health.waitFor();
+    // Tarjetas KPI desde los datos sembrados: 4 enviados, 1 fallido, 1 rebote duro, 1 queja, 2 bloqueados, 2 entregados.
+    assert.equal(await health.locator('.email-health-kpis .dash-kpi').count(), 6, 'seis tarjetas de salud');
+    assert.equal(squash(await health.getByTestId('health-sent').locator('strong').innerText()), '4');
+    assert.equal(squash(await health.getByTestId('health-failed').locator('strong').innerText()), '1');
+    assert.match(squash(await health.getByTestId('health-bounces').innerText()), /1\s*Tasa: 20 % · 1 duro\(s\)/);
+    assert.match(squash(await health.getByTestId('health-complaints').innerText()), /1\s*Tasa: 20 %/);
+    assert.equal(squash(await health.getByTestId('health-suppressed').locator('strong').innerText()), '2');
+    assert.equal(squash(await health.getByTestId('health-delivered').locator('strong').innerText()), '2');
+
+    // Gráfico de envíos por plantilla: solo datos reales y barras proporcionales al máximo (2 envíos = 100 %).
+    const chart = health.locator('.email-health-chart');
+    const chartRows = (await chart.locator('.email-chart-row').allInnerTexts()).map(squash);
+    assert.equal(chartRows.length, 6, 'una barra por plantilla del catálogo');
+    assert.match(chartRows[0], /^Bienvenida 2 enviados · 1 omitidos$/);
+    assert.match(chartRows[1], /^Ofertas nuevas 1 enviados$/);
+    assert.match(chartRows[2], /^Recordatorio de práctica 1 enviados · 1 fallidos$/);
+    assert.deepEqual(await chart.locator('.email-chart-track > span').evaluateAll(els => els.map(el => el.style.width)), ['100%', '50%', '50%', '0%', '0%', '0%']);
+    // La tabla «Por plantilla» sigue siendo la alternativa textual del gráfico.
+    const byTemplate = health.locator('section.email-health-block').filter({ has: page.getByRole('heading', { name: 'Por plantilla' }) });
+    assert.equal(await byTemplate.locator('tbody tr').count(), 6);
+    assert.match(squash(await byTemplate.locator('tbody tr').filter({ hasText: 'Recordatorio de práctica' }).innerText()), /^Recordatorio de práctica 1 1 0$/);
+
+    // Filtros y búsqueda sobre el registro sembrado: 6 envíos → 1 fallido → 0 al combinar búsqueda y estado.
+    const filter = health.getByTestId('email-log-filter');
+    const logSection = health.locator('details.email-log');
+    const logRows = logSection.locator('tbody tr');
+    const waitLogRows = n => page.waitForFunction(expected => document.querySelectorAll('.emails-tab details.email-log tbody tr').length === expected, n);
+    const chip = name => filter.getByRole('button', { name: new RegExp('^' + name) });
+    const count = () => filter.locator('.filter-count').innerText().then(squash);
+    assert.equal(await chip('Todos').getAttribute('aria-pressed'), 'true');
+    assert.equal(await count(), '6 de 6'); assert.equal(await logRows.count(), 6);
+    await chip('Fallidos').click(); await waitLogRows(1);
+    assert.equal(await chip('Fallidos').getAttribute('aria-pressed'), 'true');
+    assert.equal(await count(), '1 de 6');
+    assert.match(squash(await logRows.first().innerText()), /roto@test\.dev.*Tu práctica te espera.*Falló/);
+    const search = filter.locator('#email-log-search');
+    await search.fill('Bienvenida'); await waitLogRows(0);
+    await logSection.getByText('Ningún envío coincide con el filtro.').waitFor();
+    assert.equal(await count(), '0 de 6');
+    await search.fill(''); await waitLogRows(1);
+    await chip('Enviados').click(); await waitLogRows(4); assert.equal(await count(), '4 de 6');
+    await chip('Omitidos').click(); await waitLogRows(1);
+    assert.match(squash(await logRows.first().innerText()), /bloqueado@test\.dev.*Bienvenida a WDC.*Omitido/);
+    await chip('Todos').click(); await waitLogRows(6); assert.equal(await count(), '6 de 6');
+    await search.fill('marta'); await waitLogRows(1);
+    assert.match(squash(await logRows.first().innerText()), /marta@test\.dev/);
+    await search.fill(''); await waitLogRows(6);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Salud de Correos con envíos reales sin scroll horizontal en móvil');
+
+    // Sin registro de envíos no se pinta un filtro con ceros: el hueco se declara con su causa.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    state.emailTablesMissing = true;
+    await page.reload(); await openTab(page, 'emails'); await page.getByTestId('emails-tab').waitFor();
+    await page.getByTestId('emails-section-health').click();
+    const unavailable = page.getByTestId('emails-health'); await unavailable.waitFor();
+    assert.equal(await unavailable.getByTestId('email-log-filter').count(), 0, 'sin registro no hay filtro con ceros');
+    assert.equal(squash(await unavailable.getByTestId('health-sent').locator('strong').innerText()), '—');
+    assert.match(squash(await unavailable.innerText()), /Falta aplicar la migración/);
+  } finally {
+    state.emailLog = prevLog; state.emailEvents = prevEvents; state.emailSuppressions = prevSuppressions; state.studentEmailPrefs = prevPrefs; state.emailTablesMissing = prevTablesMissing;
+    await page.setViewportSize({ width: 1280, height: 900 }).catch(() => {});
+    await page.reload(); await openTab(page, 'emails'); await page.getByTestId('emails-tab').waitFor();
+  }
+});
+
+await step('Criterios de práctica: tarjetas, gráfico de peso y filtros con rúbrica sembrada, y sin desborde en móvil', async () => {
+  const seededAxes = [
+    { id: 'apertura', label: 'Apertura y marco', guide: 'Abre con permiso y un marco claro.', weight: 20, enabled: true, source: 'analisis-llamadas-ventas', source_ref: 'SKILL.md §8' },
+    { id: 'descubrimiento', label: 'Descubrimiento y dolor', guide: 'Cava la brecha y cuantifica el coste.', weight: 50, enabled: true, source: 'analisis-llamadas-ventas', source_ref: 'SKILL.md §9' },
+    { id: 'objecion', label: 'Objeciones y cierre', guide: 'Responde la objeción y pide la decisión con precio.', weight: 30, enabled: true, source: 'analisis-llamadas-ventas', source_ref: 'SKILL.md §11' },
+    { id: 'etica', label: 'Diagnóstico y ética', guide: 'No promete resultados ni inventa escasez.', weight: 5, enabled: false, source: 'analisis-llamadas-ventas', source_ref: 'SKILL.md §2' },
+  ];
+  const seedPractice = async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const data = await response.json();
+    data.config.rubrics.venta = seededAxes;
+    data.backend = 'supabase'; data.source = 'db'; data.reason = null; data.updated_by = 'test@test.dev'; data.updated_at = '2026-12-19T10:00:00Z'; data.version = 7; data.history = [];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+  };
+  await page.route('**/api/admin/practice*', seedPractice);
+  try {
+    await openTab(page, 'practice');
+    await page.getByRole('heading', { name: 'Los criterios de las salas.' }).waitFor();
+    const practice = page.locator('section[aria-label="Criterios de práctica"]');
+    const chart = practice.getByTestId('practice-weight-chart'); await chart.waitFor();
+    // Tarjetas: 5 salas, 3 de 4 criterios activos, peso activo 100 y versión 7.
+    const stats = practice.locator('.stat-strip');
+    assert.deepEqual((await stats.locator('strong').allInnerTexts()).map(t => t.trim()), ['5', '3/4', '100', '7']);
+    assert.match(squash(await stats.innerText()), /5\s*rúbricas por sala\s*3\/4\s*criterios activos en esta sala\s*100\s*peso activo \(se normaliza\)\s*7\s*versión guardada/);
+    // Gráfico: solo los criterios activos, con su peso y porcentaje; el inactivo no aparece.
+    const chartRows = chart.locator('.rubric-weight-row');
+    assert.deepEqual((await chartRows.allInnerTexts()).map(squash), ['Apertura y marco 20 · 20 %', 'Descubrimiento y dolor 50 · 50 %', 'Objeciones y cierre 30 · 30 %']);
+    assert.deepEqual(await chart.locator('.rubric-weight-track > span').evaluateAll(els => els.map(el => el.style.width)), ['20%', '50%', '30%']);
+    assert.ok(!/Diagnóstico y ética/.test(await chart.innerText()), 'un criterio inactivo no ocupa una barra');
+
+    const filter = practice.getByTestId('practice-axis-filter');
+    const axisRows = practice.locator('.rubric-table tbody tr');
+    const waitAxisRows = n => page.waitForFunction(expected => document.querySelectorAll('.practice-settings .rubric-table tbody tr').length === expected, n);
+    const count = () => filter.locator('.filter-count').innerText().then(squash);
+    assert.equal(await filter.getByRole('button', { name: 'Todos', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await count(), '4 de 4'); assert.equal(await axisRows.count(), 4);
+    await filter.getByRole('button', { name: 'Activos', exact: true }).click(); await waitAxisRows(3);
+    assert.equal(await count(), '3 de 4');
+    await filter.getByRole('button', { name: 'Inactivos', exact: true }).click(); await waitAxisRows(1);
+    assert.equal(await count(), '1 de 4');
+    assert.match(squash(await axisRows.first().innerText()), /Diagnóstico y ética/);
+    assert.equal(await axisRows.first().locator('input[type="checkbox"]').isChecked(), false);
+    const search = filter.locator('#practice-axis-search');
+    await search.fill('precio'); await waitAxisRows(0);
+    await practice.getByRole('status').filter({ hasText: 'Ningún criterio coincide con el filtro.' }).waitFor();
+    assert.equal(await count(), '0 de 4');
+    await search.fill(''); await waitAxisRows(1);
+    await filter.getByRole('button', { name: 'Activos', exact: true }).click(); await waitAxisRows(3);
+    await search.fill('precio'); await waitAxisRows(1);
+    assert.match(squash(await axisRows.first().innerText()), /Objeciones y cierre/);
+    assert.equal(await count(), '1 de 4');
+    await search.fill(''); await waitAxisRows(3);
+    await filter.getByRole('button', { name: 'Todos', exact: true }).click(); await waitAxisRows(4);
+
+    // Activar un criterio actualiza tarjetas y gráfico sin recargar; desactivarlo lo revierte.
+    const etica = practice.getByLabel('Activar Diagnóstico y ética');
+    await etica.check();
+    await page.waitForFunction(() => document.querySelectorAll('.practice-settings .rubric-weight-row').length === 4);
+    assert.deepEqual((await stats.locator('strong').allInnerTexts()).map(t => t.trim()), ['5', '4/4', '105', '7']);
+    assert.match(squash(await chartRows.last().innerText()), /^Diagnóstico y ética 5 · 5 %$/);
+    await etica.uncheck();
+    await page.waitForFunction(() => document.querySelectorAll('.practice-settings .rubric-weight-row').length === 3);
+    assert.deepEqual((await stats.locator('strong').allInnerTexts()).map(t => t.trim()), ['5', '3/4', '100', '7']);
+
+    // Cambiar de sala limpia filtros y búsqueda para no ocultar los criterios de otra rúbrica.
+    await filter.getByRole('button', { name: 'Inactivos', exact: true }).click(); await waitAxisRows(1);
+    await search.fill('etica'); await waitAxisRows(1);
+    await practice.getByRole('tab', { name: 'Setter · cualificación y agenda' }).click(); await waitAxisRows(6);
+    assert.equal(await filter.getByRole('button', { name: 'Todos', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await filter.locator('#practice-axis-search').inputValue(), '');
+    assert.equal(await count(), '6 de 6');
+    await practice.getByRole('tab', { name: 'Closer · llamada de cierre' }).click(); await waitAxisRows(4);
+    assert.equal(await count(), '4 de 4');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Criterios de práctica sin scroll horizontal en móvil');
+  } finally {
+    await page.unroute('**/api/admin/practice*', seedPractice).catch(() => {});
+    await page.setViewportSize({ width: 1280, height: 900 }).catch(() => {});
+  }
+});
+
+await step('Usuarios: tarjetas, gráfico por rol y filtros con accesos sembrados, y sin desborde en móvil', async () => {
+  const prevAdmins = state.admins.map(a => ({ ...a }));
+  state.admins = [
+    { email: 'owner@test.dev', role: 'owner', invited_by: 'bootstrap', created_at: '2026-10-16T00:00:00Z' },
+    { email: 'ana@test.dev', role: 'admin', invited_by: 'owner@test.dev', created_at: '2026-12-01T10:00:00Z' },
+    { email: 'luis@test.dev', role: 'admin', invited_by: 'ana@test.dev', created_at: '2026-12-02T10:00:00Z' },
+    { email: 'marta@test.dev', role: 'admin', invited_by: 'owner@test.dev', created_at: '2026-12-03T10:00:00Z' },
+  ];
+  try {
+    await openTab(page, 'users');
+    await page.getByRole('heading', { name: 'Equipo con acceso.' }).waitFor();
+    const panel = page.locator('section[aria-label="Usuarios del panel"]');
+    await panel.locator('tbody tr').first().waitFor();
+    // Tarjetas: 4 personas, 1 propietario y 3 administradores.
+    const stats = panel.locator('.stat-strip');
+    assert.deepEqual((await stats.locator('strong').allInnerTexts()).map(t => t.trim()), ['4', '1', '3']);
+    assert.match(squash(await stats.innerText()), /4\s*personas con acceso\s*1\s*propietarios\s*3\s*administradores/);
+    // Gráfico por rol: 1 propietario (25 %) y 3 administradores (75 %).
+    const chart = panel.locator('.users-role-chart');
+    assert.match(squash(await chart.innerText()), /REPARTO DE ACCESOS\s*Personas por rol\s*Propietario 1\s*Administrador 3/);
+    assert.deepEqual(await chart.locator('.users-role-track > span').evaluateAll(els => els.map(el => el.style.width)), ['25%', '75%']);
+
+    const filter = panel.getByTestId('users-filter');
+    const rows = panel.locator('tbody tr');
+    const waitRows = n => page.waitForFunction(expected => document.querySelectorAll('section[aria-label="Usuarios del panel"] tbody tr').length === expected, n);
+    const count = () => filter.locator('.filter-count').innerText().then(squash);
+    assert.equal(await filter.getByRole('button', { name: 'Todos', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await count(), '4 de 4'); assert.equal(await rows.count(), 4);
+    await filter.getByRole('button', { name: 'Propietario', exact: true }).click(); await waitRows(1);
+    assert.equal(await count(), '1 de 4');
+    assert.match(squash(await rows.first().innerText()), /owner@test\.dev.*Propietario/);
+    await filter.getByRole('button', { name: 'Administrador', exact: true }).click(); await waitRows(3);
+    assert.equal(await count(), '3 de 4');
+    const search = filter.locator('#users-search');
+    await search.fill('ana@test.dev'); await waitRows(2);
+    const found = (await rows.allInnerTexts()).map(squash).join(' | ');
+    assert.match(found, /ana@test\.dev/); assert.match(found, /luis@test\.dev/, 'busca también por quién invitó');
+    assert.equal(await count(), '2 de 4');
+    await search.fill('no-existe@test.dev'); await waitRows(0);
+    await panel.getByRole('status').filter({ hasText: 'Ninguna persona coincide con el filtro.' }).waitFor();
+    assert.equal(await count(), '0 de 4');
+    await search.fill(''); await waitRows(3);
+    await filter.getByRole('button', { name: 'Todos', exact: true }).click(); await waitRows(4);
+    assert.equal(await count(), '4 de 4');
+
+    // Un error de carga no se pinta como «0 personas» ni como estado vacío: se dice y se puede reintentar.
+    const failUsers = route => route.request().method() === 'GET'
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudo leer la lista ahora.' }) })
+      : route.continue();
+    await page.route('**/api/admin/users*', failUsers);
+    await page.reload(); await openTab(page, 'users');
+    const usersPanel = page.locator('section[aria-label="Usuarios del panel"]');
+    await usersPanel.getByRole('alert').waitFor();
+    assert.match(squash(await usersPanel.getByRole('alert').innerText()), /No se pudo leer la lista ahora/);
+    assert.deepEqual((await usersPanel.locator('.stat-strip strong').allInnerTexts()).map(t => t.trim()), ['—', '—', '—']);
+    assert.match(squash(await usersPanel.locator('.users-role-chart').innerText()), /No se pudo leer la lista de personas/);
+    assert.equal(squash(await usersPanel.getByTestId('users-filter').locator('.filter-count').innerText()), '—');
+    assert.equal(await usersPanel.locator('tbody tr').count(), 0);
+    assert.equal(await usersPanel.getByText('— Todavía no hay personas con acceso.').count(), 0, 'un error de carga no se pinta como vacío');
+    await page.unroute('**/api/admin/users*', failUsers);
+    await usersPanel.getByRole('button', { name: 'Reintentar' }).click(); await waitRows(4);
+    assert.deepEqual((await usersPanel.locator('.stat-strip strong').allInnerTexts()).map(t => t.trim()), ['4', '1', '3']);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Usuarios sin scroll horizontal en móvil');
+  } finally {
+    state.admins = prevAdmins;
+    await page.unroute('**/api/admin/users*').catch(() => {});
+    await page.setViewportSize({ width: 1280, height: 900 }).catch(() => {});
+  }
 });
 
 await step('Fuentes: el propietario ve «Reprocesar en seco»; cancelar no aplica y confirmar aplica por lotes con cursor sin estado editorial', async () => {

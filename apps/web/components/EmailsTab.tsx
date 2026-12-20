@@ -505,13 +505,13 @@ function HealthPanel({ health, owner, onSuppress }: {
 
     <details className="email-log search-panel" open>
       <summary><Mail size={15} /> Últimos envíos registrados</summary>
-      <div className="dash-filter-bar" data-testid="email-log-filter">
+      {logsOk && <div className="dash-filter-bar" data-testid="email-log-filter">
         <span className="filter-chips" role="group" aria-label="Filtrar envíos por estado">
           {([['all', 'Todos'], ['sent', 'Enviados'], ['failed', 'Fallidos'], ['skipped', 'Omitidos']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={logStatus === id} onClick={() => setLogStatus(id)}>{label} <span className="filter-chip-count">{logCounts[id]}</span></button>)}
         </span>
         <label htmlFor="email-log-search">Buscar destinatario o asunto<input id="email-log-search" type="search" value={logQuery} onChange={e => setLogQuery(e.target.value)} placeholder="email o asunto" /></label>
         <span className="filter-count">{filteredLog.length} de {health.recent_log.length}</span>
-      </div>
+      </div>}
       {!logsOk ? <p className="card-meta">{health.log_problem ?? 'El registro de envíos no está disponible.'}</p>
         : !health.recent_log.length ? <p className="card-meta">Todavía no hay envíos registrados en el periodo.</p>
         : !filteredLog.length ? <p className="card-meta">Ningún envío coincide con el filtro.</p>
