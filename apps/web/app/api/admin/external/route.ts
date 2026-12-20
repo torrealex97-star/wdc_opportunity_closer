@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { callTimeout, createBudget, timeLeft } from '../../../../lib/cronBudget';
 import { API_PROVIDERS, collectAll, type ApiProvider } from '../../../../lib/collectors';
 import { collectGoogleJobs, GOOGLE_JOBS_SOURCE } from '../../../../lib/googleJobs';
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const body = await request.json().catch(() => ({})) as { ids?: unknown; editorial_status?: unknown; source?: unknown; enabled?: unknown };
+  const body = await jsonObject(request) as { ids?: unknown; editorial_status?: unknown; source?: unknown; enabled?: unknown };
   const toggle = typeof body.source === 'string';
   const { auth, error } = await gate(request, toggle);
   if (error) return error;
@@ -60,7 +61,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => ({})) as { action?: unknown; provider?: unknown; ids?: unknown; n?: unknown; filters?: Record<string, string>; dry_run?: unknown; limit?: unknown; source?: unknown; after?: unknown };
+  const body = await jsonObject(request) as { action?: unknown; provider?: unknown; ids?: unknown; n?: unknown; filters?: Record<string, string>; dry_run?: unknown; limit?: unknown; source?: unknown; after?: unknown };
   const { auth, error } = await gate(request, body.action === 'collect' || body.action === 'ai_review' || body.action === 'ai_undo' || body.action === 'auto_review' || body.action === 'reprocess');
   if (error) return error;
   if (body.action === 'auto_review') {

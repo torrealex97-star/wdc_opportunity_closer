@@ -5,7 +5,7 @@ import os
 import secrets
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import Response
 from openpyxl import Workbook
 
@@ -19,6 +19,7 @@ from .models import (
     SavedSearch,
     SearchRequest,
     SearchRun,
+    SearchRunList,
     SourceProgress,
     StarRequest,
 )
@@ -148,11 +149,14 @@ def create_search(request: SearchRequest):
     return load_run(run_id, org())
 
 
-@app.get("/v1/search-runs", response_model=list[SearchRun])
-def history():
+@app.get("/v1/search-runs", response_model=SearchRunList)
+def history(limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0)):
     with connect() as db:
-        rows = db.execute("SELECT id,query,status,sources,created_at,completed_at FROM search_runs WHERE org_id=? ORDER BY created_at DESC LIMIT 30", (org(),)).fetchall()
-    return [dict(r, query=json.loads(r["query"]), sources=json.loads(r["sources"]), jobs=[]) for r in rows]
+        total = db.execute("SELECT count(*) FROM search_runs WHERE org_id=?", (org(),)).fetchone()[0]
+        rows = db.execute("SELECT id,query,status,sources,created_at,completed_at FROM search_runs WHERE org_id=? ORDER BY created_at DESC LIMIT ? OFFSET ?", (org(), limit, offset)).fetchall()
+    items = [dict(r, query=json.loads(r["query"]), sources=json.loads(r["sources"]), jobs=[]) for r in rows]
+    return {"items": items, "total": total, "limit": limit, "offset": offset,
+            "truncated": offset + len(items) < total}
 
 
 @app.get("/v1/search-runs/{run_id}", response_model=SearchRun)

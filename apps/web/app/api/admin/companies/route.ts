@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { COMPANY_WATCHLIST, companySourceCodes } from '../../../../lib/companyWatchlist';
 import { companyReviewHistory, ingest, listOffers, statsBySource } from '../../../../lib/external';
 import { diffDetected, extractJobPostings } from '../../../../lib/jobPosting';
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => ({})) as { action?: unknown; code?: unknown };
+  const body = await jsonObject(request) as { action?: unknown; code?: unknown };
   const { auth, error } = await gate(request, true);
   if (error) return error;
   if (body.action !== 'review' || typeof body.code !== 'string') return Response.json({ detail: 'Acción no válida.' }, { status: 422 });

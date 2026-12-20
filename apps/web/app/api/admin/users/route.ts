@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, publicBaseUrl, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { inviteAdmin, listAdmins, normalizeEmail, removeAdmin, type AdminRole } from '../../../../lib/supabaseAuth';
 
 export const dynamic = 'force-dynamic';
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const { auth, error } = await gate(request, true);
   if (error) return error;
-  const body = await request.json().catch(() => ({})) as { email?: unknown; role?: unknown };
+  const body = await jsonObject(request) as { email?: unknown; role?: unknown };
   const email = normalizeEmail(body.email);
   const role: AdminRole = body.role === 'owner' ? 'owner' : 'admin';
   if (!email) return Response.json({ detail: 'Email no válido.' }, { status: 422 });

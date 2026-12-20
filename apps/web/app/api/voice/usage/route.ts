@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { voiceStatus } from '../../../../lib/voice';
 import { recordVoiceUsage } from '../../../../lib/voiceUsage';
 import { workerAuthorized, workerConfigured } from '../../../../lib/voiceWorker';
+import { jsonObject } from '../../../../lib/jsonBody';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -11,7 +12,7 @@ export const runtime = 'nodejs';
 export async function POST(request: NextRequest) {
   if (!workerConfigured()) return Response.json({ detail: 'El servicio de voz no está configurado.' }, { status: 503 });
   if (!workerAuthorized(request)) return Response.json({ detail: 'No autorizado.' }, { status: 401 });
-  const body = await request.json().catch(() => ({})) as { student_id?: unknown; provider?: unknown; seconds?: unknown };
+  const body = await jsonObject(request) as { student_id?: unknown; provider?: unknown; seconds?: unknown };
   const studentId = typeof body.student_id === 'string' ? body.student_id : '', provider = typeof body.provider === 'string' ? body.provider : '', seconds = Number(body.seconds);
   const status = await voiceStatus(studentId);
   if (!status.enabled) return Response.json({ detail: 'La voz no está disponible para esta alumna.', reason: status.reason }, { status: 403 });

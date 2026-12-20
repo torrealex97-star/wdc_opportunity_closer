@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { DEFAULT_FROM_ADDRESS, fromAddress, sendTemplatedEmail } from '../../../../lib/email';
 import { EMAIL_MIGRATION, defaultStored, getEmailVersion, listEmailVersions, loadEmailTemplate, loadEmailTemplates, recentEmailLog, resetEmailTemplate, saveEmailTemplate } from '../../../../lib/emailTemplateStore';
 import { addEmailSuppression, loadEmailFlows, loadEmailHealth, reminderOverview, removeEmailSuppression, saveEmailFlow } from '../../../../lib/emailFlowStore';
@@ -73,7 +74,7 @@ export async function DELETE(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const { auth, error } = await gate(request, true);
   if (error) return error;
-  const body = await request.json().catch(() => ({})) as {
+  const body = await jsonObject(request) as {
     action?: unknown; key?: unknown; to?: unknown; version_id?: unknown; template?: unknown;
     flow_key?: unknown; enabled?: unknown; delay_days?: unknown; email?: unknown;
   };

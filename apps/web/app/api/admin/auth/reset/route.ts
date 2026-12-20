@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { originBlocked, sessionAvailable } from '../../../../../lib/adminAuth';
+import { jsonObject } from '../../../../../lib/jsonBody';
 import { adminRole, setPassword, userFromToken } from '../../../../../lib/supabaseAuth';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +13,7 @@ const MIN_PASSWORD = 10;
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   if (!sessionAvailable()) return Response.json({ detail: 'El acceso al panel no está configurado en este despliegue.' }, { status: 503 });
-  const body = await request.json().catch(() => ({})) as { access_token?: unknown; password?: unknown };
+  const body = await jsonObject(request) as { access_token?: unknown; password?: unknown };
   const token = typeof body.access_token === 'string' ? body.access_token : '';
   const password = typeof body.password === 'string' ? body.password : '';
   if (password.length < MIN_PASSWORD || password.length > 200) {

@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { providersWith } from '../../../../lib/voiceProvider';
 import { PRACTICE_SCENARIOS } from '../../../../components/practiceScenarios';
 import { effectiveVoiceSettings, parseVoiceSettingsInput, readVoiceSettings, writeVoiceSettings } from '../../../../lib/voiceSettings';
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   const { auth, error } = await gate(request, true);
   if (error) return error;
-  const parsed = parseVoiceSettingsInput(await request.json().catch(() => ({})));
+  const parsed = parseVoiceSettingsInput(await jsonObject(request));
   if (!parsed.ok) return Response.json({ detail: parsed.error }, { status: 422 });
   const saved = await writeVoiceSettings(parsed.value, auth!.admin.email);
   return saved.ok ? reply(auth!, { ok: true }) : Response.json({ detail: saved.error }, { status: 503 });

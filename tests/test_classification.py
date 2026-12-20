@@ -232,11 +232,12 @@ def test_classifications_listing_shows_state_result_and_evidence(api):
     job = add('listado', 'Revenue Officer', 'Buscamos comercial para nuestro equipo: venta del programa de la academia. Formación incluida. CRM.')
     assert job
     # Sin clasificaciones, lista vacía (no 404): la vista arranca vacía.
-    assert client.get('/v1/ai/classifications').json() == []
+    empty = client.get('/v1/ai/classifications').json()
+    assert empty['items'] == [] and empty['total'] == 0 and empty['truncated'] is False
     enable(api)
     client.post('/v1/ai/classify', json={'job_ids': [job]})
     assert asyncio.run(process_one())
-    items = client.get('/v1/ai/classifications').json()
+    items = client.get('/v1/ai/classifications').json()['items']
     assert len(items) == 1
     item = items[0]
     assert item['job_id'] == job and item['status'] == 'completed'
@@ -249,9 +250,38 @@ def test_classifications_listing_shows_state_result_and_evidence(api):
     client.post('/v1/ai/classify', json={'job_ids': [failed]})
     client.put('/v1/ai/classification', json={'enabled': False})
     assert asyncio.run(process_one())
-    items = client.get('/v1/ai/classifications').json()
+    items = client.get('/v1/ai/classifications').json()['items']
     failed_item = next(i for i in items if i['job_id'] == failed)
     assert failed_item['status'] == 'failed' and 'desactivó' in failed_item['error']
+
+
+def test_classification_config_validates_types_and_model(api):
+    client, _ = api
+    for payload in ({'daily_limit': 'abc'}, {'daily_limit': 0}, {'daily_limit': 201},
+                    {'enabled': 'yes'}, {'provider': 'groq', 'model': 'modelo-inventado'}, {'extra': 1}):
+        response = client.put('/v1/ai/classification', json=payload)
+        assert response.status_code == 422, (payload, response.text)
+    ok = client.put('/v1/ai/classification', json={'enabled': True, 'daily_limit': 7}).json()
+    assert ok['daily_limit'] == 7
+    status = client.get('/v1/ai/classification').json()
+    assert status['provider'] == 'groq' and status['model'] in ('openai/gpt-oss-20b', 'openai/gpt-oss-120b')
+
+
+def test_classifications_list_paginates_and_reports_total(api):
+    client, _ = api
+    enable(api)
+    jobs = [add(f'pagina-{index}', f'Revenue Officer {index}',
+                'Buscamos comercial para nuestro equipo: venta del programa de la academia. Formación incluida. CRM.') for index in range(3)]
+    assert all(jobs)
+    assert client.post('/v1/ai/classify', json={'job_ids': jobs}).json()['queued'] == 3
+    page = client.get('/v1/ai/classifications', params={'limit': 2, 'offset': 1})
+    assert page.status_code == 200
+    data = page.json()
+    assert data['total'] == 3 and data['limit'] == 2 and data['offset'] == 1
+    assert data['truncated'] is False and len(data['items']) == 2
+    first = client.get('/v1/ai/classifications', params={'limit': 2, 'offset': 0}).json()
+    assert first['truncated'] is True and len(first['items']) == 2
+    assert client.get('/v1/ai/classifications', params={'limit': 0}).status_code == 422
 
 
 def test_schema_contract_is_strict_and_evidence_bounded():

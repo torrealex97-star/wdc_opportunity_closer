@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { readAiMode, writeAiMode } from '../../../../lib/aiMode';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const body = await request.json().catch(() => ({})) as { mode?: unknown };
+  const body = await jsonObject(request) as { mode?: unknown };
   const { auth, error } = await gate(request, true);
   if (error) return error;
   const saved = await writeAiMode(body.mode, auth!.admin.email);

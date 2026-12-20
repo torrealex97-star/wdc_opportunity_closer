@@ -23,4 +23,6 @@ const old = computeMetrics([o('infojobs', 70, true, 0)], [], now, 14, [
 ]);
 assert.deepEqual(old.review, { human_decisions: 1, ai_decisions: 1, minutes: null }, 'auto-reglas/auto-excepcion no cuentan como humanas; las de ofertas vistas antes de la ventana sí, las fuera de la ventana no');
 assert.deepEqual(old.apify, { cost_usd: 0, runs: 0, good_offers: 0, cost_per_good: null }, 'sin ejecuciones es 0 real, no hueco');
+assert.equal(old.truncated, false, 'una lectura completa no se marca truncada');
+assert.equal(computeMetrics([], [], now, 14, undefined, true).truncated, true, 'el truncado viaja a las métricas');
 console.log('PASS  métricas: ofertas buenas por día/fuente, coste por oferta buena, decisiones; minutos = no medido');

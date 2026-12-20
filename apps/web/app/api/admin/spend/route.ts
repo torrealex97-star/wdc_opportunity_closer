@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { apifyToken, monthSpent } from '../../../../lib/apify';
 import { listConnections } from '../../../../lib/integrations';
 import { readBudget } from '../../../../lib/paidBudget';
@@ -48,7 +49,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => ({})) as { provider?: unknown; monthly_usd?: unknown };
+  const body = await jsonObject(request) as { provider?: unknown; monthly_usd?: unknown };
   const { auth, error } = await gate(request, true);
   if (error) return error;
   if (!isMetered(body.provider)) return Response.json({ detail: 'Proveedor no válido. Apify tiene su propio control en la pestaña Apify.' }, { status: 422 });

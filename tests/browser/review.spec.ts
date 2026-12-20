@@ -25,7 +25,7 @@ test('editorial review: list, edit summary, approve with review endpoint', async
       await route.fulfill({ json: { ...draftItem, editorial_status: 'approved', version: 2 } });
       return;
     }
-    await route.fulfill({ json: { items: [draftItem], total: 1 } });
+    await route.fulfill({ json: { items: [draftItem], total: 1, limit: 20, offset: 0, truncated: false } });
   });
   await page.route('**/api/backend/wdc/opportunities/opp-review-test', route => route.fulfill({ json: draftItem }));
 
@@ -54,7 +54,7 @@ test('guard messages from the backend surface in the panel', async ({ page }) =>
       await route.fulfill({ status: 422, json: { detail: 'No se publica sin modalidad de candidatura determinada; usa needs_review' } });
       return;
     }
-    await route.fulfill({ json: { items: [draftItem], total: 1 } });
+    await route.fulfill({ json: { items: [draftItem], total: 1, limit: 20, offset: 0, truncated: false } });
   });
   await page.route('**/api/backend/wdc/opportunities/opp-review-test', route => route.fulfill({ json: draftItem }));
 
@@ -66,7 +66,7 @@ test('guard messages from the backend surface in the panel', async ({ page }) =>
 });
 
 test('verify button runs the vigencia check and shows verdict with validity window', async ({ page }) => {
-  await page.route('**/api/backend/wdc/opportunities**', route => route.fulfill({ json: { items: [draftItem], total: 1 } }));
+  await page.route('**/api/backend/wdc/opportunities**', route => route.fulfill({ json: { items: [draftItem], total: 1, limit: 20, offset: 0, truncated: false } }));
   // Registrado después: Playwright da prioridad al último route registrado.
   await page.route('**/api/backend/wdc/opportunities/opp-review-test/verify', async route => {
     expect(route.request().method()).toBe('POST');

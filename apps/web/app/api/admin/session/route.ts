@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { createLoginLimiter, loginIp, tooManyAttempts } from '../../../../lib/loginLimit';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { ACCESS_COOKIE, authenticate, clearCookies, localDevOperator, originBlocked, sessionAvailable, sessionCookies, withCookies } from '../../../../lib/adminAuth';
 import { adminRole, normalizeEmail, passwordLogin, signOut } from '../../../../lib/supabaseAuth';
 
@@ -27,7 +28,7 @@ const limiter = createLoginLimiter();
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   if (!sessionAvailable()) return Response.json({ detail: 'El acceso al panel no está configurado en este despliegue.' }, { status: 503 });
-  const body = await request.json().catch(() => ({})) as { email?: unknown; password?: unknown };
+  const body = await jsonObject(request) as { email?: unknown; password?: unknown };
   const email = normalizeEmail(body.email);
   const password = typeof body.password === 'string' ? body.password : '';
   const invalid = Response.json({ detail: 'Email o contraseña incorrectos.' }, { status: 401 });

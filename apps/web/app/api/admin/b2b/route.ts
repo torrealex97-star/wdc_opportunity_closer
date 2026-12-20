@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { importLeads, listLeads, setLeadStatus } from '../../../../lib/b2bLeads';
 
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const { auth, error } = await gate(request, true);
   if (error) return error;
-  const body = await request.json().catch(() => ({})) as { ids?: unknown; status?: unknown; notes?: unknown };
+  const body = await jsonObject(request) as { ids?: unknown; status?: unknown; notes?: unknown };
   const ids = Array.isArray(body.ids) ? body.ids.filter((i): i is string => typeof i === 'string') : [];
   const changed = typeof body.status === 'string' ? await setLeadStatus(ids, body.status, typeof body.notes === 'string' ? body.notes : undefined) : null;
   if (changed === null) return Response.json({ detail: 'Ids o estado no válidos (máximo 100 por vez).' }, { status: 422 });

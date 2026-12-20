@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { originBlocked, publicBaseUrl, sessionAvailable } from '../../../../../lib/adminAuth';
+import { jsonObject } from '../../../../../lib/jsonBody';
 import { adminRole, normalizeEmail, sendRecovery } from '../../../../../lib/supabaseAuth';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +11,7 @@ export const runtime = 'nodejs';
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   if (!sessionAvailable()) return Response.json({ detail: 'El acceso al panel no está configurado en este despliegue.' }, { status: 503 });
-  const body = await request.json().catch(() => ({})) as { email?: unknown };
+  const body = await jsonObject(request) as { email?: unknown };
   const email = normalizeEmail(body.email);
   if (email && await adminRole(email)) {
     await sendRecovery(email, `${publicBaseUrl(request)}/admin/reset`).catch(() => false);

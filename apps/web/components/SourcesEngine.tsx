@@ -5,6 +5,7 @@ import sourceCatalog from '../lib/sourceCatalog.json';
 import { routesForCatalog, type CatalogLite } from '../lib/sourceRoutes';
 import { KIND_LABEL, kindOf, type SourceKind } from '../lib/sourceKinds';
 import { int as num, usd } from '../lib/fmt';
+import { partitionEngineRows } from '../lib/sourceEngineView';
 
 // Motor de fuentes: UNA tabla de todas las fuentes, separada en De pago / Gratuitas / Empresas. Cada fila: cómo está conectada (con su causa), qué
 // ha recogido y aprobado, y cuánto ha costado. Un hueco es «—» con su causa, nunca 0. Las acciones (probar la vía, conectarla) están en «Fuentes».
@@ -41,10 +42,10 @@ export default function SourcesEngine({ onSessionLost, go }: { onSessionLost: ()
   const rows = useMemo(() => (data?.rows ?? []).map(row => ({ ...row, kind: kindOf(CATALOG.find(entry => entry.code === row.source) ?? { code: row.source, category: null }, BY_SOURCE.get(row.source) ?? []), via: (BY_SOURCE.get(row.source) ?? [])[0]?.label ?? 'Sin vía verificada' })), [data]);
   const count = (k: SourceKind) => rows.filter(row => row.kind === k).length;
   const mine = rows.filter(row => row.kind === kind);
-  // Las que nunca han recogido ni tienen coste se plegan: no ensucian la vista, pero siguen a un clic con su causa.
-  const active = mine.filter(row => (row.seen ?? 0) > 0 || (row.cost_usd ?? 0) > 0).sort((a, b) => (b.cost_usd ?? 0) - (a.cost_usd ?? 0) || (b.seen ?? 0) - (a.seen ?? 0));
-  const idle = mine.filter(row => !((row.seen ?? 0) > 0 || (row.cost_usd ?? 0) > 0)).sort((a, b) => a.source.localeCompare(b.source));
-  const shown = showEmpty ? [...active, ...idle] : active;
+  // Sin dato no es inactiva: las fuentes que no se pudieron contar se ven siempre y no se esconden como «cero».
+  // Solo las que sí recogieron cero se pliegan, y siguen a un clic con su causa.
+  const { active, unknown, idle } = partitionEngineRows(mine);
+  const shown = showEmpty ? [...unknown, ...active, ...idle] : [...unknown, ...active];
   const ACTION: Record<SourceKind, { label: string; tab: 'sources' | 'apify' | 'companies' }> = { pago: { label: 'Probar y programar en «Búsqueda automática»', tab: 'apify' }, gratuitas: { label: 'Ver sus vías en «Fuentes»', tab: 'sources' }, empresas: { label: 'Gestionar en «Empresas»', tab: 'companies' } };
 
   return <section aria-label="Motor de fuentes" data-testid="sources-engine">
@@ -60,13 +61,14 @@ export default function SourcesEngine({ onSessionLost, go }: { onSessionLost: ()
         <p className="card-meta" style={{ margin: 0 }}>{kind === 'pago' ? 'Fuentes que solo se consiguen pagando. El coste es el registrado hasta hoy; con menos de 1.000 recogidas no se concluye si rinden.' : kind === 'gratuitas' ? 'Feeds y APIs sin coste por petición. Sin coste no es «sin importancia»: son las que más aportan al objetivo del día.' : 'Bolsas de empleo de empresas (ATS) y páginas propias.'}</p>
         <button type="button" onClick={() => go(ACTION[kind].tab)}>{ACTION[kind].label}</button>
       </div>
+      {unknown.length > 0 && <p className="inline-hint" role="status" data-testid="engine-unknown">Hay {unknown.length} fuente(s) sin dato: no se pudo contar lo recogido y no se tratan como cero. Se muestran con «—» y su causa.</p>}
       {!shown.length ? <p className="empty">{mine.length ? `Ninguna fuente de este tipo ha recogido todavía (${mine.length}). Ábrelas abajo para ver por qué.` : 'No hay fuentes de este tipo.'}</p>
         : <div className="table-wrap"><table className="data-table" data-testid="engine-table"><caption className="card-meta" style={{ textAlign: 'left' }}>{KIND_LABEL[kind]}: conexión, recogidas, aprobadas y coste por fuente</caption>
           <thead><tr><th scope="col">Fuente</th><th scope="col">Conexión</th><th scope="col" className="num">Recogidas</th><th scope="col" className="num">Aprobadas</th><th scope="col" className="num">Coste</th></tr></thead>
           <tbody>{shown.map(row => <tr key={row.source} data-source={row.source}>
             <th scope="row" style={{ fontWeight: 400 }}><strong>{NAME.get(row.source) ?? row.source}</strong><span className="card-meta" style={{ display: 'block' }}>{row.via}</span></th>
             <td>{row.health ? <><span className={HEALTH[row.health.state].cls}>{HEALTH[row.health.state].text}</span><span className="card-meta" style={{ display: 'block' }}>{row.health.cause}{row.health.state === 'conectada' ? '' : ` Siguiente paso: ${row.health.next}`}</span></> : '—'}</td>
-            <td className="num">{num(row.seen)}</td><td className="num">{num(row.approved)}</td><td className="num">{usd(row.cost_usd)}</td></tr>)}</tbody></table></div>}
+            <td className="num">{num(row.seen)}{row.seen === null && <span className="card-meta" style={{ display: 'block' }}>sin dato: no es cero</span>}</td><td className="num">{num(row.approved)}</td><td className="num">{usd(row.cost_usd)}</td></tr>)}</tbody></table></div>}
       {idle.length > 0 && <label className="check-label" style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12 }}><input type="checkbox" checked={showEmpty} onChange={e => setShowEmpty(e.target.checked)} /> Mostrar las {idle.length} que aún no han recogido nada (con su causa)</label>}
     </>}
   </section>;
