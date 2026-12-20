@@ -142,13 +142,22 @@ def test_funnel_reader_retries_503_and_does_not_retry_404():
     assert len(calls) == 1
 
 
+# Ceros reales ya documentados que se mantienen en el catálogo con su causa. `remoteok` está medido y
+# escrito en `docs/ops/REGISTRO_FUENTES.md` (feed en inglés; `tags=sales` da 99 fichas y 0 cualificadas;
+# probados spanish/latam/spain/europe/bilingual/customer-support/support/marketing sin resultado útil) y
+# el propietario decidió mantenerlo en el denominador en vez de retirarlo. Solo entra aquí una fuente con
+# causa escrita; cualquier otra ficha operativa a cero sigue poniendo rojo el guardián.
+DOCUMENTED_REAL_ZEROS = {'remoteok'}
+
+
 def test_every_operational_card_produced_in_the_panel_window():
     """Una ficha «Conector operativo» promete DOS cosas: conector (arriba) y ofertas.
 
     La primera se comprueba cruzando con `const SOURCES`; esta comprueba la segunda con el dato real de
-    la pasada: ninguna ficha operativa puede quedarse siete días sin una sola oferta cualificada. Es el
-    guardián que impide que la cifra vuelva a ser una etiqueta: si una fuente deja de producir, esto se
-    pone rojo y hay que arreglarla o retirarla con causa.
+    la pasada: ninguna ficha operativa puede quedarse siete días sin una sola oferta cualificada, salvo
+    los ceros reales documentados en `DOCUMENTED_REAL_ZEROS`. Es el guardián que impide que la cifra
+    vuelva a ser una etiqueta: si una fuente deja de producir, esto se pone rojo y hay que arreglarla o
+    retirarla con causa.
     """
     url = f'{ENGINE.rstrip("/")}/api/funnel?cb={int(time.time() * 1000)}'
     # Cloudflare corta el User-Agent por defecto de urllib con 403; el chequeo no debe depender de eso.
@@ -159,6 +168,7 @@ def test_every_operational_card_produced_in_the_panel_window():
     secas = sorted(
         r['code'] for r in rows
         if r['validation_status'] == 'Conector operativo'
+        and r['code'] not in DOCUMENTED_REAL_ZEROS
         and ENGINE_CODE_OF_PANEL.get(r['code'], r['code']) in sin_ofertas
     )
     assert not secas, (
