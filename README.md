@@ -42,7 +42,7 @@ No se garantiza un número de ofertas ni que una publicación siga abierta. No s
 ```sh
 npm run contracts
 npm run typecheck
-.venv/bin/python -m ruff check apps/api scripts/openapi.py tests/test_engine.py
+.venv/bin/python -m ruff check .
 npm test
 npm run build
 npx playwright install chromium

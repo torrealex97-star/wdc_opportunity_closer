@@ -1,3 +1,10 @@
+## CI: `verify` ejecuta ruff 0.17.7 sobre todo el repo — 2026-12-20
+
+- **Petición del propietario**: actualizar `quality.yml` para que `verify` ejecute `ruff 0.17.7` sobre todo el repo, comprobar que el CI sigue en verde y después borrar la rama `fix/ruff-0.17.7-resto-20261219` y su worktree sin tocar los cambios sin confirmar del árbol principal.
+- **Cambio** (*tested*): `.github/workflows/quality.yml` pasa de `.venv/bin/python -m ruff check apps/api scripts/openapi.py tests/test_engine.py` a `.venv/bin/python -m ruff check .`; el lock ya fijaba `ruff==0.17.7` (commit `93fbae3`), así que `verify` instala esa versión y la ejecuta sobre todo el repo; `README.md` muestra el mismo comando.
+- **Verificación** (*tested*): `/tmp/ruff0177-venv/bin/ruff check .` (ruff 0.17.7) → `All checks passed!`; `node scripts/handoff.mjs check`, `node tests/orphan-refs.mjs`, `node tests/secrets.mjs`, `python tests/test_docs_links.py` y `git diff --check` → OK. El CI real se comprueba en la PR de esta rama.
+- **Límites**: no se tocaron D1, Supabase, secretos, despliegues ni los cambios sin confirmar del árbol principal.
+
 ## Ruff 0.17.7: todo el repo pasa `ruff check .` (78 avisos fuera de verify corregidos) — 2026-12-19
 
 - **Petición del propietario**: corregir los avisos de `ruff 0.17.7` que quedaban fuera de las rutas de `verify`, en una PR aparte, y comprobar que todo el repo pasa ruff.
