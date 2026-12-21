@@ -2,7 +2,7 @@
 agent: buffy
 status: validated
 branch: feat/ver-como-alumna-20261221
-pr:
+pr: 288
 touches: apps/web/app/admin/alumna/page.tsx, apps/web/components/AdminShell.tsx, apps/web/components/StudentOpportunities.tsx, apps/web/app/api/backend/[...path]/route.ts, apps/web/lib/adminAuth.ts, tests/admin-auth/gate.mjs, tests/admin-auth/ui.mjs, docs/STUDENT_PREVIEW.md, docs/STATUS.md
 date: 2026-12-21
 ---
