@@ -180,6 +180,16 @@ const jobTodayRow = (key, role, extra = {}) => ({
   assert.equal(rows[0].external_id, 'ok-1');
   assert.equal(t.filteredByReasonOf('jobtoday-ciudades').sin_palabra_de_rol, 1, 'el ruido de rol se cuenta');
   assert.match(String(t.noteOf('jobtoday-ciudades')), /1 de 2 ciudades fallaron/, 'el fallo parcial no se calla');
+
+  // 3c) Falla una ciudad y la que responde no trae ofertas: el hueco no se convierte en un cero.
+  await withFetch(async url => (
+    String(url).includes('/trabajos-vacia') ? new Response(jobTodayHtml([]), { status: 200 }) : new Response('gone', { status: 410 })
+  ), async () => {
+    await assert.rejects(
+      () => t.sourceJobTodayCities({ code: 'jobtoday-ciudades', paths: ['caida', 'vacia'] }),
+      /1 de 2 ciudades fallaron y las demás no dieron ofertas \(caida: HTTP 410\)/,
+    );
+  });
 }
 
 // 4) Filtro de rol en los extractores que no lo tenían.
@@ -463,6 +473,15 @@ for (const item of ROLE_CHECK) {
   const okRows = await withFetch(async () => json({ jobs: [{ id: 1, title: 'Asesor comercial', location: { name: 'Madrid' }, absolute_url: 'https://x.test/g1', updated_at: '2026-12-01T10:00:00Z' }] }),
     () => t.sourceGreenhouse({ code: 'gh-ok', name: 'X · Greenhouse', slug: 'x' }));
   assert.equal(okRows[0].payload.posted_at, validIso);
+
+  // `createDate: 0` es un hueco, no el 1 de enero de 1970: se usa la antigüedad relativa.
+  const zeroRows = await withFetch(
+    async () => new Response(jobTodayHtml([jobTodayRow('d-zero', 'Closer de ventas', { createDate: 0, postedSecondsAgo: 60 })]), { status: 200 }),
+    () => t.sourceJobToday({ code: 'jt-zero', slug: 'ventas' }),
+  );
+  assert.equal(zeroRows.length, 1);
+  assert.ok(zeroRows[0].payload.posted_at);
+  assert.notEqual(zeroRows[0].payload.posted_at, '1970-01-01T00:00:00.000Z', 'createDate 0 no se toma como fecha real');
 }
 
 console.log('PASS  review fase 4: claim atómico de /api/collect, coste con reintentos, JobToday ciudades honesto, filtro de rol y fechas seguras');

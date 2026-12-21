@@ -841,8 +841,7 @@ function safeIso(value, { seconds = false } = {}) {
   const ms = numeric ? Number(text) * (seconds ? 1000 : 1) : Date.parse(String(text));
   if (!Number.isFinite(ms)) return null;
   const date = new Date(ms);
-  if (Number.isNaN(date.getTime())) return null;
-  try { return date.toISOString(); } catch { return null; }
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 // ------ extractores por tipo de fuente → candidatos { external_id, payload } ------
@@ -865,7 +864,7 @@ function jobTodayUrl(canonicalUrl) {
 function jobTodayCandidate(row) {
   const external = String(row.key || row.canonicalUrl || '');
   if (!external) return null;
-  const postedAt = safeIso(row.createDate)
+  const postedAt = (row.createDate ? safeIso(row.createDate) : null)
     ?? (row.postedSecondsAgo != null ? safeIso(Date.now() - Number(row.postedSecondsAgo) * 1000) : null);
   return { external_id: external, payload: {
     title: pick(row, 'title', 'positionName', 'role', 'companyName'),
@@ -909,11 +908,9 @@ async function sourceJobTodayCities(source) {
   const seen = new Set();
   const errors = [];
   const paths = source.paths ?? [];
-  let reached = 0;
   for (const path of paths) {
     try {
       const rows = jobTodayRows(await fetchText(`https://jobtoday.com/es/trabajos-${path}`));
-      reached += 1;
       for (const row of rows) {
         const candidate = jobTodayCandidate(row);
         if (!candidate || seen.has(candidate.external_id)) continue;
@@ -926,7 +923,8 @@ async function sourceJobTodayCities(source) {
       errors.push(`${path}: ${String(error?.message || error).slice(0, 80)}`);
     }
   }
-  if (errors.length && !reached) throw new Error(`ninguna ciudad respondió (${errors[0]})`);
+  if (paths.length && errors.length === paths.length) throw new Error(`ninguna ciudad respondió (${errors[0]})`);
+  if (errors.length && !out.length) throw new Error(`${errors.length} de ${paths.length} ciudades fallaron y las demás no dieron ofertas (${errors[0]})`);
   if (errors.length) setNote(source.code, `${errors.length} de ${paths.length} ciudades fallaron (${errors[0]})`);
   return out.slice(0, MAX_ITEMS_PER_SOURCE);
 }
@@ -3758,7 +3756,7 @@ async function runCollection(env, force = false, opts = {}) {
   const claim = await d1RunRetry(() => db.prepare(
     "INSERT INTO collection_runs (id,org_id,day,status,sources,created_at,heartbeat_at,phase) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM collection_runs WHERE org_id=? AND status='running' AND COALESCE(heartbeat_at,created_at)>=?)"
   ).bind(runId, ORG, day, 'running', JSON.stringify(states), now(), now(), 'plan', ORG, leaseCutoff).run());
-  if (!(Number(claim?.meta?.changes ?? claim?.meta?.rows_written ?? 0) > 0)) {
+  if (!rowsWritten(claim)) {
     const current = await d1RunRetry(() => db.prepare("SELECT id FROM collection_runs WHERE org_id=? AND status='running' ORDER BY created_at DESC LIMIT 1")
       .bind(ORG).first()).catch(() => null);
     return { skipped: true, in_flight: current?.id ?? null };
