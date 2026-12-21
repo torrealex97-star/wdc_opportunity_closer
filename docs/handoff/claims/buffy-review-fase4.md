@@ -2,7 +2,7 @@
 agent: buffy
 status: validated
 branch: fix/review-fase4-20261220
-pr: —
+pr: 289
 touches: sites/engine/worker.js, tests/engine/reviewfase4.mjs, tests/engine/freelancer_detalle.mjs, tests/engine/subrequests.mjs, tests/admin-auth/run.sh, docs/STATUS.md, docs/handoff/claims/buffy-review-fase4.md
 depends_on: buffy-review-fase3, buffy-motor-status-d1
 date: 2026-12-20
