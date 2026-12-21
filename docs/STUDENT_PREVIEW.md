@@ -16,6 +16,10 @@ POST /v1/opportunities/search: role (closer/setter/cold_caller/management, null 
 
 Se reutiliza la acción local de marcadores y el catálogo de diez días. No se crean búsquedas históricas al cargar esta vista ni llamadas al proveedor. Es un preview monousuario: no hay login de alumnas, protección por rol entre rutas ni bookmarks individuales todavía. Sigue prohibido publicar este modo local en internet.
 
+## Vista previa desde el panel
+
+`/admin/alumna` muestra la misma pantalla (`StudentOpportunities`) y la misma búsqueda permitida que ve una alumna, con el aviso «Vista previa de alumna». Solo entra un operador con sesión en el panel (si no, redirige a `/admin`); `/` y la búsqueda sin sesión siguen exigiendo sesión de alumna cuando `STUDENT_LOGIN_REQUIRED=true`. No usa datos personales de una alumna ni guarda cambios en su cuenta.
+
 ## Dirección visual
 
 Se conservan papel, terracota, salvia y grises cálidos WDC; Libre Caslon Display para titulares y DM Sans para información. Foco de tarjeta: empresa + perfil y compensación en superficie terracota clara, seguido por datos de decisión. Base de espaciado 4 px; tarjetas 24 px (20 px móvil), dos columnas escritorio y una móvil; controles nativos y diálogo con Escape. Sin scores, CSV, tokens, scrapers ni métricas operativas en la vista de alumna.

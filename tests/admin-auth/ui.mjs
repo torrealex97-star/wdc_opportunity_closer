@@ -21,6 +21,7 @@ await step('login y Resumen: contador del objetivo, pendientes y siguiente paso'
   await page.goto(BASE + '/admin'); await page.getByLabel('Email').fill('owner@test.dev'); await page.getByLabel('Contraseña').fill('Correcta-12345');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: /Ver como alumna/ }).getAttribute('href'), '/admin/alumna', 'el panel enlaza a la vista previa de alumna');
   await page.getByText('Faltan 13').waitFor();
   assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '7');
   // Dos colas separadas: la máquina clasifica los borradores y a la persona le quedan las excepciones.

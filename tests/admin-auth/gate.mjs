@@ -15,6 +15,7 @@ const env = { ...process.env, PORT: String(PORT), SUPABASE_URL: 'http://127.0.0.
 const run = (flag) => spawn('npx', ['--no-install', 'next', 'start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(PORT)], { env: { ...env, ...(flag ? { STUDENT_LOGIN_REQUIRED: flag } : {}) }, stdio: 'ignore', detached: true });
 const up = async () => { for (let i = 0; i < 60; i++) { try { await fetch(BASE + '/'); return; } catch { await new Promise(r => setTimeout(r, 500)); } } throw new Error('la app no arrancó'); };
 const search = (cookie) => fetch(BASE + '/api/backend/opportunities/search', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, host: `127.0.0.1:${PORT}`, ...(cookie ? { cookie } : {}) }, body: JSON.stringify({ market: 'any', days: 10 }) });
+const adminLogin = () => fetch(BASE + '/api/admin/session', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, host: `127.0.0.1:${PORT}` }, body: JSON.stringify({ email: 'owner@test.dev', password: 'Correcta-12345' }) });
 
 const results = []; let child;
 const step = async (name, fn) => { try { await fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, e.message]); } };
@@ -63,6 +64,19 @@ try {
     const refresh = login.headers.getSetCookie().map(c => c.split(';')[0]).find(c => c.startsWith('wdc_student_rt='));
     const r = await search(refresh); assert.notEqual(r.status, 401);
     assert.ok(r.headers.getSetCookie().some(c => c.startsWith('wdc_student_at=') && /HttpOnly/.test(c)), 'el proxy debe reenviar la cookie renovada');
+  });
+  await step('flag activo: `/admin/alumna` exige sesión de operador, muestra la vista previa y no abre `/` de alumna', async () => {
+    const anon = await fetch(BASE + '/admin/alumna', { redirect: 'manual' });
+    assert.ok([307, 308].includes(anon.status), `sin sesión: ${anon.status}`); assert.match(anon.headers.get('location') ?? '', /\/admin$/);
+    const fake = await fetch(BASE + '/admin/alumna', { redirect: 'manual', headers: { cookie: 'wdc_admin_at=falsa' } });
+    assert.ok([307, 308].includes(fake.status), `cookie falsa: ${fake.status}`);
+    const login = await adminLogin(); assert.equal(login.status, 200);
+    const cookie = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+    const page = await fetch(BASE + '/admin/alumna', { redirect: 'manual', headers: { cookie, host: `127.0.0.1:${PORT}` } });
+    assert.equal(page.status, 200); assert.match(await page.text(), /Vista previa de alumna/);
+    assert.notEqual((await search(cookie)).status, 401, 'la búsqueda acepta la sesión de operador para la vista previa');
+    const home = await fetch(BASE + '/', { redirect: 'manual', headers: { cookie } });
+    assert.ok([307, 308].includes(home.status), 'la sesión de operador no abre `/` de alumna'); assert.match(home.headers.get('location') ?? '', /\/alumna$/);
   });
   await stop();
   child = run(''); await up();

@@ -326,7 +326,7 @@ export default function AdminShell() {
     <div className="main-shell">
       <header className="topbar"><div>Women Digital Closer <ChevronRight size={14} /> <strong>{current.label}</strong></div>
         <label className="admin-jump">Sección<select value={tab} onChange={e => go(e.target.value as Tab)}>{GROUPS.map(group => <optgroup label={group} key={group}>{TABS.filter(t => t.group === group && !t.hidden).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}</select></label>
-        <a className="local-badge" href="/" target="_blank" rel="noopener noreferrer" aria-label="Ver la app de alumnas" title="Ver la app de alumnas"><BriefcaseBusiness size={14} /> Ver la app</a></header>
+        <a className="local-badge" href="/admin/alumna" target="_blank" rel="noopener noreferrer" aria-label="Ver como alumna (vista previa)" title="Ver como alumna (vista previa)"><BriefcaseBusiness size={14} /> Ver como alumna</a></header>
       <main>
         {current.group !== 'Equipo' && TABS.filter(t => t.group === current.group && !t.hidden).length > 1 && <div className="practice-rooms" role="tablist" aria-label={`Pantallas de ${current.group}`} style={{ marginBottom: 16 }}>
           {TABS.filter(t => t.group === current.group && !t.hidden).map(t => <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} className={`practice-room-tab ${t.id === tab ? 'is-active' : ''}`} onClick={() => go(t.id)}>{t.icon}{t.label}</button>)}
