@@ -94,7 +94,7 @@ const DETALLE_ES = {
   assert.equal(freelancerDetailBudget({}), 8);
   assert.equal(freelancerDetailBudget({ detailBudget: 0 }), 0);
   assert.equal(freelancerDetailBudget({ detailBudget: 50 }), 10);
-  assert.equal(worker.__test.fetchCost({ kind: 'freelancer', terms: true, termsPerRun: 2 }), 10, 'coste declarado: 2 búsquedas + 8 detalles');
+  assert.equal(worker.__test.fetchCost({ kind: 'freelancer', terms: true, termsPerRun: 2 }), 20, 'coste declarado: 2 búsquedas × 2 intentos + 8 detalles × 2 intentos');
 }
 
 // 4) Un detalle caído no rompe la pasada: la oferta entra sin cuerpo y se declara.

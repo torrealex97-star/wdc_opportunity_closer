@@ -289,6 +289,7 @@ const resetWorkableCooldown = () => { workableCooldownUntil = 0; };
 // invocación muere con «Too many subrequests».
 function srDetailBudget(source) { return Math.max(0, Math.min(Number(source?.detailBudget ?? 4), 10)); }
 
+const RETRY_ONCE_KINDS = new Set(['jobicy', 'remotive', 'workingnomads', 'jobspresso']);
 function fetchCost(source) {
   if (source.kind === 'jobtoday-cities') return (source.paths || []).length;
   if (source.kind === 'getonbrd') return 2;
@@ -300,7 +301,9 @@ function fetchCost(source) {
   // a la API y, si contesta 429, 1 a la página pública de búsqueda (mismo JSON embebido) → 2 por término.
   if (source.kind === 'workable') return (source.termsPerRun || 2) * 2;
   if (source.kind === 'smartrecruiters') return 2 + srDetailBudget(source);
-  if (source.kind === 'freelancer') return (source.termsPerRun || 2) + freelancerDetailBudget(source);
+  // Freelancer reintenta cada búsqueda y cada detalle (`{ retry: 1 }`): el peor caso son dos
+  // intentos por término y dos por detalle pedido.
+  if (source.kind === 'freelancer') return (source.termsPerRun || 2) * 2 + freelancerDetailBudget(source) * 2;
   // Jobgether: término propio en español × 2 páginas (dedupe por `id`) + 1 reintento declarado por el
   // 403 intermitente de Cloudflare (2026-12-17: una pasada sí y dos no).
   if (source.kind === 'jobgether') return (source.termsPerRun || 3) * 2 + (source.detailBudget ?? JOBGETHER_DETAIL_BUDGET) + 1;
@@ -325,6 +328,9 @@ function fetchCost(source) {
     // límite es por IP compartida, así que el plan B es el camino normal mientras dure el bloqueo).
     return searches + FREEHIRE_RETRIES + searches * FREEHIRE_DATA_PAGES;
   }
+  // Fuentes de una sola petición con reintento declarado (`fetchText(…, { retry: 1 })`): un 429/503
+  // puede duplicar la petición, así que cuestan 2 y no 1.
+  if (RETRY_ONCE_KINDS.has(source.kind)) return 2;
   if (source.terms) return source.termsPerRun || 3;
   return 1;
 }
@@ -825,6 +831,20 @@ async function fetchText(url, timeoutMs = 15000, { retry = 0, backoffMs = 1200, 
 
 const pick = (obj, ...keys) => { for (const k of keys) { const v = obj?.[k]; if (v !== undefined && v !== null && v !== '') return v; } return null; };
 
+// Convierte fechas de cualquier fuente a ISO sin tumbar el extractor: si el valor no es una fecha
+// válida devuelve null y la oferta se conserva (el resto de gates decidirá).
+function safeIso(value, { seconds = false } = {}) {
+  if (value === null || value === undefined || value === '') return null;
+  const text = typeof value === 'string' ? value.trim() : value;
+  if (text === '') return null;
+  const numeric = typeof text === 'number' || /^-?\d+(?:\.\d+)?$/.test(String(text));
+  const ms = numeric ? Number(text) * (seconds ? 1000 : 1) : Date.parse(String(text));
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return null;
+  try { return date.toISOString(); } catch { return null; }
+}
+
 // ------ extractores por tipo de fuente → candidatos { external_id, payload } ------
 // Modelo real de JobToday (verificado contra payloads 2026-10-14):
 // título del puesto en row.role, entidad contratante en companyName,
@@ -845,8 +865,8 @@ function jobTodayUrl(canonicalUrl) {
 function jobTodayCandidate(row) {
   const external = String(row.key || row.canonicalUrl || '');
   if (!external) return null;
-  const postedAt = row.createDate ? new Date(Number(row.createDate)).toISOString()
-    : (row.postedSecondsAgo != null ? new Date(Date.now() - Number(row.postedSecondsAgo) * 1000).toISOString() : null);
+  const postedAt = safeIso(row.createDate)
+    ?? (row.postedSecondsAgo != null ? safeIso(Date.now() - Number(row.postedSecondsAgo) * 1000) : null);
   return { external_id: external, payload: {
     title: pick(row, 'title', 'positionName', 'role', 'companyName'),
     company: row.companyName ?? row.company?.name ?? null,
@@ -869,25 +889,45 @@ function jobTodayRows(html) {
 
 async function sourceJobToday(source) {
   const rows = jobTodayRows(await fetchText(`https://jobtoday.com/es/trabajos-${source.slug}`));
-  return rows.slice(0, MAX_ITEMS_PER_SOURCE).map(jobTodayCandidate).filter(Boolean);
+  const out = [];
+  for (const row of rows.slice(0, MAX_ITEMS_PER_SOURCE)) {
+    const candidate = jobTodayCandidate(row);
+    if (!candidate) continue;
+    const discard = discardReason(candidate.payload);
+    if (discard) { countFiltered(source.code, discard); continue; }
+    out.push(candidate);
+  }
+  return out;
 }
 
 // Barrido por ciudad: una ruta caída (410/404/red) no invalida las demás, y el
 // resultado se dedupe por external_id dentro de la propia fuente. La nacional no
 // se repite aquí: las ciudades que devuelven lo mismo las colapsa el dedupe por URL.
+// Si TODAS caen, la fuente se declara caída con la causa (un cero no es «no había ofertas»).
 async function sourceJobTodayCities(source) {
   const out = [];
   const seen = new Set();
-  for (const path of source.paths ?? []) {
+  const errors = [];
+  const paths = source.paths ?? [];
+  let reached = 0;
+  for (const path of paths) {
     try {
-      for (const row of jobTodayRows(await fetchText(`https://jobtoday.com/es/trabajos-${path}`))) {
+      const rows = jobTodayRows(await fetchText(`https://jobtoday.com/es/trabajos-${path}`));
+      reached += 1;
+      for (const row of rows) {
         const candidate = jobTodayCandidate(row);
         if (!candidate || seen.has(candidate.external_id)) continue;
         seen.add(candidate.external_id);
+        const discard = discardReason(candidate.payload);
+        if (discard) { countFiltered(source.code, discard); continue; }
         out.push(candidate);
       }
-    } catch { /* ciudad sin listado: se omite, no oculta al resto */ }
+    } catch (error) {
+      errors.push(`${path}: ${String(error?.message || error).slice(0, 80)}`);
+    }
   }
+  if (errors.length && !reached) throw new Error(`ninguna ciudad respondió (${errors[0]})`);
+  if (errors.length) setNote(source.code, `${errors.length} de ${paths.length} ciudades fallaron (${errors[0]})`);
   return out.slice(0, MAX_ITEMS_PER_SOURCE);
 }
 
@@ -897,40 +937,66 @@ async function sourceGreenhouse(source) {
   // con perfil caían por `idioma` con el cuerpo vacío. Misma petición, cuerpo incluido (`j.content`, que
   // `descriptionOf` ya lee): el coste declarado no cambia.
   const data = JSON.parse(await fetchText(`https://boards-api.greenhouse.io/v1/boards/${source.slug}/jobs?content=true`));
-  return (data.jobs || []).slice(0, MAX_ITEMS_PER_SOURCE).map(j => ({ external_id: String(j.id), payload: {
-    title: j.title, company: source.name.split(' · ')[0], location: pick(j.location, 'name'),
-    url: j.absolute_url, posted_at: j.updated_at ? new Date(j.updated_at).toISOString() : null, raw: j,
-  } }));
+  const out = [];
+  for (const j of (data.jobs || []).slice(0, MAX_ITEMS_PER_SOURCE)) {
+    const payload = {
+      title: j.title, company: source.name.split(' · ')[0], location: pick(j.location, 'name'),
+      url: j.absolute_url, posted_at: safeIso(j.updated_at), raw: j,
+    };
+    const discard = discardReason(payload);
+    if (discard) { countFiltered(source.code, discard); continue; }
+    out.push({ external_id: String(j.id), payload });
+  }
+  return out;
 }
 
 async function sourceAshby(source) {
   const data = JSON.parse(await fetchText(`https://api.ashbyhq.com/posting-api/job-board/${source.slug}`));
-  return (data.jobs || []).slice(0, MAX_ITEMS_PER_SOURCE).map(j => ({ external_id: String(j.id || j.jobUrl), payload: {
-    title: j.title, company: source.name.split(' · ')[0], location: pick(j, 'location', 'secondaryAddressesText'),
-    url: j.jobUrl, posted_at: j.publishedAt ? new Date(j.publishedAt).toISOString() : null, raw: j,
-  } }));
+  const out = [];
+  for (const j of (data.jobs || []).slice(0, MAX_ITEMS_PER_SOURCE)) {
+    const payload = {
+      title: j.title, company: source.name.split(' · ')[0], location: pick(j, 'location', 'secondaryAddressesText'),
+      url: j.jobUrl, posted_at: safeIso(j.publishedAt), raw: j,
+    };
+    const discard = discardReason(payload);
+    if (discard) { countFiltered(source.code, discard); continue; }
+    out.push({ external_id: String(j.id || j.jobUrl), payload });
+  }
+  return out;
 }
 
 async function sourceRecruitee(source) {
   const data = JSON.parse(await fetchText(`https://${source.slug}.recruitee.com/api/offers/`));
-  return (data.offers || []).slice(0, MAX_ITEMS_PER_SOURCE).map(j => ({ external_id: String(j.id), payload: {
-    title: j.title, company: j.company_name || source.name.split(' · ')[0], location: j.location,
-    url: j.careers_url || j.careers_apply_url, posted_at: j.published_at ? new Date(j.published_at).toISOString() : null, raw: j,
-  } }));
+  const out = [];
+  for (const j of (data.offers || []).slice(0, MAX_ITEMS_PER_SOURCE)) {
+    const payload = {
+      title: j.title, company: j.company_name || source.name.split(' · ')[0], location: j.location,
+      url: j.careers_url || j.careers_apply_url, posted_at: safeIso(j.published_at), raw: j,
+    };
+    const discard = discardReason(payload);
+    if (discard) { countFiltered(source.code, discard); continue; }
+    out.push({ external_id: String(j.id), payload });
+  }
+  return out;
 }
 
 async function sourceTeamtailorRss(source) {
   const xml = await fetchText(`https://${source.host ?? `careers.${source.slug}.com`}/jobs.rss`);
-  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, MAX_ITEMS_PER_SOURCE).map(m => {
+  const out = [];
+  for (const m of [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, MAX_ITEMS_PER_SOURCE)) {
     const item = m[1];
     const field = tag => (item.match(RSS_FIELD[tag]) || [])[1]?.replace(/<!\[CDATA\[|\]\]>/g, '').trim() || '';
     const title = field('title').replace(/<!\[CDATA\[|\]\]>/g, '');
     const link = field('link');
-    return { external_id: link || stableId('tt', title), payload: {
+    const payload = {
       title, company: source.name.split(' · ')[0], location: field('location') || null,
-      url: link, posted_at: field('pubDate') ? new Date(field('pubDate')).toISOString() : null, raw: { title, link, description: field('description').slice(0, 4000) },
-    } };
-  });
+      url: link, posted_at: safeIso(field('pubDate')), raw: { title, link, description: field('description').slice(0, 4000) },
+    };
+    const discard = discardReason(payload);
+    if (discard) { countFiltered(source.code, discard); continue; }
+    out.push({ external_id: link || stableId('tt', title), payload });
+  }
+  return out;
 }
 
 // Ritmo de Himalayas (2026-12-10). La pasada de las 03:20Z volvió a caer entera con HTTP 429 en los
@@ -1000,7 +1066,7 @@ async function himalayasListScan({ seen, collect, source, pages = HIMALAYAS_SCAN
         title: pick(j, 'title', 'jobTitle'), company: pick(j, 'companyName', 'company'),
         location: Array.isArray(j.locationRestrictions) ? j.locationRestrictions.join(', ') : pick(j, 'locationRestrictions', 'location'),
         url: pick(j, 'applicationLink', 'jobUrl', 'guid'),
-        posted_at: Number.isFinite(unix) && unix > 0 ? new Date(unix * 1000).toISOString() : pick(j, 'publishedDate', 'pubDate'),
+        posted_at: (Number.isFinite(unix) && unix > 0 ? safeIso(unix, { seconds: true }) : null) ?? safeIso(pick(j, 'publishedDate', 'pubDate')),
         raw: { ...j, description: j.description ?? j.excerpt ?? '', ruta: 'listado' },
       };
       const discard = discardReason(payload);
@@ -1057,7 +1123,7 @@ async function sourceHimalayas(source = {}) {
           const payload = {
             title: pick(j, 'title', 'jobTitle'), company: pick(j, 'companyName', 'company'),
             location: pick(j, 'locationRestrictions', 'location'), url: pick(j, 'applicationLink', 'jobUrl', 'guid'),
-            posted_at: pick(j, 'publishedDate', 'pubDate'), raw: { ...j, search_term: term },
+            posted_at: safeIso(pick(j, 'publishedDate', 'pubDate')), raw: { ...j, search_term: term },
           };
           const discard = discardReason(payload);
           if (discard) { countFiltered(source.code, discard); continue; }
@@ -1106,7 +1172,7 @@ async function sourceHimalayas(source = {}) {
         if (seen.has(external)) continue;
         seen.add(external);
         const payload = { title, company: null, location: null, url: link,
-          posted_at: field('pubDate') ? new Date(field('pubDate')).toISOString() : null,
+          posted_at: safeIso(field('pubDate')),
           raw: { title, link, description: body.slice(0, 4000), ruta: 'rss' } };
         const discard = discardReason(payload);
         if (discard) { countFiltered(source.code, discard); continue; }
@@ -1125,18 +1191,23 @@ async function sourceHimalayas(source = {}) {
 
 async function sourceRss(source) {
   const xml = await fetchText(source.slug);
-  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 100).map(m => {
+  const out = [];
+  for (const m of [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 100)) {
     const item = m[1];
     const field = tag => (item.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`)) || [])[1]?.replace(/<!\[CDATA\[|\]\]>/g, '').trim() || '';
     const title = field('title'); const link = field('link');
     // `content:encoded` trae la oferta entera; `description` solo un resumen de dos líneas. El gate
     // de idioma y la modalidad leen este texto, así que se prefiere el cuerpo completo.
     const body = field('content:encoded') || field('description');
-    return { external_id: link || stableId('rss', title), payload: {
+    const payload = {
       title, company: null, location: null, url: link,
-      posted_at: field('pubDate') ? new Date(field('pubDate')).toISOString() : null, raw: { title, link, description: body.slice(0, 4000) },
-    } };
-  });
+      posted_at: safeIso(field('pubDate')), raw: { title, link, description: body.slice(0, 4000) },
+    };
+    const discard = discardReason(payload);
+    if (discard) { countFiltered(source.code, discard); continue; }
+    out.push({ external_id: link || stableId('rss', title), payload });
+  }
+  return out;
 }
 
 // RemotoJOB: mismo RSS de WordPress que `sourceRss`, pero buscando por término (`?s=`) y filtrando
@@ -1157,7 +1228,7 @@ async function sourceRemotojob(source = {}) {
         seen.add(link);
         const body = field('content:encoded') || field('description');
         const payload = { title, company: null, location: null, url: link, salary: null,
-          posted_at: field('pubDate') ? new Date(field('pubDate')).toISOString() : null,
+          posted_at: safeIso(field('pubDate')),
           raw: { title, link, description: body.slice(0, 4000), search_term: term } };
         const discard = discardReason(payload);
         if (discard) { countFiltered(source.code, discard); continue; }
@@ -1169,7 +1240,7 @@ async function sourceRemotojob(source = {}) {
   return out.slice(0, MAX_ITEMS_PER_SOURCE);
 }
 
-async function sourceGetOnBoard() {
+async function sourceGetOnBoard(source = {}) {
   // API pública v0 de getonbrd.com, categoría 'sales' (verificada 2026-10-13, 21 páginas).
   // Tope 2 páginas: en Cloudflare los fetch del Worker cuentan subrequests (límites del plan);
   // 13 fuentes × varias páginas en la misma invocación agotó la cuota el primer run real.
@@ -1183,11 +1254,14 @@ async function sourceGetOnBoard() {
       if (!external || !a.title) continue;
       // La empresa y la modalidad llegan como relación {data:{id}}; sin incluir el nombre
       // viene en el listado publico: queda 'Empresa no indicada' honesto a nivel de lista.
-      all.push({ external_id: external, payload: {
+      const payload = {
         title: a.title, company: typeof a.company === 'string' ? a.company : null, location: Array.isArray(a.countries) ? a.countries.join(', ') : a.countries,
         url: (row.links && row.links.public_url) || null,
-        posted_at: a.published_at != null ? new Date(Number(a.published_at) < 2e10 ? Number(a.published_at) * 1000 : Number(a.published_at)).toISOString() : null, raw: row,
-      } });
+        posted_at: safeIso(a.published_at, { seconds: Number(a.published_at) < 2e10 }), raw: row,
+      };
+      const discard = discardReason(payload);
+      if (discard) { countFiltered(source.code, discard); continue; }
+      all.push({ external_id: external, payload });
     }
     const totalPages = data.meta?.total_pages;
     if (!totalPages || page >= totalPages) break;
@@ -1212,7 +1286,7 @@ function addFreehireRow(row, term, source, seen, all) {
   const payload = {
     title: row.title, company: row.company ?? row.company_name ?? null,
     location: Array.isArray(row.countries) && row.countries.length ? row.countries.map(isoCountryName).join(', ') : (row.location || null),
-    url: link, posted_at: row.posted_at ?? null,
+    url: link, posted_at: safeIso(row.posted_at),
     description: row.description ?? null,
     raw: term ? { ...row, search_term: term } : row,
   };
@@ -1518,7 +1592,7 @@ async function sourceFreelancer(source = {}) {
           location: p.location?.country?.name ?? null,
           url: p.seo_url ? `https://www.freelancer.com/projects/${p.seo_url}` : null,
           salary: null,
-          posted_at: p.time_submitted ? new Date(Number(p.time_submitted) * 1000).toISOString() : null,
+          posted_at: safeIso(p.time_submitted, { seconds: true }),
           // `preview_description` es el cuerpo que devuelve la API de Freelancer y NO se estaba mapeando:
           // todas sus ofertas llegaban con el cuerpo vacío y caían por idioma (83 de 83 el 2026-12-07),
           // aunque el título estuviera en español («Closer Remoto para Academia de DJs»).
@@ -1622,7 +1696,7 @@ async function sourceJobgether(source = {}) {
             title: j.title, company,
             location: [j.location, j.remote ? 'remoto' : null].filter(Boolean).join(' · ') || null,
             url: j.url ?? null, salary: null,
-            posted_at: j.postedAt ? new Date(j.postedAt).toISOString() : null,
+            posted_at: safeIso(j.postedAt),
             raw: { ...j, search_term: term },
           };
           if (!payload.url) { countFiltered(source.code, 'sin_url'); continue; }
@@ -1691,7 +1765,7 @@ async function sourceRemotive(source = {}) {
       // Remotive trae `salary` como TEXTO libre («$40k-$60k»): no es un dato estructurado y no se
       // publica como salario verificado; queda en `raw`.
       salary: null,
-      posted_at: j.publication_date ? new Date(j.publication_date).toISOString() : null,
+      posted_at: safeIso(j.publication_date),
       raw: j,
     };
     if (!payload.url) { countFiltered(source.code, 'sin_url'); continue; }
@@ -1720,7 +1794,7 @@ async function sourceJobicy(source = {}) {
     const payload = {
       title: j.jobTitle, company: j.companyName ?? null,
       location: j.jobGeo ?? null, url: j.url, salary: null,
-      posted_at: j.pubDate ? new Date(j.pubDate).toISOString() : null,
+      posted_at: safeIso(j.pubDate),
       raw: body ? { ...j, description: body } : j,
     };
     if (!payload.url) { countFiltered(source.code, 'sin_url'); continue; }
@@ -1740,7 +1814,7 @@ async function sourceWorkingNomads(source = {}) {
     const payload = {
       title: j.title, company: j.company_name ?? null, location: j.location ?? null,
       url: j.url, salary: null,
-      posted_at: j.pub_date ? new Date(j.pub_date).toISOString() : null,
+      posted_at: safeIso(j.pub_date),
       raw: j,
     };
     const discard = discardReason(payload);
@@ -1752,21 +1826,34 @@ async function sourceWorkingNomads(source = {}) {
 
 // RemoteOK devuelve un array JSON con un primer elemento que es un aviso legal, no una oferta:
 // se filtra por la presencia de `position`. 655 KB por pasada (una petición, no varias).
-async function sourceRemoteOk() {
+async function sourceRemoteOk(source = {}) {
   const data = JSON.parse(await fetchText('https://remoteok.com/api?tags=sales'));
-  return (Array.isArray(data) ? data : []).filter(j => j && typeof j === 'object' && j.position && j.url)
-    .slice(0, MAX_ITEMS_PER_SOURCE).map(j => ({ external_id: String(j.id ?? j.slug ?? j.url), payload: {
+  const out = [];
+  for (const j of (Array.isArray(data) ? data : []).filter(j => j && typeof j === 'object' && j.position && j.url).slice(0, MAX_ITEMS_PER_SOURCE)) {
+    const payload = {
       title: j.position, company: j.company ?? null, location: j.location || null, url: j.url,
-      posted_at: j.date ? new Date(j.date).toISOString() : null, raw: j,
-    } }));
+      posted_at: safeIso(j.date), raw: j,
+    };
+    const discard = discardReason(payload);
+    if (discard) { countFiltered(source.code, discard); continue; }
+    out.push({ external_id: String(j.id ?? j.slug ?? j.url), payload });
+  }
+  return out;
 }
 // Arbeitnow: JSON con { data: [...] }, sin clave. Trae created_at en epoch y un slug propio.
-async function sourceArbeitnow() {
+async function sourceArbeitnow(source = {}) {
   const data = JSON.parse(await fetchText('https://www.arbeitnow.com/api/job-board-api'));
-  return (data.data || []).slice(0, MAX_ITEMS_PER_SOURCE).map(j => ({ external_id: String(j.slug ?? j.url), payload: {
-    title: j.title, company: j.company_name ?? null, location: j.location || (j.remote ? 'Remote' : null), url: j.url,
-    posted_at: j.created_at ? new Date(Number(j.created_at) * 1000).toISOString() : null, raw: j,
-  } }));
+  const out = [];
+  for (const j of (data.data || []).slice(0, MAX_ITEMS_PER_SOURCE)) {
+    const payload = {
+      title: j.title, company: j.company_name ?? null, location: j.location || (j.remote ? 'Remote' : null), url: j.url,
+      posted_at: safeIso(j.created_at, { seconds: true }), raw: j,
+    };
+    const discard = discardReason(payload);
+    if (discard) { countFiltered(source.code, discard); continue; }
+    out.push({ external_id: String(j.slug ?? j.url), payload });
+  }
+  return out;
 }
 
 // openradar.fun — RETIRADA del catálogo el 2026-12-08 con causa medida en D1, no por corazonada.
@@ -1825,7 +1912,7 @@ async function sourceOpenradar(source = {}) {
           // Un encargo no lleva salario: el importe es el presupuesto del proyecto y va en `raw`,
           // nunca disfrazado de nómina (mismo criterio que Freelancer.com).
           salary: !isGig && typeof j.rawSalary === 'string' && j.rawSalary.trim() ? j.rawSalary.trim() : null,
-          posted_at: j.publishedAt ? new Date(j.publishedAt).toISOString() : null,
+          posted_at: safeIso(j.publishedAt),
           raw: { ...j, text: undefined, description: text, search_term: term, ...(isGig ? { engagement: 'freelance' } : {}) },
         };
         const discard = discardReason(payload);
@@ -1886,7 +1973,6 @@ async function sourceWorkable(source = {}) {
         if (seen.has(external)) continue;
         seen.add(external);
         const loc = j.location ?? {};
-        const created = j.created ? Date.parse(j.created) : NaN;
         const payload = {
           title: j.title,
           company: j.company?.title ?? null,
@@ -1896,7 +1982,7 @@ async function sourceWorkable(source = {}) {
             j.workplace === 'remote' ? 'remoto' : null].filter(Boolean).join(' · ') || null,
           url: j.url,
           salary: null,
-          posted_at: Number.isFinite(created) ? new Date(created).toISOString() : null,
+          posted_at: safeIso(j.created),
           // El cuerpo viaja en `description` y el extractor no lo toca: `descriptionOf` ya lo lee de raw.
           raw: { ...j, search_term: term, search_location: country },
         };
@@ -1990,7 +2076,7 @@ async function sourceSmartRecruiters(source = {}) {
             loc.remote ? 'remoto' : null, loc.hybrid ? 'híbrido' : null].filter(Boolean).join(' · ') || null,
           url: row.applyUrl ?? null,
           salary: null,
-          posted_at: row.releasedDate ? new Date(row.releasedDate).toISOString() : null,
+          posted_at: safeIso(row.releasedDate),
           raw: { ...row, search_term: term },
         };
         const discard = discardReason(payload);
@@ -2028,7 +2114,7 @@ async function sourceJobspresso(source) {
     if (!title || !link) continue;
     const payload = {
       title, company: null, location: null, url: link, salary: null,
-      posted_at: field('pubDate') ? new Date(field('pubDate')).toISOString() : null,
+      posted_at: safeIso(field('pubDate')),
       raw: { title, link, description: field('description').slice(0, 2000) },
     };
     const discard = discardReason(payload);
@@ -2041,8 +2127,8 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { setHimalayasKey: key => { himalayasApiKey = key || null; }, HIMALAYAS_QUARANTINE_MS, handleHimalayasProbe, isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceGreenhouse, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET, FREELANCER_TERMS_ES, sourceRemotojob, REMOTOJOB_TERMS_ES,
-  sourceWorkable, workableTerms, workableBoardFromHtml, WORKABLE_TERMS_ES, sourceSmartRecruiters, srTerms, SR_TERMS, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf, jobTodayUrl };
+export const __test = { setHimalayasKey: key => { himalayasApiKey = key || null; }, HIMALAYAS_QUARANTINE_MS, handleHimalayasProbe, isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobToday, sourceJobTodayCities, sourceGreenhouse, sourceAshby, sourceRecruitee, sourceTeamtailorRss, sourceRss, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, safeIso, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET, FREELANCER_TERMS_ES, sourceRemotojob, REMOTOJOB_TERMS_ES,
+  sourceWorkable, workableTerms, workableBoardFromHtml, WORKABLE_TERMS_ES, sourceGetOnBoard, sourceRemoteOk, sourceArbeitnow, sourceSmartRecruiters, srTerms, SR_TERMS, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf, jobTodayUrl };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,
@@ -3634,14 +3720,12 @@ async function runCollection(env, force = false, opts = {}) {
     // lectura abriría una pasada y pagaría sus escrituras.
     if (timeBudgetMs && Number.isFinite(age) && age < BACKGROUND_MIN_GAP_MS) return { skipped: true, last_run: last, reason: 'background_gap' };
   }
-  if (!force) {
-    // Una recogida en curso (lecturas simultáneas) no se duplica: cada pasada repetiría fetches y
-    // escrituras en D1. El criterio es el LEASE, no la edad: un run que late sigue bloqueando aunque
-    // lleve una hora, y uno que dejó de latir ya se cerró arriba.
-    const inFlight = await d1RunRetry(() => db.prepare("SELECT id,created_at,heartbeat_at FROM collection_runs WHERE org_id=? AND status='running' ORDER BY created_at DESC LIMIT 1")
-      .bind(ORG).first());
-    if (inFlight && runLeaseState(inFlight, Date.now(), leaseMs)?.status === 'running') return { skipped: true, in_flight: inFlight.id };
-  }
+  // Una recogida en curso (lecturas simultáneas) no se duplica, tampoco con `force` (`POST /api/collect`):
+  // el criterio es el LEASE, no la edad. Un run que late sigue bloqueando aunque lleve una hora, y uno
+  // que dejó de latir ya se cerró arriba.
+  const inFlight = await d1RunRetry(() => db.prepare("SELECT id,created_at,heartbeat_at FROM collection_runs WHERE org_id=? AND status='running' ORDER BY created_at DESC LIMIT 1")
+    .bind(ORG).first());
+  if (inFlight && runLeaseState(inFlight, Date.now(), leaseMs)?.status === 'running') return { skipped: true, in_flight: inFlight.id };
   const runId = 'run-' + crypto.randomUUID();
   const day = dayKey();
   // INYECCIÓN DE FALLOS, SOLO PARA PRUEBAS (`INJECT_429_SOURCES`, `INJECT_429_ATTEMPTS`,
@@ -3667,8 +3751,18 @@ async function runCollection(env, force = false, opts = {}) {
   const states = catalog.map(s => ({ code: s.code, name: s.name, status: 'queued', fetched: 0, accepted: 0, cualificadas: null }));
   resetExtractFiltered();
   resetSourceNotes();
-  await d1RunRetry(() => db.prepare('INSERT INTO collection_runs (id,org_id,day,status,sources,created_at,heartbeat_at,phase) VALUES (?,?,?,?,?,?,?,?)')
-    .bind(runId, ORG, day, 'running', JSON.stringify(states), now(), now(), 'plan').run());
+  // Claim atómico de la pasada: si otra invocación ganó la carrera entre la lectura de `inFlight` y
+  // esta escritura, el INSERT no añade fila y esta pasada se declara omitida en vez de duplicar el
+  // barrido. El WHERE solo considera en curso un run con latido dentro del lease.
+  const leaseCutoff = new Date(Date.now() - leaseMs).toISOString().replace('Z', '+00:00');
+  const claim = await d1RunRetry(() => db.prepare(
+    "INSERT INTO collection_runs (id,org_id,day,status,sources,created_at,heartbeat_at,phase) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM collection_runs WHERE org_id=? AND status='running' AND COALESCE(heartbeat_at,created_at)>=?)"
+  ).bind(runId, ORG, day, 'running', JSON.stringify(states), now(), now(), 'plan', ORG, leaseCutoff).run());
+  if (!(Number(claim?.meta?.changes ?? claim?.meta?.rows_written ?? 0) > 0)) {
+    const current = await d1RunRetry(() => db.prepare("SELECT id FROM collection_runs WHERE org_id=? AND status='running' ORDER BY created_at DESC LIMIT 1")
+      .bind(ORG).first()).catch(() => null);
+    return { skipped: true, in_flight: current?.id ?? null };
+  }
   const setState = (code, patch) => { const s = states.find(x => x.code === code); if (s) Object.assign(s, patch); };
   // Latido: dos columnas de la propia fila del run, una escritura por fase. No puede tumbar la
   // recogida (si falla, se anota y se sigue: el lease solo caduca si de verdad no hay latido).
@@ -13064,9 +13158,7 @@ const asText = v => {
 const isoWhen = v => {
   const t = asText(v);
   if (t == null) return null;
-  if (/^\d+$/.test(t)) return new Date(Number(t) < 2e10 ? Number(t) * 1000 : Number(t)).toISOString();
-  const d = new Date(t);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  return safeIso(t, { seconds: /^\d+$/.test(t) && Number(t) < 2e10 });
 };
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ', apos: "'", ndash: '–', mdash: '—', hellip: '…', raquo: '»', laquo: '«', middot: '·' };
