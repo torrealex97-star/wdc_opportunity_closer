@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { originBlocked, withCookies } from '../../../../lib/adminAuth';
-import { authenticateStudent } from '../../../../lib/studentAuth';
+import { authenticateStudent, operatorPreview } from '../../../../lib/studentAuth';
 import { getAppProfile, CONTRACTS, LEVELS } from '../../../../lib/applicationProfile';
 import { getProfile } from '../../../../lib/students';
 import { listApplications } from '../../../../lib/applications';
@@ -25,7 +25,8 @@ const FEATURE = 'El asistente de respuestas';
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   const auth = await authenticateStudent(request);
-  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
+  const preview = !auth.ok && auth.status === 401 ? await operatorPreview(request) : null;
+  if (!auth.ok && !preview) return Response.json({ detail: auth.detail }, { status: auth.status });
   if (!(await hasModelKey())) return providerFailure('missing_key', FEATURE);
 
   let body: { questions?: unknown; include_profile?: unknown; application_id?: unknown };
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest) {
   const parsed = parseQuestions(body.questions);
   if (parsed.error) return Response.json({ detail: parsed.error }, { status: 422 });
 
-  const uid = auth.student.user_id;
+  const uid = auth.ok ? auth.student.user_id : `preview:${preview!.email}`;
   if (budget.spend(`student:${uid}`, STUDENT_DAILY_CALLS) === null || budget.spend('global', DAILY_CALLS) === null) {
     return Response.json({ detail: 'Has usado el asistente muchas veces hoy. Vuelve mañana o escribe tú la respuesta: el resto de la app sigue igual.' }, { status: 429 });
   }
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
   }
 
   // El formulario solo viaja si ELLA lo marca en esta consulta; el permiso no se hereda.
-  const evidence = body.include_profile === true
+  const evidence = body.include_profile === true && !preview
     ? buildEvidence({ ...(await getAppProfile(uid)), city: (await getProfile(uid))?.city ?? null }, { levels: LEVELS, contracts: CONTRACTS })
     : '';
 
@@ -66,5 +67,6 @@ export async function POST(request: NextRequest) {
   const answers = cleanAnswers(result.content, parsed.questions);
   if (!answers) return providerFailure('invalid_output', FEATURE);
   const pending = parsed.questions.filter(question => !answers.some(answer => answer.question === question));
-  return withCookies(Response.json({ answers, pending }, { headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
+  const payload = Response.json({ answers, pending }, { headers: { 'Cache-Control': 'no-store' } });
+  return auth.ok ? withCookies(payload, auth.setCookies) : payload;
 }

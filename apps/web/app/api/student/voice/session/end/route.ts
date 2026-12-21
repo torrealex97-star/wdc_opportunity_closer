@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { withCookies } from '../../../../../../lib/adminAuth';
-import { authenticateStudent } from '../../../../../../lib/studentAuth';
+import { authenticateStudent, operatorPreview } from '../../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../../lib/students';
 import { recordVoiceUsage } from '../../../../../../lib/voiceUsage';
 import { closeSession } from '../../../../../../lib/voiceSessions';
@@ -14,7 +14,11 @@ export const runtime = 'nodejs';
 // declara cuánto ha gastado. Un cierre repetido no vuelve a cobrar (voice_sessions.closed_at).
 export async function POST(request: NextRequest) {
   const auth = await authenticateStudent(request);
-  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
+  if (!auth.ok) {
+    const preview = auth.status === 401 ? await operatorPreview(request) : null;
+    if (preview) return Response.json({ recorded_seconds: 0, preview: true }, { headers: { 'Cache-Control': 'no-store' } });
+    return Response.json({ detail: auth.detail }, { status: auth.status });
+  }
   const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return reply({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403);

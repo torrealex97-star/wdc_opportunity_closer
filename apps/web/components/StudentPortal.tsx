@@ -20,7 +20,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) throw Object.assign(new Error(typeof (data as { detail?: string }).detail === 'string' ? (data as { detail: string }).detail : 'La operación falló.'), { status: response.status });
   return data as T;
 }
-const Brand = () => <a className="brand" href="/alumna" aria-label="Women Digital Closer · Acceso"><img className="brand-logo" src="/brand/wdc-logo.png" alt="" width={367} height={158} /></a>;
+const Brand = ({ preview = false }: { preview?: boolean }) => <a className="brand" href={preview ? '/admin' : '/alumna'} aria-label="Women Digital Closer · Acceso"><img className="brand-logo" src="/brand/wdc-logo.png" alt="" width={367} height={158} /></a>;
 
 function Login({ onLogin }: { onLogin: () => void }) {
   const [mode, setMode] = useState<'login' | 'forgot'>('login');
@@ -70,7 +70,7 @@ function Matches({ refreshKey, onPrepared, onLost }: { refreshKey: number; onPre
   </section>;
 }
 
-function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () => void; onLost: () => void }) {
+function ProfileForm({ email, onLogout, onLost, preview = false }: { email: string; onLogout: () => void; onLost: () => void; preview?: boolean }) {
   const [p, setP] = useState<Profile>({ full_name: '', city: '', target_roles: [], languages: ['es'], availability: '', video_url: '', consent_at: null });
   const [consent, setConsent] = useState(false);
   const [saves, setSaves] = useState(0);
@@ -88,8 +88,10 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
     setBusy(true); setError(''); setNotice('');
     try { await api('profile', { method: 'DELETE' }); clearStudentLocalData(); setP({ full_name: '', city: '', target_roles: [], languages: ['es'], availability: '', video_url: '', consent_at: null }); setConsent(false); setNotice('Tu perfil, tu formulario y tus candidaturas se han borrado.'); setSaves(n => n + 1); setApps(n => n + 1); } catch (err) { fail(err as Error); } finally { setBusy(false); }
   }
-  return <div className="auth-wrap"><div className="auth-card" style={{ maxWidth: 640 }}><Brand />
+  return <div className="auth-wrap"><div className="auth-card" style={{ maxWidth: 640 }}><Brand preview={preview} />
+    {preview && <div className="auth-note" role="status" data-testid="preview-alumna"><strong>Vista previa de alumna.</strong> Así ve una alumna su perfil, sus avisos y su tablero. En la vista previa no se guardan cambios. <a href="/admin">Volver al panel</a></div>}
     <div><span className="eyebrow">TU PERFIL</span><h1>Hola, {p.full_name || email}</h1><p>Esta información nos ayuda a elegir ofertas para ti. Puedes cambiarla o borrarla cuando quieras.</p></div>
+    <fieldset disabled={preview} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
     <form onSubmit={save}>
       <label htmlFor="sp-name">Nombre<input id="sp-name" maxLength={120} value={p.full_name ?? ''} onChange={e => setP({ ...p, full_name: e.target.value })} autoComplete="name" /></label>
       <label htmlFor="sp-city">Ciudad<input id="sp-city" maxLength={80} value={p.city ?? ''} onChange={e => setP({ ...p, city: e.target.value })} /></label>
@@ -113,14 +115,15 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
       <a href="/">Ver oportunidades</a> · <a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a>
       <span><button type="button" onClick={() => void erase()} disabled={busy}><Trash2 size={14} /> Borrar mi perfil</button> <button type="button" onClick={onLogout}><LogOut size={14} /> Salir</button></span>
     </div>
+    </fieldset>
   </div></div>;
 }
 
 export default function StudentPortal() {
-  const [state, setState] = useState<{ loading: boolean; email: string | null }>({ loading: true, email: null });
-  const refresh = useCallback(() => { api<{ authenticated: boolean; email?: string }>('session').then(d => setState({ loading: false, email: d.authenticated ? d.email ?? null : null })).catch(() => setState({ loading: false, email: null })); }, []);
+  const [state, setState] = useState<{ loading: boolean; email: string | null; preview: boolean }>({ loading: true, email: null, preview: false });
+  const refresh = useCallback(() => { api<{ authenticated: boolean; email?: string; preview?: boolean }>('session').then(d => setState({ loading: false, email: d.authenticated ? d.email ?? null : null, preview: Boolean(d.preview) })).catch(() => setState({ loading: false, email: null, preview: false })); }, []);
   useEffect(refresh, [refresh]);
   if (state.loading) return <div className="auth-wrap"><p className="muted"><LoaderCircle className="spin" size={18} /> Cargando…</p></div>;
   if (!state.email) return <Login onLogin={refresh} />;
-  return <ProfileForm email={state.email} onLogout={() => { clearStudentLocalData(); void api('session', { method: 'DELETE' }).finally(() => setState({ loading: false, email: null })); }} onLost={() => setState({ loading: false, email: null })} />;
+  return <ProfileForm email={state.email} preview={state.preview} onLogout={() => { clearStudentLocalData(); void api('session', { method: 'DELETE' }).finally(() => setState({ loading: false, email: null, preview: false })); }} onLost={() => setState({ loading: false, email: null, preview: false })} />;
 }

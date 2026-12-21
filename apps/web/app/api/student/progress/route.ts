@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { withCookies } from '../../../../lib/adminAuth';
-import { authenticateStudent } from '../../../../lib/studentAuth';
+import { authenticateStudent, operatorPreview } from '../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../lib/students';
 import { listApplications } from '../../../../lib/applications';
 import { periodDays, readActivity, summarize } from '../../../../lib/studentActivity';
@@ -13,7 +13,20 @@ export const runtime = 'nodejs';
 // Progreso de la alumna logueada: ventana de 7/30/90 días + resumen «de siempre» (logros y racha no dependen del periodo).
 export async function GET(request: NextRequest) {
   const auth = await authenticateStudent(request);
-  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
+  if (!auth.ok) {
+    const preview = auth.status === 401 ? await operatorPreview(request) : null;
+    if (preview) {
+      // Alumna nueva sin actividad: ceros y «—» reales, sin leer datos de ninguna alumna.
+      const days = periodDays(request.nextUrl.searchParams.get('days'));
+      return Response.json({
+        preview: true,
+        progress: summarize([], days, new Date(), false),
+        metrics: { xp: xpAndLevel([], []), mastery: masteryByScenario([]), applications: applicationFunnel([]), applications_truncated: false },
+        retention: { nudge: idleNudge([]), review: directReview([]), goals: weeklyGoals([], 0) },
+      }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    return Response.json({ detail: auth.detail }, { status: auth.status });
+  }
   const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return reply({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403);

@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { originBlocked, withCookies } from '../../../../lib/adminAuth';
-import { authenticateStudent } from '../../../../lib/studentAuth';
+import { authenticateStudent, operatorPreview, previewReadOnly } from '../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../lib/students';
 import { allowWrite, checkActivity, recordActivity } from '../../../../lib/studentActivity';
 
@@ -12,7 +12,13 @@ export const runtime = 'nodejs';
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   const auth = await authenticateStudent(request);
-  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
+  if (!auth.ok) {
+    if (auth.status === 401) {
+      const preview = await operatorPreview(request);
+      if (preview) return previewReadOnly();
+    }
+    return Response.json({ detail: auth.detail }, { status: auth.status });
+  }
   const reply = (body: unknown, status: number) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
   const checked = checkActivity(await request.json().catch(() => null));
   if (!checked.ok) return reply({ detail: checked.detail }, 422);

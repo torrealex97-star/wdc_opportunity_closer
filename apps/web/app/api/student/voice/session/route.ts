@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { withCookies } from '../../../../../lib/adminAuth';
-import { authenticateStudent } from '../../../../../lib/studentAuth';
+import { authenticateStudent, operatorPreview } from '../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../lib/students';
 import { voiceStatus } from '../../../../../lib/voice';
 import { voiceGate } from '../../../../../lib/voiceQuota';
@@ -23,7 +23,11 @@ export const runtime = 'nodejs';
 // con la voz del navegador (siempre hay una vía): nunca se deja a la alumna sin sala.
 export async function POST(request: NextRequest) {
   const auth = await authenticateStudent(request);
-  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
+  if (!auth.ok) {
+    const preview = auth.status === 401 ? await operatorPreview(request) : null;
+    if (preview) return Response.json({ preview: true, detail: 'La llamada de voz no está disponible en la vista previa.', reason: 'preview', fallback: 'browser' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+    return Response.json({ detail: auth.detail }, { status: auth.status });
+  }
   const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return reply({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403);

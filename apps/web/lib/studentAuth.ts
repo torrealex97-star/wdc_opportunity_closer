@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { NextRequest } from 'next/server';
+import { authenticate as authenticateAdmin, type AuthRequest } from './adminAuth';
 import { allowlistConfigured, authConfigured, refreshSession, userFromToken, type Tokens } from './supabaseAuth';
 import { linkStudent, studentByEmail } from './students';
 
@@ -29,6 +30,16 @@ async function authorize(user: { id: string; email: string }): Promise<Student |
   await linkStudent(row, user.id).catch(() => undefined);
   return { user_id: user.id, email: user.email };
 }
+
+// Vista previa desde el panel: una sesión de operador válida, cuando NO hay sesión de alumna, abre las pantallas y
+// lecturas de alumna en modo de solo lectura. Nunca lee ni escribe datos de una alumna real: devuelve el estado vacío
+// de una alumna nueva y rechaza cualquier escritura.
+export type PreviewAccess = { preview: true; email: string };
+export async function operatorPreview(request: AuthRequest): Promise<PreviewAccess | null> {
+  const admin = await authenticateAdmin(request);
+  return admin.ok ? { preview: true, email: admin.admin.email } : null;
+}
+export const previewReadOnly = () => Response.json({ detail: 'En la vista previa de alumna no se guardan cambios.', preview: true }, { status: 403 });
 
 // Interruptor del dueño: con STUDENT_LOGIN_REQUIRED=true la vista de oportunidades (`/` y su búsqueda) exige sesión de alumna.
 // Por defecto está apagado (la vista sigue abierta hasta que se decida activar el login).

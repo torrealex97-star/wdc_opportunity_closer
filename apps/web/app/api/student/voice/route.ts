@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { withCookies } from '../../../../lib/adminAuth';
-import { authenticateStudent } from '../../../../lib/studentAuth';
+import { authenticateStudent, operatorPreview } from '../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../lib/students';
 import { voiceStatus } from '../../../../lib/voice';
 import { dailyVoiceSeconds, voiceGate } from '../../../../lib/voiceQuota';
@@ -13,7 +13,11 @@ export const runtime = 'nodejs';
 // No abre ninguna sesión de audio: solo informa a la interfaz para que no ofrezca lo que no está disponible.
 export async function GET(request: NextRequest) {
   const auth = await authenticateStudent(request);
-  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
+  if (!auth.ok) {
+    const preview = auth.status === 401 ? await operatorPreview(request) : null;
+    if (preview) return Response.json({ preview: true, enabled: false, reason: 'switch_off', consent: null, limits: { daily_minutes: dailyVoiceSeconds() / 60 } }, { headers: { 'Cache-Control': 'no-store' } });
+    return Response.json({ detail: auth.detail }, { status: auth.status });
+  }
   const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return reply({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403);
