@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { createLoginLimiter, loginIp, tooManyAttempts } from '../../../../lib/loginLimit';
 import { originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { sendWelcomeEmail } from '../../../../lib/email';
-import { authenticateStudent, clearStudentCookies, operatorPreview, STUDENT_ACCESS, studentCookies, studentSessionAvailable } from '../../../../lib/studentAuth';
+import { authenticateStudent, clearStudentCookies, noStoreJson, operatorPreview, STUDENT_ACCESS, studentCookies, studentSessionAvailable } from '../../../../lib/studentAuth';
 import { normalizeEmail, passwordLogin, signOut } from '../../../../lib/supabaseAuth';
 import { linkStudent, studentByEmail } from '../../../../lib/students';
 import { recordActivity } from '../../../../lib/studentActivity';
@@ -11,7 +11,6 @@ import { quoteSeedFor } from '../../../../lib/dailyQuote';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
-const noStore = { 'Cache-Control': 'no-store' };
 
 const previewSession = (preview: { email: string }) => ({
   configured: true, authenticated: true, preview: true, email: preview.email,
@@ -19,23 +18,20 @@ const previewSession = (preview: { email: string }) => ({
 });
 
 export async function GET(request: NextRequest) {
-  // Vista previa del panel: sin sesión de alumna, un operador válido ve el portal como una alumna nueva.
-  if (!studentSessionAvailable()) {
-    const preview = await operatorPreview(request);
-    if (preview) return Response.json(previewSession(preview), { headers: noStore });
-    return Response.json({ configured: false, authenticated: false }, { headers: noStore });
-  }
   const auth = await authenticateStudent(request);
-  if (!auth.ok && auth.status === 401) {
-    const preview = await operatorPreview(request);
-    if (preview) return Response.json(previewSession(preview), { headers: noStore });
+  if (!auth.ok) {
+    // Vista previa del panel: sin sesión de alumna (401) o sin acceso de alumnas configurado (503), un operador válido ve el portal como una alumna nueva.
+    const preview = auth.status === 401 || auth.status === 503 ? await operatorPreview(request) : null;
+    if (preview) return noStoreJson(previewSession(preview));
+    return noStoreJson(auth.status === 503 ? { configured: false, authenticated: false } : { configured: true, authenticated: false });
   }
-  const pref = auth.ok ? await getReminderPref(auth.student.user_id).catch(() => null) : null;
+  const pref = await getReminderPref(auth.student.user_id).catch(() => null);
   // `quoteSeed` es la semilla de la frase diaria derivada de la cuenta: permite que la misma alumna vea
   // la misma frase en cualquier navegador sin enviar su identificador. Sin sesión se omite y la vista usa la fija.
-  return withCookies(Response.json(auth.ok
-    ? { configured: true, authenticated: true, email: auth.student.email, quoteSeed: quoteSeedFor(auth.student.user_id), reminder_opted_in: pref?.opted_in ?? false, reminder_prefs_available: pref !== null }
-    : { configured: true, authenticated: false }, { headers: noStore }), auth.ok ? auth.setCookies : []);
+  return noStoreJson({
+    configured: true, authenticated: true, email: auth.student.email, quoteSeed: quoteSeedFor(auth.student.user_id),
+    reminder_opted_in: pref?.opted_in ?? false, reminder_prefs_available: pref !== null,
+  }, 200, auth.setCookies);
 }
 
 // Login con email y contraseña. Mensaje único ante cualquier fallo de credenciales.

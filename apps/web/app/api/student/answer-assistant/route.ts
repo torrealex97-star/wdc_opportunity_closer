@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
-import { originBlocked, withCookies } from '../../../../lib/adminAuth';
-import { authenticateStudent, operatorPreview } from '../../../../lib/studentAuth';
+import { originBlocked } from '../../../../lib/adminAuth';
+import { noStoreJson, studentGate, type StudentAuthOk } from '../../../../lib/studentAuth';
 import { getAppProfile, CONTRACTS, LEVELS } from '../../../../lib/applicationProfile';
 import { getProfile } from '../../../../lib/students';
 import { listApplications } from '../../../../lib/applications';
@@ -24,9 +24,10 @@ const FEATURE = 'El asistente de respuestas';
 
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
-  const auth = await authenticateStudent(request);
-  const preview = !auth.ok && auth.status === 401 ? await operatorPreview(request) : null;
-  if (!auth.ok && !preview) return Response.json({ detail: auth.detail }, { status: auth.status });
+  const gate = await studentGate(request);
+  if (gate.kind === 'error') return gate.response;
+  const auth: StudentAuthOk | null = gate.kind === 'student' ? gate.auth : null;
+  const preview = gate.kind === 'preview' ? gate.preview : null;
   if (!(await hasModelKey())) return providerFailure('missing_key', FEATURE);
 
   let body: { questions?: unknown; include_profile?: unknown; application_id?: unknown };
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
   const parsed = parseQuestions(body.questions);
   if (parsed.error) return Response.json({ detail: parsed.error }, { status: 422 });
 
-  const uid = auth.ok ? auth.student.user_id : `preview:${preview!.email}`;
+  const uid = auth ? auth.student.user_id : `preview:${preview!.email}`;
   if (budget.spend(`student:${uid}`, STUDENT_DAILY_CALLS) === null || budget.spend('global', DAILY_CALLS) === null) {
     return Response.json({ detail: 'Has usado el asistente muchas veces hoy. Vuelve mañana o escribe tú la respuesta: el resto de la app sigue igual.' }, { status: 429 });
   }
@@ -50,8 +51,8 @@ export async function POST(request: NextRequest) {
     role = application.offer_title;
   }
 
-  // El formulario solo viaja si ELLA lo marca en esta consulta; el permiso no se hereda.
-  const evidence = body.include_profile === true && !preview
+  // El formulario solo viaja si ELLA lo marca en esta consulta; el permiso no se hereda. En vista previa no hay perfil.
+  const evidence = body.include_profile === true && auth
     ? buildEvidence({ ...(await getAppProfile(uid)), city: (await getProfile(uid))?.city ?? null }, { levels: LEVELS, contracts: CONTRACTS })
     : '';
 
@@ -67,6 +68,5 @@ export async function POST(request: NextRequest) {
   const answers = cleanAnswers(result.content, parsed.questions);
   if (!answers) return providerFailure('invalid_output', FEATURE);
   const pending = parsed.questions.filter(question => !answers.some(answer => answer.question === question));
-  const payload = Response.json({ answers, pending }, { headers: { 'Cache-Control': 'no-store' } });
-  return auth.ok ? withCookies(payload, auth.setCookies) : payload;
+  return noStoreJson({ answers, pending }, 200, auth?.setCookies ?? []);
 }

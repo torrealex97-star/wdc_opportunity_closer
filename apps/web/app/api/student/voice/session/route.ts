@@ -1,6 +1,5 @@
 import { NextRequest } from 'next/server';
-import { withCookies } from '../../../../../lib/adminAuth';
-import { authenticateStudent, operatorPreview } from '../../../../../lib/studentAuth';
+import { noStoreJson, studentGate } from '../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../lib/students';
 import { voiceStatus } from '../../../../../lib/voice';
 import { voiceGate } from '../../../../../lib/voiceQuota';
@@ -22,13 +21,11 @@ export const runtime = 'nodejs';
 // sano; devuelve la URL firmada, el guion del personaje y un boleto firmado. Si algo falla, `fallback: 'browser'` dice a la interfaz que siga
 // con la voz del navegador (siempre hay una vía): nunca se deja a la alumna sin sala.
 export async function POST(request: NextRequest) {
-  const auth = await authenticateStudent(request);
-  if (!auth.ok) {
-    const preview = auth.status === 401 ? await operatorPreview(request) : null;
-    if (preview) return Response.json({ preview: true, detail: 'La llamada de voz no está disponible en la vista previa.', reason: 'preview', fallback: 'browser' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
-    return Response.json({ detail: auth.detail }, { status: auth.status });
-  }
-  const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
+  const gate = await studentGate(request);
+  if (gate.kind === 'error') return gate.response;
+  if (gate.kind === 'preview') return noStoreJson({ preview: true, detail: 'La llamada de voz no está disponible en la vista previa.', reason: 'preview', fallback: 'browser' }, 403);
+  const auth = gate.auth;
+  const reply = (body: unknown, status = 200) => noStoreJson(body, status, auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return reply({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403);
   const body = await request.json().catch(() => ({})) as { scenario_id?: unknown };
@@ -50,8 +47,8 @@ export async function POST(request: NextRequest) {
   }
   if (active.length > 0) return reply({ detail: 'Ya tienes una llamada abierta. Ciérrala antes de abrir otra.', reason: 'already_open', fallback: 'browser' }, 409);
   const [used, month] = await Promise.all([usedSecondsToday(row.id), monthSummary()]);
-  const gate = voiceGate({ usedSecondsToday: used, spentUsdMonth: month?.spentUsd ?? null, sessionEstimateUsd: estimateUsd('elevenlabs_agents', 60, settings.prices) ?? 0 }, env);
-  if (!gate.allowed) return reply({ detail: 'Has llegado al límite de voz.', reason: gate.reason, fallback: 'browser' }, 429);
+  const voice = voiceGate({ usedSecondsToday: used, spentUsdMonth: month?.spentUsd ?? null, sessionEstimateUsd: estimateUsd('elevenlabs_agents', 60, settings.prices) ?? 0 }, env);
+  if (!voice.allowed) return reply({ detail: 'Has llegado al límite de voz.', reason: voice.reason, fallback: 'browser' }, 429);
 
   // Hoy el cliente de voz habla con ElevenLabs. Si la cascada lo ha pausado o no hay clave/agente, se cae a la voz del navegador.
   const cascade = await currentCascade();
@@ -70,7 +67,7 @@ export async function POST(request: NextRequest) {
 
   const role = scenario.kind === 'entrevista' ? 'entrevistador' : 'cliente';
   const prompt = buildPersonaPrompt(scenario, 1, null) + voiceSuffix(role);
-  const maxSeconds = Math.min(gate.remainingSeconds, settings.dailySeconds);
+  const maxSeconds = Math.min(voice.remainingSeconds, settings.dailySeconds);
   const sessionId = await openSession(row.id, 'elevenlabs_agents', maxSeconds);
   if (!sessionId) return reply({ detail: 'No se pudo abrir la llamada.', fallback: 'browser' }, 503);
   const ticket = signTicket({ id: sessionId, sid: row.id, provider: 'elevenlabs_agents', startedAt: Date.now(), maxSeconds });
