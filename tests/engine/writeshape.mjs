@@ -137,7 +137,7 @@ step('la forma canónica: seis tablas WITHOUT ROWID y los cinco índices que sir
   assert.deepEqual(t.CATALOG_SHAPE.filter(shape => !shape.migrate).map(shape => shape.table), LEGACY);
 });
 
-await aStep('el esquema nuevo nace barato y sin el índice de caducidad', async () => {
+await aStep('el esquema nuevo nace barato y con los dos índices de lectura del embudo', async () => {
   const db = fakeDb();
   await t.ensureSchema(db);
   const creates = db.state.log.filter(entry => entry.kind === 'batch-stmt' && /^CREATE TABLE IF NOT EXISTS /.test(entry.sql));
@@ -147,13 +147,19 @@ await aStep('el esquema nuevo nace barato y sin el índice de caducidad', async 
     assert.match(create.sql, /WITHOUT ROWID/i, `${table}: nace sin rowid (la clave es la tabla)`);
   }
   const indexes = db.state.log.filter(entry => /^CREATE INDEX/i.test(entry.sql || '')).map(entry => entry.sql);
-  assert.equal(indexes.some(sql => /catalog_entries/.test(sql)), false, 'sin índice de caducidad sobre el catálogo');
+  const catalogIndexes = indexes.filter(sql => /ON catalog_entries/.test(sql))
+    .map(sql => /CREATE INDEX IF NOT EXISTS (\w+)/.exec(sql)?.[1]).sort();
+  assert.deepEqual(catalogIndexes, ['catalog_recent', 'catalog_source_expiry'],
+    'el pool de 800 y el recuento por fuente leen por índice');
   // Y nada más del esquema pierde lo que sí usa: el de las comprobaciones de vigencia sigue.
   assert.equal(indexes.some(sql => /verification_events/.test(sql)), true, 'el índice de evidencia de vigencia se conserva');
 });
 
-await aStep('un candidato nuevo cuesta 11 filas: seis de datos, cinco de los índices que se conservan', async () => {
-  const db = fakeDb({ tables: canonical() });
+await aStep('un candidato nuevo cuesta 13 filas: seis de datos, cinco UNIQUE y dos índices del embudo', async () => {
+  // Los dos índices de lectura del catálogo que sí ganan entrada con un candidato normal; el parcial
+  // `WHERE source IS NULL` no guarda filas con fuente.
+  const CATALOG_READ_INDEXES = { catalog_entries: [['org_id', 'first_seen_at', 'expires_at'], ['org_id', 'expires_at', 'source']] };
+  const db = fakeDb({ tables: canonical(), indexes: CATALOG_READ_INDEXES });
   const candidate = {
     external_id: 'ext-1',
     payload: { title: 'Closer de ventas high-ticket', company: 'ACME', location: 'Madrid', url: 'https://example.com/oferta-1', posted_at: '2026-10-20' },
@@ -162,9 +168,9 @@ await aStep('un candidato nuevo cuesta 11 filas: seis de datos, cinco de los ín
   const statements = db.state.log.filter(entry => entry.kind === 'batch-stmt');
   assert.equal(statements.length, 6, 'seis sentencias, una por tabla del camino');
   assert.deepEqual(statements.map(entry => /(?:INTO|UPDATE) (\w+)/.exec(entry.sql)[1]), CATALOG_TABLES);
-  assert.equal(writes, 11, '11 filas escritas: 6 de tabla + 5 de los UNIQUE que sirven de lectura');
-  // El reparto por tabla es el medido: el catálogo es la única sin índice propio.
-  assert.deepEqual(statements.map(entry => db.writesPerInsert(/(?:INTO|UPDATE) (\w+)/.exec(entry.sql)[1])), [2, 2, 2, 1, 2, 2]);
+  assert.equal(writes, 13, '13 filas escritas: 6 de tabla + 5 UNIQUE + 2 índices de lectura del catálogo');
+  // El reparto por tabla es el medido: el catálogo lleva tabla + sus dos índices de lectura.
+  assert.deepEqual(statements.map(entry => db.writesPerInsert(/(?:INTO|UPDATE) (\w+)/.exec(entry.sql)[1])), [2, 2, 2, 3, 2, 2]);
   // En la base en producción hoy (rowid + los cinco UNIQUE + el índice de caducidad) el mismo
   // candidato cuesta 18; con solo el catálogo migrado baja a 16. La diferencia entre 16 y 11 es lo
   // que ahorraría reconstruir las cinco tablas caras, y por eso se aplaza a una ventana con cuota.
@@ -196,14 +202,15 @@ await aStep('la evidencia cruda se deduplica por la clave: el mismo anuncio no d
     new Map([[`ext-2|${contentHash}`, Date.now() + 9 * 86400000]]));
   assert.equal(fresh.state.log.length, 0, 'ni una sentencia: el anuncio sigue fresco');
   assert.equal(skipped, 0);
-  // A punto de vencer: solo se refresca la fila del catálogo (1 escritura), la evidencia no se toca.
-  const expiring = fakeDb({ tables: canonical() });
+  // A punto de vencer: solo se refresca la fila del catálogo (tabla + sus dos índices), la evidencia
+  // no se toca.
+  const expiring = fakeDb({ tables: canonical(), indexes: { catalog_entries: [['org_id', 'first_seen_at', 'expires_at'], ['org_id', 'expires_at', 'source']] } });
   const writes = await t.ingestBatch(expiring, source, [{ external_id: 'ext-2', payload }],
     new Map([[`ext-2|${contentHash}`, Date.now() + 3600000]]));
   const cheap = expiring.state.log.filter(entry => entry.kind === 'batch-stmt');
   assert.equal(cheap.length, 1, 'una sola sentencia: refrescar la vigencia');
   assert.match(cheap[0].sql, /catalog_entries/);
-  assert.equal(writes, 1, 'el refresh barato del catálogo es 1 fila');
+  assert.equal(writes, 3, 'el refresh del catálogo es 1 fila + 2 índices que cambian con expires_at/source');
   // En la forma anterior el mismo refresh costaba 2 (tabla + índice de la clave). La diferencia es
   // la que paga la reconstrucción del catálogo.
   const legacyRefresh = fakeDb({ tables: legacyAll() });

@@ -2066,6 +2066,10 @@ const EXTRACTORS = {
 //     frente a 2 con rowid). Con la forma final, un candidato nuevo cuesta 11 filas (medido).
 //   · sin `idx_catalog_expiry`: se filtra por organización, que ya es la clave. Un alta de catálogo
 //     pasaba de 3 filas escritas a 1, y el refresco de vigencia de 2 a 1 (medido).
+//   · desde 2026-12-22 hay DOS índices de lectura del embudo (`catalog_recent` y
+//     `catalog_source_expiry`): un alta de catálogo cuesta 3 filas (tabla + 2 índices) y el refresco
+//     de vigencia 3 (antes 1). Se paga con el plan de pago (topes por entorno) a cambio de que
+//     `/api/funnel` deje de leer 35k filas y 2,9 MB de payload por petición.
 //
 // Lo que NO se quita son los cinco UNIQUE de abajo: no son redundantes, son el camino de LECTURA de
 // la ingesta y del panel. La consulta que construye `known` filtra por (org_id, source) y une por
@@ -2105,11 +2109,13 @@ const CATALOG_SHAPE = [
   },
   {
     table: 'catalog_entries',
-    names: ['org_id', 'job_id', 'first_seen_at', 'expires_at'],
-    columns: `org_id TEXT NOT NULL, job_id TEXT NOT NULL, first_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+    // `source` (2026-12-22): desnormalizada desde job_postings para que el recuento por fuente del
+    // embudo sea UNA lectura de índice y no dos joins por fila (35k filas leídas → 11,7k).
+    names: ['org_id', 'job_id', 'first_seen_at', 'expires_at', 'source'],
+    columns: `org_id TEXT NOT NULL, job_id TEXT NOT NULL, first_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL, source TEXT,
       PRIMARY KEY(org_id, job_id)`,
     // La única que se migra ahora: no tiene UNIQUE aparte, así que la reconstrucción cuesta 1 fila por
-    // fila existente, y a cambio el alta baja de 3 a 1 y cada refresco de 2 a 1.
+    // fila existente; con los dos índices del embudo (2026-12-22), alta y refresco cuestan 3 filas.
     migrate: true,
   },
   {
@@ -2296,6 +2302,35 @@ async function ensureSchemaOnce(db) {
   // que trabaja, y sin `phase` no se puede decir dónde se quedó. ALTER tolerante, como los anteriores.
   try { await db.prepare('ALTER TABLE collection_runs ADD COLUMN heartbeat_at TEXT').run(); } catch { /* ya existe */ }
   try { await db.prepare('ALTER TABLE collection_runs ADD COLUMN phase TEXT').run(); } catch { /* ya existe */ }
+  // La fuente en la entrada del catálogo (2026-12-22): una base nueva la trae del CREATE; una
+  // existente la recibe aquí y se rellena UNA vez desde jobs→job_postings (marcador schema_version=2).
+  try { await db.prepare('ALTER TABLE catalog_entries ADD COLUMN source TEXT').run(); } catch { /* ya existe */ }
+  // Índices de lectura del embudo (después del ALTER: en una base existente `source` aún no existía
+  // cuando se creó la tabla). El pool de 800 ya no ordena todo el catálogo en un B-tree temporal y
+  // el recuento por fuente no necesita jobs ni job_postings. Coste: +2 índices por alta/refresco del
+  // catálogo.
+  for (const sql of [
+    'CREATE INDEX IF NOT EXISTS catalog_recent ON catalog_entries(org_id, first_seen_at DESC, job_id, expires_at)',
+    'CREATE INDEX IF NOT EXISTS catalog_source_expiry ON catalog_entries(org_id, expires_at, source)',
+  ]) await db.prepare(sql).run();
+  try {
+    const marked = await db.prepare('SELECT 1 AS done FROM schema_version WHERE version=2').first();
+    if (!marked) {
+      const pending = await db.prepare('SELECT 1 AS pending FROM catalog_entries WHERE org_id=? AND source IS NULL LIMIT 1').bind(ORG).first();
+      if (pending) {
+        const result = await db.prepare(`UPDATE catalog_entries SET source = (
+          SELECT p.source FROM jobs j JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
+          WHERE j.org_id=catalog_entries.org_id AND j.id=catalog_entries.job_id)
+          WHERE org_id=? AND source IS NULL`).bind(ORG).run();
+        console.log(JSON.stringify({ event: 'catalog_source_backfill', at: now(), rows: rowsWritten(result) }));
+      }
+      await db.prepare('INSERT OR IGNORE INTO schema_version VALUES (2)').run();
+    }
+  } catch (error) {
+    // Si el relleno falla (D1 sobrecargada), no se marca hecho: la siguiente petición lo reintenta.
+    schemaReady.delete(db);
+    throw error;
+  }
 }
 
 // ------ audit periódico de slugs JobToday ------
@@ -3961,12 +3996,12 @@ async function ingestBatch(db, source, candidates, known, tally = null) {
     if (tally) countIngest(tally, step, step === 'rechazado' ? rejectReason(p) : null);
     if (step === 'rechazado' || step === 'duplicado') continue;
     const jobId = stableId('job', `${source.code}|${candidate.external_id}`);
-    // Ya conocida pero vencida (o sin vigencia): solo se refresca la fila del catálogo, 1 escritura.
+    // Ya conocida pero vencida (o sin vigencia): solo se refresca la fila del catálogo (tabla + 2 índices).
     if (step === 'caducado') {
       statements.push(
-        db.prepare(`INSERT INTO catalog_entries (org_id,job_id,first_seen_at,expires_at) VALUES (?,?,?,?)
-          ON CONFLICT(org_id, job_id) DO UPDATE SET expires_at=excluded.expires_at`)
-          .bind(ORG, jobId, captured, new Date(Date.parse(captured) + CATALOG_WINDOW_MS).toISOString().replace('Z', '+00:00')),
+        db.prepare(`INSERT INTO catalog_entries (org_id,job_id,first_seen_at,expires_at,source) VALUES (?,?,?,?,?)
+          ON CONFLICT(org_id, job_id) DO UPDATE SET expires_at=excluded.expires_at, source=excluded.source`)
+          .bind(ORG, jobId, captured, new Date(Date.parse(captured) + CATALOG_WINDOW_MS).toISOString().replace('Z', '+00:00'), source.code),
       );
       continue;
     }
@@ -3983,9 +4018,9 @@ async function ingestBatch(db, source, candidates, known, tally = null) {
         ON CONFLICT(id) DO UPDATE SET raw_id=excluded.raw_id, payload=excluded.payload`)
         .bind(postingId, ORG, rawId, source.code, candidate.external_id, JSON.stringify(p)),
       db.prepare('INSERT OR IGNORE INTO jobs (id,org_id,posting_id) VALUES (?,?,?)').bind(jobId, ORG, postingId),
-      db.prepare(`INSERT INTO catalog_entries (org_id,job_id,first_seen_at,expires_at) VALUES (?,?,?,?)
-        ON CONFLICT(org_id, job_id) DO UPDATE SET expires_at=excluded.expires_at`)
-        .bind(ORG, jobId, captured, new Date(Date.parse(captured) + CATALOG_WINDOW_MS).toISOString().replace('Z', '+00:00')),
+      db.prepare(`INSERT INTO catalog_entries (org_id,job_id,first_seen_at,expires_at,source) VALUES (?,?,?,?,?)
+        ON CONFLICT(org_id, job_id) DO UPDATE SET expires_at=excluded.expires_at, source=excluded.source`)
+        .bind(ORG, jobId, captured, new Date(Date.parse(captured) + CATALOG_WINDOW_MS).toISOString().replace('Z', '+00:00'), source.code),
       // El puntero nace seteado: sin esto el PATCH de revisión editorial no
       // encuentra la versión inicial (verificado en producción 2026-10-15, sesión 28).
       db.prepare('INSERT OR IGNORE INTO opportunities (id,org_id,job_id,current_version_id,editorial_status,opportunity_status,connection_type,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
@@ -13657,22 +13692,27 @@ async function studentSurface(env, { role, market, days, includeBilingual, starr
   // ninguna publicada queda fuera por antigüedad en el catálogo, y se dejan de leer las
   // retiradas y los borradores (9.823 filas → ~1.753). El diagnóstico del embudo (editorialOnly
   // false) conserva su consulta de catálogo: mide el pool, no la superficie.
+  // El pool de 800 ordena por `c.first_seen_at DESC, c.job_id`: esa pareja es la clave de
+  // `catalog_recent`, que además cubre `expires_at`, así que el optimizador lee 800 filas por índice
+  // y ya no escanea 13k con `USE TEMP B-TREE FOR ORDER BY` (medido 2026-12-22: 126 ms → 14 ms local).
+  // El payload sigue viajando entero porque los gates leen el cuerpo (~2,9 MB): compactarlo con
+  // `json_extract` ahorraba solo un 1,7 % de bytes y no compensaba el parseo extra en D1.
   const rows = editorialOnly
     ? await db.prepare(`
-    SELECT j.id AS job_id, j.starred AS starred, p.payload AS payload, p.source AS source, c.expires_at
+    SELECT c.job_id AS job_id, j.starred AS starred, p.payload AS payload, p.source AS source, c.expires_at
     FROM opportunities o
     JOIN jobs j ON j.org_id=o.org_id AND j.id=o.job_id
     JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
     JOIN catalog_entries c ON c.org_id=o.org_id AND c.job_id=o.job_id
     WHERE o.org_id=? AND o.editorial_status IN ('approved','published') AND c.expires_at > ?
-    ORDER BY c.first_seen_at DESC, j.id LIMIT ?`).bind(ORG, now(), surfaceLimits(env).scan).all()
+    ORDER BY c.first_seen_at DESC, c.job_id LIMIT ?`).bind(ORG, now(), surfaceLimits(env).scan).all()
     : await db.prepare(`
-    SELECT j.id AS job_id, j.starred AS starred, p.payload AS payload, p.source AS source, c.expires_at
+    SELECT c.job_id AS job_id, j.starred AS starred, p.payload AS payload, p.source AS source, c.expires_at
     FROM catalog_entries c
     JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
     JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
     WHERE c.org_id=? AND c.expires_at > ?
-    ORDER BY c.first_seen_at DESC, j.id LIMIT 800`).bind(ORG, now()).all();
+    ORDER BY c.first_seen_at DESC, c.job_id LIMIT 800`).bind(ORG, now()).all();
 
   const items = [];
   const evidence = new Set();
@@ -14075,11 +14115,20 @@ async function funnelPayload(env) {
     if (offer.is_selected) row.seleccionada += 1;
     row.roles[offer.role] = (row.roles[offer.role] ?? 0) + 1;
   }
+  // Recuento por fuente del catálogo vivo: `catalog_entries.source` (desnormalizada al ingerir) lo
+  // convierte en una lectura de índice cubriente (11,7k filas) en vez de dos joins por fila (35,4k).
+  // Las filas que aún no tienen fuente (ingesta de un build viejo durante el despliegue) van por la
+  // rama de rescate: el índice cubriente de `source` las filtra antes de unir jobs y job_postings.
   const cat = await funnelRead(() => db.prepare(`
-    SELECT p.source AS code, count(*) AS n FROM catalog_entries c
-    JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
-    JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
-    WHERE c.org_id=? AND c.expires_at > ? GROUP BY p.source`).bind(ORG, now()).all(), stats);
+    SELECT code, count(*) AS n FROM (
+      SELECT source AS code FROM catalog_entries
+       WHERE org_id=? AND expires_at > ? AND source IS NOT NULL
+      UNION ALL
+      SELECT p.source AS code FROM catalog_entries c
+       JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
+       JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
+       WHERE c.org_id=? AND c.expires_at > ? AND c.source IS NULL
+    ) GROUP BY code`).bind(ORG, now(), ORG, now()).all(), stats);
   for (const row of cat.results) {
     const entry = bySource.get(row.code);
     if (entry) entry.catalogo = row.n;

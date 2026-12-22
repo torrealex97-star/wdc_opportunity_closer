@@ -370,7 +370,7 @@ function fakeCache() {
       bind(...args) { stmt.args = args; return stmt; },
       async all() {
         db.calls += 1;
-        if (/GROUP BY p\.source/.test(sql)) {
+        if (/GROUP BY code/.test(sql) && /FROM catalog_entries/.test(sql)) {
           db.catalog += 1;
           if (db.catalog === 1) throw new Error(OVERLOAD);
           return { results: [] };
