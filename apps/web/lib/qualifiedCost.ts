@@ -12,7 +12,7 @@ export async function loadQualifiedCost(days: number, now = new Date()): Promise
     pagedRest<QualifiedCostOffer>(`external_offers?org_id=eq.${ORG}&reviewed_at=gte.${since}&editorial_status=in.(approved,published)&role=in.(${CORE_ROLES.join(',')})&select=source,role,market,market_basis,editorial_status,reviewed_at`, 'id.asc'),
     pagedRest<QualifiedCostActor>(`apify_actors?org_id=eq.${ORG}&select=id,source`, 'id.asc'),
     pagedRest<QualifiedCostRun>(`apify_runs?org_id=eq.${ORG}&started_at=gte.${since}&select=cost_usd,started_at,actor_id`, 'id.asc'),
-    pagedRest<QualifiedCostNote>(`external_ingest_runs?org_id=eq.${ORG}&created_at=gte.${since}&or=${encodeURIComponent('(note.like.*coste_usd*,note.like.*respaldo SerpApi*)')}&select=source,note,created_at`, 'id.asc'),
+    pagedRest<QualifiedCostNote>(`external_ingest_runs?org_id=eq.${ORG}&created_at=gte.${since}&or=${encodeURIComponent('(note.like.*coste_usd*,note.like.*respaldo SerpApi*)')}&select=source,note,via,created_at`, 'id.asc'),
   ]);
   if (!offers) return null;
   // Una lectura de gasto que falla o se trunca deja el gasto en `null` (no una suma parcial que parezca completa).
