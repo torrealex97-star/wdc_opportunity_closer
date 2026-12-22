@@ -13968,6 +13968,11 @@ const funnelReadOpts = env => ({ attempts: 3, waitMs: funnelRetryWaitMs(env) });
 // Una medición en vuelo por aislado: seis peticiones simultáneas comparten la misma consulta en vez
 // de multiplicarla (medido el 2026-12-06: una ráfaga de 6 dio 1 x 200 y 5 x `overloaded`).
 let funnelInFlight = null;
+// La última medición BUENA vive también en la memoria del aislado (6 h, como la del borde). La caché
+// de Workers es por colo y puede desalojarse o no existir tras un despliegue: si el pico de D1 cae en
+// un colo sin esa copia, el embudo daba 503 aunque el motor hubiera medido bien minutos antes. La
+// respuesta desde memoria se etiqueta `stale` exactamente igual que la del borde.
+let funnelLastGood = null;
 
 // Bypass deliberado de la caché de borde: `?cb=` (lo que usa el chequeo de CI justo después de un
 // deploy), `?fresh` o `Cache-Control: no-cache`. Sin esto, el chequeo podía leer la medición de hace un
@@ -14001,33 +14006,53 @@ async function handleFunnel(env, request) {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 }
 
+// ¿La copia de la última medición buena sigue dentro de su ventana (6 h)? Se aplica igual a la del
+// borde y a la de memoria: una cifra de ayer no puede pasar por «última buena» tras horas sin medir.
+function funnelLastGoodFresh(body) {
+  const measuredAt = Date.parse(body?.generated_at ?? '');
+  return Number.isFinite(measuredAt) && Date.now() - measuredAt <= FUNNEL_LAST_GOOD_SECONDS * 1000;
+}
+
 async function measureFunnel(env, cache) {
   try {
     // El reintento vive en cada lectura de `funnelPayload` (ver `funnelReadOpts`): así una lectura
     // sobrecargada no repite las dos consultas caras ya resueltas. O hay medida nueva o se sirve la
     // última buena etiquetada (`stale`); nunca se disfraza de medición de ahora.
     const body = await funnelPayload(env);
+    funnelLastGood = body;
     const response = Response.json(body, { headers: { 'Cache-Control': `public, max-age=${FUNNEL_CACHE_SECONDS}` } });
     if (cache) {
-      await cache.put(new Request(FUNNEL_KEY_URL), response.clone());
-      // La última buena vive aparte y 6 h, para poder servirla cuando D1 no deje medir.
-      await cache.put(new Request(FUNNEL_LAST_GOOD_KEY_URL), new Response(JSON.stringify(body), {
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${FUNNEL_LAST_GOOD_SECONDS}` },
-      }));
+      try {
+        await cache.put(new Request(FUNNEL_KEY_URL), response.clone());
+        // La última buena vive aparte y 6 h, para poder servirla cuando D1 no deje medir.
+        await cache.put(new Request(FUNNEL_LAST_GOOD_KEY_URL), new Response(JSON.stringify(body), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${FUNNEL_LAST_GOOD_SECONDS}` },
+        }));
+      } catch (cacheError) {
+        // Un fallo del borde al guardar no tira una medición buena: se declara y la medición sale
+        // igual (y queda en memoria). Antes, un `put` que lanzaba caía en el `catch` de abajo.
+        console.error(JSON.stringify({ event: 'funnel_cache_put_failed', error: String(cacheError?.message || cacheError) }));
+      }
     }
     return response;
   } catch (err) {
     const cause = `motor sin medir ahora: ${String(err?.message ?? err).slice(0, 200)}`;
     const last = cache ? await cache.match(new Request(FUNNEL_LAST_GOOD_KEY_URL)).catch(() => null) : null;
-    const body = last ? await last.json().catch(() => null) : null;
-    // Sin una medición anterior no hay nada que servir: la causa viaja en el 503 (regla de la casa).
-    if (!body) return failureResponse(err);
+    let body = last ? await last.json().catch(() => null) : null;
+    // Sin copia en el borde (otro colo, caché desalojada o vacía tras un despliegue) se usa la que
+    // guarda el propio aislado; si tampoco está (o caducó), la causa viaja en el 503.
+    if (!body && funnelLastGood) body = funnelLastGood;
+    if (!body || !funnelLastGoodFresh(body)) return failureResponse(err);
     const measuredAt = Date.parse(body.generated_at);
-    const age = Number.isFinite(measuredAt) ? Math.max(0, Math.round((Date.now() - measuredAt) / 1000)) : null;
+    const age = Math.max(0, Math.round((Date.now() - measuredAt) / 1000));
     return Response.json({ ...body, stale: true, stale_age_seconds: age, stale_cause: cause },
       { headers: { 'Cache-Control': 'no-store' } });
   }
 }
+
+// Superficie de prueba: las pruebas del embudo comparten el módulo y tienen que poder olvidar la
+// copia en memoria entre bloques para simular un aislado nuevo.
+export const __testFunnel = { forgetLastGood: () => { funnelLastGood = null; }, FUNNEL_LAST_GOOD_SECONDS };
 
 async function funnelPayload(env) {
   const db = env.DB;
