@@ -1,7 +1,8 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
 branch: test/motor-sqlite-20261222
+pr: 293
 touches: tests/engine/writeshape.mjs, docs/STATUS.md, docs/handoff/claims/buffy-motor-d1.md, docs/handoff/claims/buffy-funnel-d1.md, docs/handoff/claims/buffy-writeshape-sqlite.md
 date: 2026-12-22
 ---
