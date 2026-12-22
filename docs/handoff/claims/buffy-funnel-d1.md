@@ -2,6 +2,7 @@
 agent: buffy
 status: validated
 branch: perf/motor-funnel-d1-20261222
+pr: 292
 depends_on: buffy-motor-d1
 touches: sites/engine/worker.js, tests/engine/funnelcost.mjs, tests/engine/funnelcaido.mjs, tests/engine/writeshape.mjs, tests/engine/writebudget.mjs, tests/admin-auth/run.sh, docs/STATUS.md, docs/handoff/claims/buffy-funnel-d1.md
 date: 2026-12-22
