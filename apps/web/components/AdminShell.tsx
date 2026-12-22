@@ -143,11 +143,14 @@ function UsersTab({ me, onSessionLost }: { me: Me; onSessionLost: () => void }) 
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [query, setQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'owner' | 'admin'>('all');
+  const [loadFailed, setLoadFailed] = useState(false);
   const owner = me.role === 'owner';
   const load = useCallback(() => {
-    setBusy(true);
+    setBusy(true); setLoadFailed(false); setError('');
     api<{ users: Row[] }>('users').then(d => { setUsers(d.users); setError(''); })
-      .catch(err => { if ((err as Error).message.includes('Sesión')) onSessionLost(); setError((err as Error).message); })
+      .catch(err => { setLoadFailed(true); if ((err as Error).message.includes('Sesión')) onSessionLost(); setError((err as Error).message); })
       .finally(() => setBusy(false));
   }, [onSessionLost]);
   useEffect(load, [load]);
@@ -165,17 +168,46 @@ function UsersTab({ me, onSessionLost }: { me: Me; onSessionLost: () => void }) 
     try { await api(`users?email=${encodeURIComponent(target)}`, { method: 'DELETE' }); setNotice(`Acceso retirado a ${target}.`); load(); }
     catch (err) { setError((err as Error).message); }
   }
-  return <section aria-label="Usuarios del panel">
-    {error && <div className="alert error" role="alert"><span>{error}</span></div>}
+  const owners = users.filter(u => u.role === 'owner').length;
+  const admins = users.filter(u => u.role === 'admin').length;
+  const dataReady = !busy && !loadFailed;
+  const queryNorm = query.trim().toLowerCase();
+  const filteredUsers = users.filter(u => (roleFilter === 'all' || u.role === roleFilter) && (!queryNorm || `${u.email} ${u.invited_by ?? ''}`.toLowerCase().includes(queryNorm)));
+  return <section aria-label="Usuarios del panel" className="users-panel">
+    {error && <div className="alert error" role="alert"><span>{error}</span>{loadFailed && <button type="button" onClick={load} disabled={busy}><RefreshCcw size={14} /> Reintentar</button>}</div>}
     {notice && <div className="auth-note" role="status" style={{ marginBottom: 20 }}>{notice}</div>}
-    {owner ? <form className="search-panel admin-toolbar" onSubmit={invite} style={{ marginBottom: 28 }}>
-      <label className="grow" htmlFor="invite-email">Invitar a una persona<input id="invite-email" type="email" required placeholder="nombre@empresa.com" value={email} onChange={e => setEmail(e.target.value)} /></label>
-      <label htmlFor="invite-role">Rol<select id="invite-role" value={role} onChange={e => setRole(e.target.value as 'admin' | 'owner')}><option value="admin">Administrador</option><option value="owner">Propietario</option></select></label>
-      <button className="primary" disabled={!email}><UserPlus size={16} /> Enviar invitación</button></form>
-      : <p className="muted" style={{ marginBottom: 20 }}>Solo el propietario puede invitar o quitar personas.</p>}
-    {busy ? <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando…</p> : <div className="table-wrap"><table className="data-table">
+    <div className="stat-strip" aria-label="Resumen de accesos">
+      <span><strong>{dataReady ? users.length : '—'}</strong>personas con acceso</span>
+      <span><strong>{dataReady ? owners : '—'}</strong>propietarios</span>
+      <span><strong>{dataReady ? admins : '—'}</strong>administradores</span>
+    </div>
+    <div className="users-top">
+      {owner ? <form className="search-panel users-invite" onSubmit={invite}>
+        <label htmlFor="invite-email">Invitar a una persona<input id="invite-email" type="email" required placeholder="nombre@empresa.com" value={email} onChange={e => setEmail(e.target.value)} /></label>
+        <label htmlFor="invite-role">Rol<select id="invite-role" value={role} onChange={e => setRole(e.target.value as 'admin' | 'owner')}><option value="admin">Administrador</option><option value="owner">Propietario</option></select></label>
+        <button className="primary" disabled={!email}><UserPlus size={16} /> Enviar invitación</button></form>
+        : <p className="card-meta users-readonly">Solo el propietario puede invitar o quitar personas.</p>}
+      <section className="users-role-chart" aria-label="Personas por rol">
+        <div><span className="eyebrow">REPARTO DE ACCESOS</span><h2>Personas por rol</h2></div>
+        {busy ? <p className="card-meta">Cargando…</p> : loadFailed ? <p className="card-meta">— No se pudo leer la lista de personas.</p> : !users.length ? <p className="card-meta">— Sin accesos todavía.</p> : <ul className="users-role-bars">
+          <li className="users-role-row"><span>Propietario</span><span className="users-role-track" aria-hidden="true"><span style={{ width: `${Math.round(owners / users.length * 100)}%` }} /></span><b>{owners}</b></li>
+          <li className="users-role-row"><span>Administrador</span><span className="users-role-track" aria-hidden="true"><span style={{ width: `${Math.round(admins / users.length * 100)}%` }} /></span><b>{admins}</b></li>
+        </ul>}
+      </section>
+    </div>
+    <div className="dash-filter-bar" data-testid="users-filter">
+      <span className="filter-chips" role="group" aria-label="Filtrar personas por rol">
+        {([['all', 'Todos'], ['owner', 'Propietario'], ['admin', 'Administrador']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={roleFilter === id} onClick={() => setRoleFilter(id)}>{label}</button>)}
+      </span>
+      <label htmlFor="users-search">Buscar persona<input id="users-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="email o quién invitó" /></label>
+      <span className="filter-count">{dataReady ? `${filteredUsers.length} de ${users.length}` : '—'}</span>
+    </div>
+    {busy ? <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando…</p>
+      : loadFailed ? null
+      : !filteredUsers.length ? <p className="empty" role="status">{users.length ? 'Ninguna persona coincide con el filtro.' : '— Todavía no hay personas con acceso.'}</p>
+      : <div className="table-wrap"><table className="data-table">
       <thead><tr><th>Persona</th><th>Rol</th><th>Alta</th><th /></tr></thead>
-      <tbody>{users.map(u => <tr key={u.email}>
+      <tbody>{filteredUsers.map(u => <tr key={u.email}>
         <td className="primary-cell"><strong>{u.email}{u.email === me.email && <span className="source-tag" style={{ marginLeft: 8 }}>tú</span>}</strong>{u.invited_by && u.invited_by !== 'bootstrap' && <span>invitado por {u.invited_by}</span>}</td>
         <td><span className={u.role === 'owner' ? 'status ok' : 'status'}>{u.role === 'owner' ? 'Propietario' : 'Administrador'}</span></td>
         <td>{dateYear(u.created_at)}</td>
@@ -196,22 +228,22 @@ const MODULE_ICON: Record<Exclude<Group, 'Equipo'>, React.ReactNode> = {
 // `hidden`: la pantalla existe como enlace (se conservan `#quick` y `#review`, que otros sitios y pruebas ya
 // usan) pero no se anuncia como pestaña propia: es una VISTA de la Bandeja (incremento 3), no otra pantalla.
 const TABS: Array<{ id: Tab; label: string; group: Group; icon: React.ReactNode; eyebrow: string; title: string; lead: string; hidden?: boolean }> = [
-  { id: 'summary', group: 'Centro de mando', label: 'Resumen', icon: <LayoutDashboard size={18} />, eyebrow: 'TU OBJETIVO', title: 'Cómo vamos.', lead: 'Cuántas ofertas de closer en España ven ya las alumnas y qué toca hacer para llegar a 20.' },
-  { id: 'inbox', group: 'Bandeja de revisión', label: 'Bandeja', icon: <ListChecks size={18} />, eyebrow: 'GESTIÓN POR EXCEPCIÓN', title: 'Resuelve solo las dudas.', lead: 'Lo claro se publica solo. Aquí queda lo que una persona debe mirar, con el motivo exacto de cada duda.' },
-  { id: 'quick', group: 'Bandeja de revisión', label: 'Bandeja', hidden: true, icon: <ListChecks size={18} />, eyebrow: 'GESTIÓN POR EXCEPCIÓN', title: 'Resuelve solo las dudas.', lead: 'Lo claro se publica solo. Aquí queda lo que una persona debe mirar, con el motivo exacto de cada duda.' },
-  { id: 'external', group: 'Motor de fuentes', label: 'Recogida y reglas', icon: <Globe2 size={18} />, eyebrow: 'APIS OFICIALES, JOBSPY Y GOOGLE JOBS', title: 'Ofertas de España y del mercado en dólares.', lead: 'Lo que cumple las reglas (perfil, mercado, español, puntuación y enlace vivo) se aprueba solo, hasta 100 al día. Lo que no, queda aquí: esta es tu cola de excepciones.' },
-  { id: 'apify', group: 'Motor de fuentes', label: 'Búsqueda automática', icon: <CloudCog size={18} />, eyebrow: 'MÁS OFERTAS SIN TRABAJO MANUAL', title: 'Buscar ofertas.', lead: 'Elige en qué portales de empleo buscar. Si un buscador falla, la app prueba otro sola; lo encontrado entra como borrador para que lo apruebes.' },
-  { id: 'review', group: 'Bandeja de revisión', label: 'Bandeja', hidden: true, icon: <FileCheck2 size={18} />, eyebrow: 'GESTIÓN POR EXCEPCIÓN', title: 'Resuelve solo las dudas.', lead: 'Lo claro se publica solo. Aquí queda lo que una persona debe mirar, con el motivo exacto de cada duda.' },
-  { id: 'catalog', group: 'Bandeja de revisión', label: 'Probar ofertas', icon: <Search size={18} />, eyebrow: 'LO QUE RECOGE EL MOTOR', title: 'Prueba las ofertas.', lead: 'Mira todo el catálogo o lo que vería una alumna ahora mismo con los mismos filtros.' },
-  { id: 'engine', group: 'Motor de fuentes', label: 'Panel de fuentes', icon: <Globe2 size={18} />, eyebrow: 'DE DÓNDE VIENEN LAS OFERTAS', title: 'Todas las fuentes, en una tabla.', lead: 'De pago, gratuitas y de empresas: cómo está conectada cada una, qué ha recogido y qué ha costado.' },
-  { id: 'sources', group: 'Motor de fuentes', label: 'Fuentes', icon: <Activity size={18} />, eyebrow: 'TU MESA DE TRABAJO', title: 'Fuentes de datos.', lead: 'Estado real de cada fuente, sus vías por coste y la guía para conectar la que falte. Sin clave no hay conexión.' },
-  { id: 'companies', group: 'Motor de fuentes', label: 'Empresas', icon: <Building2 size={18} />, eyebrow: 'FEED ATS, PÁGINA PROPIA O LINKEDIN', title: 'Empresas, una a una.', lead: 'Las que tienen ATS público entran solas; las que tienen página propia se revisan con el extractor común; las que solo publican en LinkedIn se buscan en Google Jobs.' },
-  { id: 'scorecard', group: 'Centro de mando', label: 'Resultados por fuente', icon: <Target size={18} />, eyebrow: 'LO QUE PASA DESPUÉS DE PUBLICAR', title: 'Qué fuente trae entrevistas.', lead: 'Candidaturas del tablero de las alumnas cruzadas con la fuente del anuncio: enviadas, respuestas, entrevistas y ofertas por cada 1.000 anuncios vivos. Solo mide; no retira fuentes.' },
+  { id: 'summary', group: 'Centro de mando', label: 'Resumen', icon: <LayoutDashboard size={18} />, eyebrow: 'TU OBJETIVO', title: 'Cómo vamos.', lead: 'Ofertas Closer visibles en España y siguiente paso para llegar a 20.' },
+  { id: 'inbox', group: 'Bandeja de revisión', label: 'Bandeja', icon: <ListChecks size={18} />, eyebrow: 'GESTIÓN POR EXCEPCIÓN', title: 'Resuelve solo las dudas.', lead: 'Lo claro se publica solo; aquí queda lo que necesita criterio humano.' },
+  { id: 'quick', group: 'Bandeja de revisión', label: 'Bandeja', hidden: true, icon: <ListChecks size={18} />, eyebrow: 'GESTIÓN POR EXCEPCIÓN', title: 'Resuelve solo las dudas.', lead: 'Lo claro se publica solo; aquí queda lo que necesita criterio humano.' },
+  { id: 'external', group: 'Motor de fuentes', label: 'Recogida y reglas', icon: <Globe2 size={18} />, eyebrow: 'APIS OFICIALES, JOBSPY Y GOOGLE JOBS', title: 'Ofertas de España y del mercado en dólares.', lead: 'Aprobadas solas por reglas hasta 100 al día; aquí solo las excepciones.' },
+  { id: 'apify', group: 'Motor de fuentes', label: 'Búsqueda automática', icon: <CloudCog size={18} />, eyebrow: 'MÁS OFERTAS SIN TRABAJO MANUAL', title: 'Buscar ofertas.', lead: 'Busca en portales; si uno falla, prueba otro y lo encontrado entra como borrador.' },
+  { id: 'review', group: 'Bandeja de revisión', label: 'Bandeja', hidden: true, icon: <FileCheck2 size={18} />, eyebrow: 'GESTIÓN POR EXCEPCIÓN', title: 'Resuelve solo las dudas.', lead: 'Lo claro se publica solo; aquí queda lo que necesita criterio humano.' },
+  { id: 'catalog', group: 'Bandeja de revisión', label: 'Probar ofertas', icon: <Search size={18} />, eyebrow: 'LO QUE RECOGE EL MOTOR', title: 'Prueba las ofertas.', lead: 'El catálogo completo o lo que ve una alumna con los mismos filtros.' },
+  { id: 'engine', group: 'Motor de fuentes', label: 'Panel de fuentes', icon: <Globe2 size={18} />, eyebrow: 'DE DÓNDE VIENEN LAS OFERTAS', title: 'Todas las fuentes, en una tabla.', lead: 'Conexión, recogida y coste de cada fuente, en una sola tabla.' },
+  { id: 'sources', group: 'Motor de fuentes', label: 'Fuentes', icon: <Activity size={18} />, eyebrow: 'TU MESA DE TRABAJO', title: 'Fuentes de datos.', lead: 'Estado real, rutas por coste y guía para conectar cada fuente.' },
+  { id: 'companies', group: 'Motor de fuentes', label: 'Empresas', icon: <Building2 size={18} />, eyebrow: 'FEED ATS, PÁGINA PROPIA O LINKEDIN', title: 'Empresas, una a una.', lead: 'ATS públicos, páginas propias y solo LinkedIn, cada una por su vía.' },
+  { id: 'scorecard', group: 'Centro de mando', label: 'Resultados por fuente', icon: <Target size={18} />, eyebrow: 'LO QUE PASA DESPUÉS DE PUBLICAR', title: 'Qué fuente trae entrevistas.', lead: 'Candidaturas cruzadas con la fuente del anuncio. Solo mide; no retira fuentes.' },
   { id: 'apis', group: 'Reglas e infraestructura', label: 'APIs', icon: <Plug size={18} />, eyebrow: 'CLAVES Y PROVEEDORES', title: 'APIs y conexiones.', lead: 'Guarda las claves de los proveedores y comprueba que funcionan.' },
-  { id: 'voice', group: 'Voz', label: 'Panel de voz', icon: <Mic size={18} />, eyebrow: 'PROVEEDORES, USO Y GASTO', title: 'Voz: proveedores, uso y gasto.', lead: 'Qué proveedor de voz se usaría ahora (el más barato con clave y sano), cuánto se ha gastado y qué ha fallado. Para conectar uno basta con guardar su clave en APIs.' },
-  { id: 'students', group: 'Equipo', label: 'Alumnas', icon: <GraduationCap size={18} />, eyebrow: 'QUIÉN ENTRA A SU ESPACIO', title: 'Alumnas con acceso.', lead: 'Añade accesos por email (una a una o pegando la lista), envía el acceso, pausa o da de baja. Solo ellas ven su propio perfil.' },
-  { id: 'emails', group: 'Equipo', label: 'Correos', icon: <Mail size={18} />, eyebrow: 'LO QUE RECIBEN LAS ALUMNAS', title: 'Correos del portal.', lead: 'Edita las plantillas por bloques (o en HTML avanzado), activa flujos y recordatorios, y vigila rebotes y métricas. El envío sale por Resend con la plantilla guardada; el aviso del motor solo va al propietario.' },
-  { id: 'practice', group: 'Equipo', label: 'Criterios de práctica', icon: <SlidersHorizontal size={18} />, eyebrow: 'CÓMO SE PUNTÚA Y QUÉ SE CORRIGE', title: 'Los criterios de las salas.', lead: 'Rúbricas por sala, pesos, la cualificación de la llamada y la única corrección prioritaria. Lo que cambies aquí es lo que aplica el servidor al puntuar la próxima práctica.' },
+  { id: 'voice', group: 'Voz', label: 'Panel de voz', icon: <Mic size={18} />, eyebrow: 'PROVEEDORES, USO Y GASTO', title: 'Voz: proveedores, uso y gasto.', lead: 'Proveedor activo, gasto y fallos; las claves se guardan en APIs.' },
+  { id: 'students', group: 'Equipo', label: 'Alumnas', icon: <GraduationCap size={18} />, eyebrow: 'QUIÉN ENTRA A SU ESPACIO', title: 'Alumnas con acceso.', lead: 'Altas, accesos, pausas y actividad. Cada alumna ve solo su perfil.' },
+  { id: 'emails', group: 'Equipo', label: 'Correos', icon: <Mail size={18} />, eyebrow: 'LO QUE RECIBEN LAS ALUMNAS', title: 'Correos del portal.', lead: 'Plantillas, flujos, recordatorios y salud de envío por Resend.' },
+  { id: 'practice', group: 'Equipo', label: 'Criterios de práctica', icon: <SlidersHorizontal size={18} />, eyebrow: 'CÓMO SE PUNTÚA Y QUÉ SE CORRIGE', title: 'Los criterios de las salas.', lead: 'Rúbricas, pesos, cualificación y corrección prioritaria de las salas.' },
   { id: 'users', group: 'Equipo', label: 'Usuarios', icon: <Users size={18} />, eyebrow: 'QUIÉN ENTRA', title: 'Equipo con acceso.', lead: 'Solo las personas de esta lista pueden entrar al panel.' },
 ];
 

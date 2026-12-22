@@ -17,21 +17,16 @@ enabled = true
 # Paid. El motor lo respeta (nunca pide más) y lo publica en /api/status (`subrequests.ceiling`).
 # OJO: el despliegue gestionado (dejar el manifiesto de Sites) sigue en el plan gratuito y NO
 # lleva esta variable: allí el defecto es 50 y no se toca.
-# PLAN GRATUITO de Cloudflare: el techo de subrequests sigue siendo 50, así que estas dos
-# variables NO se ponen (el defecto del código ya es 50 y pedir 1.000 cortaría la invocación a
-# media pasada con «Too many subrequests»). Se activan solo al pasar a Workers Paid.
+# Workers Paid (5 $/mes): el techo de subrequests por invocación es 1.000 y se activa aquí.
 SUBREQUEST_LIMIT = "1000"
 MAX_SUBREQUESTS = "1000"
-# Con el techo gratuito (50) el barrido completo de 16 fuentes no cabe: el motor se da 16 y
-# aplaza el resto para la pasada siguiente (declarado en /api/status.subrequests.deferred).
-# Guardián de cuota: techo del plan de pago (50 M de filas escritas al mes) y SIN freno diario
-# (`0`), porque el plan de pago no tiene tope diario. El margen del 15 % se conserva: es lo que
-# absorbe el error de estimación del propio registro.
-# D1 del plan gratuito de Cloudflare: 100.000 filas escritas al día (no al mes, como Sites).
-# Se deja el margen del 15 %: el motor se para en 85.000/día en vez de que lo pare la plataforma.
-# El mensual se deja holgado (3 M ≈ un mes de días completos): el freno real es el diario.
-WRITE_ALLOWANCE_MONTH = "3000000"
-WRITE_ALLOWANCE_DAY = "85000"
+# Guardián de cuota: este Worker corre en Workers Paid (5 $/mes), así que el techo es el del plan
+# de pago (50 M de filas escritas al mes) y SIN freno diario (`0`), porque el plan de pago no tiene
+# tope diario. El margen del 15 % se conserva en el código: el motor se para en 42,5 M/mes.
+# Antes esta copia llevaba 3 M/mes y 85.000/día (topes del plan gratuito): con eso el motor se
+# pausaba a las 72.250 filas escritas en un día aunque el plan de pago no lo limite.
+WRITE_ALLOWANCE_MONTH = "50000000"
+WRITE_ALLOWANCE_DAY = "0"
 WRITE_GUARD_RATIO = "0.85"
 
 [[d1_databases]]

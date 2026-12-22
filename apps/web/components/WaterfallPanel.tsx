@@ -60,7 +60,7 @@ export default function WaterfallPanel({ owner, onSessionLost }: { owner: boolea
   return <section aria-label="Objetivo diario y waterfall" data-testid="waterfall" style={{ marginBottom: 28 }}>
     <h2 className="section-title">Objetivo diario y waterfall</h2>
     <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }}>
-      La app recoge por orden de coste y para cuando llega al objetivo de ofertas cualificadas del día (aprobadas o publicadas, las que la alumna puede ver) o cuando se agota el tope de cada proveedor. Lo gratuito corre siempre primero. Una raya (—) significa que no se pudo contar, no que sea cero.
+      Recoge por orden de coste y para al llegar al objetivo de cualificadas del día (aprobadas o publicadas) o al tope de cada proveedor. «—» = no se pudo contar, no cero.
     </p>
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     {notice && <div className="auth-note" role="status" style={{ marginBottom: 16 }}>{notice}</div>}

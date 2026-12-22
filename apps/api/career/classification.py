@@ -268,7 +268,7 @@ async def process_one() -> bool:
                 raise ValueError('La IA devolvió una cita sin respaldo literal. Se marca para revisión.')
         payload['result'] = result.model_dump()
         status = 'completed'
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - se registra como fallo del trabajo
         status = 'uncertain' if isinstance(exc, LLMError) and exc.code == 'uncertain' else 'failed'
         payload['error_code'] = exc.code if isinstance(exc, LLMError) else 'invalid_output'
         payload['error'] = str(exc) if isinstance(exc, ValueError) and not isinstance(exc, ValidationError) \
@@ -290,10 +290,8 @@ async def classification_loop():
 
 
 def accepted_role_families(organization) -> set[str]:
-    """Familias IA aceptables según la configuración de producto."""
-    value = setting('classification', organization)
-    return {'closer', 'setter', 'cold_caller'} if value.get('include_extra_roles') \
-        else {'closer', 'setter', 'cold_caller'}
+    """Familias IA aceptables: solo los perfiles núcleo de la alumna."""
+    return {'closer', 'setter', 'cold_caller'}
 
 
 def llm_role_for(job_id, organization):

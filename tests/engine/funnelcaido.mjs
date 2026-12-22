@@ -18,7 +18,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const workerPath = fileURLToPath(new URL('../../sites/engine/worker.js', import.meta.url));
 const stage = join(mkdtempSync(join(tmpdir(), 'wdc-funnelcaido-')), 'worker.mjs');
 copyFileSync(workerPath, stage);
-const worker = (await import(pathToFileURL(stage).href)).default;
+const workerModule = await import(pathToFileURL(stage).href);
+const worker = workerModule.default;
+const { forgetLastGood } = workerModule.__testFunnel;
 
 const OVERLOAD = 'D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.';
 // `FUNNEL_RETRY_WAIT_MS=1`: las esperas reales del embudo son de 5 s para cruzar la ventana de 10 s de
@@ -220,6 +222,7 @@ function fakeCache() {
 
 // 4) El fallo NO se cachea: el reintento tiene que poder medir.
 {
+  forgetLastGood();
   const cache = fakeCache();
   try {
     assert.equal((await get('/api/funnel', brokenDb())).status, 503);
@@ -267,6 +270,7 @@ function fakeCache() {
 
 // 9) Un error que NO es sobrecarga no se reintenta: esperar no lo arregla y hay que verlo al momento.
 {
+  forgetLastGood();
   const db = brokenDb(new TypeError("Cannot read properties of undefined (reading 'n')"));
   const response = await get('/api/funnel', db);
   assert.equal(response.status, 500);
@@ -341,6 +345,7 @@ function fakeCache() {
 
 // 12) Si la lectura insiste, el fallo dice que ya se reintentó (no un 503 mudo).
 {
+  forgetLastGood();
   const cache = fakeCache();
   try {
     const db = overloadedReadDb({ times: 99 });
@@ -365,7 +370,7 @@ function fakeCache() {
       bind(...args) { stmt.args = args; return stmt; },
       async all() {
         db.calls += 1;
-        if (/GROUP BY p\.source/.test(sql)) {
+        if (/GROUP BY code/.test(sql) && /FROM catalog_entries/.test(sql)) {
           db.catalog += 1;
           if (db.catalog === 1) throw new Error(OVERLOAD);
           return { results: [] };
@@ -397,4 +402,55 @@ function fakeCache() {
   assert.equal(shared.calls, alone.calls, 'seis peticiones simultáneas comparten una sola medición');
 }
 
-console.log('PASS  fallos: el embudo y cualquier ruta responden con su causa (503 transitorio, 500 del código), la medición buena se cachea 120 s, el pico de D1 se reintenta y, si no hay medición nueva, se sirve la última buena etiquetada');
+// 14) La última medición buena no depende del borde: la caché de Workers es por colo y puede
+//     desalojarse o no existir todavía tras un despliegue. Sin copia en memoria, un pico de D1 en
+//     ese colo daba 503 aunque el aislado hubiera medido bien minutos antes.
+{
+  forgetLastGood();
+  const cache = fakeCache();
+  let fresh;
+  try {
+    fresh = await (await get('/api/funnel', emptyDb())).json();
+  } finally { cache.restore(); }
+  const response = await get('/api/funnel', brokenDb());
+  assert.equal(response.status, 200, 'sin borde, la última buena en memoria evita el 503');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store', 'la copia vieja no se cachea como de ahora');
+  const body = await response.json();
+  assert.equal(body.stale, true, 'se etiqueta como copia vieja');
+  assert.equal(body.generated_at, fresh.generated_at, 'sirve la última medición buena con su hora');
+  assert.match(body.stale_cause, /D1 DB is overloaded/, 'con la causa del pico');
+}
+
+// 15) Un fallo del borde al guardar no puede tirar una medición recién hecha (ni dar `stale` o 503
+//     con la base sana). El error de caché se declara y la medición sale igual.
+{
+  forgetLastGood();
+  globalThis.caches = { default: {
+    async match() { return undefined; },
+    async put() { throw new Error('cache caida'); },
+  } };
+  try {
+    const fresh = await get('/api/funnel', emptyDb());
+    assert.equal(fresh.status, 200, 'la medición nueva sale aunque el borde no la guarde');
+    const body = await fresh.json();
+    assert.equal(body.stale, undefined, 'no se disfraza de copia vieja');
+    const next = await get('/api/funnel', brokenDb());
+    assert.equal(next.status, 200, 'y queda en memoria para el siguiente pico');
+    assert.equal((await next.json()).stale, true);
+  } finally { globalThis.caches = undefined; }
+}
+
+// 16) La copia en memoria caduca como la del borde (6 h): una medición de ayer no puede pasar por
+//     «última buena» cuando el motor lleva horas sin poder medir.
+{
+  forgetLastGood();
+  assert.equal((await get('/api/funnel', emptyDb())).status, 200);
+  const realNow = Date.now;
+  Date.now = () => realNow() + 7 * 60 * 60 * 1000;
+  try {
+    const response = await get('/api/funnel', brokenDb());
+    assert.equal(response.status, 503, 'pasadas 6 h la copia en memoria ya no vale: 503 con causa');
+  } finally { Date.now = realNow; }
+}
+
+console.log('PASS  fallos: el embudo y cualquier ruta responden con su causa (503 transitorio, 500 del código), la medición buena se cachea 120 s, el pico de D1 se reintenta y, si no hay medición nueva, se sirve la última buena etiquetada (borde o memoria del aislado, 6 h)');

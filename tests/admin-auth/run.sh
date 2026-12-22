@@ -181,6 +181,10 @@ node --experimental-strip-types tests/engine/ingeststep.mjs
 node --experimental-strip-types tests/engine/status.mjs
 # Contador del rescate de idioma por fuente y por RUN en /api/funnel y /api/status (hueco = null, no 0).
 node --experimental-strip-types tests/engine/funnelidioma.mjs
+# Embudo caído: responde con causa, cachea la medición buena 120 s, reintenta cada lectura y sirve la última buena (borde o aislado).
+node --experimental-strip-types tests/engine/funnelcaido.mjs
+# Coste en D1 del embudo: pool de 800 por índice y payload compacto, recuento por fuente sin joins, fuente escrita y relleno único.
+node --experimental-strip-types tests/engine/funnelcost.mjs
 # Panel de fuentes: la celda del rescate de idioma dice «—» con su causa cuando no hay medida.
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/idiomacounter.mjs
 # Titular del Resumen: cuenta con la misma definición que la vista de alumna (sin perfiles extra, con bilingües).

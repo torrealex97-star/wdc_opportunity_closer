@@ -8,7 +8,7 @@ estados de vigencia derivados de verificación, no de clasificación.
 import hashlib
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import httpx
@@ -165,7 +165,7 @@ def relative_date(published_at: str | None) -> str | None:
     if not published_at:
         return None
     try:
-        delta = datetime.now(timezone.utc) - datetime.fromisoformat(published_at)
+        delta = datetime.now(UTC) - datetime.fromisoformat(published_at)
         days = delta.days
         if days <= 0:
             return 'Hoy'
@@ -532,7 +532,7 @@ def _check_target(url: str, title: str, company: str) -> tuple[str, str, dict]:
     try:
         response = httpx.get(url, timeout=10, follow_redirects=False,
                              headers={'User-Agent': USER_AGENT})
-    except Exception:
+    except Exception:  # noqa: BLE001 - cualquier fallo de red deja la oferta sin verificar
         return 'unknown', 'network_unreachable', {}
     if response.status_code in {301, 302, 303, 307, 308}:
         return 'unknown', 'redirect_without_verification', {}
@@ -554,12 +554,12 @@ def _apply_verification(db, organization: str, opportunity, job: dict, result: s
     """Escribe el evento + actualiza la fila opportunities con la vigencia derivada."""
     checked_at = now()
     if result == 'open':
-        valid_until = (datetime.now(timezone.utc)
+        valid_until = (datetime.now(UTC)
                        + timedelta(hours=ttl_hours_for_source(str(job.get('source') or '')))).isoformat()
     else:
         valid_until = None
     db.execute("INSERT INTO verification_events VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-               (uid(), organization, opportunity['job_id'], opportunity['posting_id'] if 'posting_id' in opportunity.keys() else None,
+               (uid(), organization, opportunity['job_id'], opportunity['posting_id'] if 'posting_id' in opportunity.keys() else None,  # noqa: SIM118 - sqlite3.Row: 'in' recorre valores, no columnas
                 checked_at, result, method, evidence_raw_id, valid_until, reason_code, '1'))
     status = {'open': 'active', 'closed': 'closed', 'unknown': 'verifying'}[result]
     status_reason = {'open': f"Verificado activa ({method}); vigente hasta {valid_until}",

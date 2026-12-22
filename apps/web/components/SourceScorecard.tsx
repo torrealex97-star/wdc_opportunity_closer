@@ -62,7 +62,7 @@ export default function SourceScorecard({ onSessionLost }: { onSessionLost: () =
   const peakInterviews = Math.max(1, ...data.rows.map(row => row.interviews));
   const topRows = [...data.rows].sort((a, b) => b.interviews - a.interviews || b.sent - a.sent).slice(0, 6);
   return <section aria-label="Resultados por fuente" data-testid="source-scorecard">
-    <p className="card-meta">Denominador: <strong>{data.basis}</strong>. Una raya (—) significa que no hay denominador o que no hay dato, no que el resultado sea cero. Nada se retira solo: la decisión sigue siendo tuya.</p>
+    <p className="card-meta">Denominador: <strong>{data.basis}</strong>. «—» = sin dato o sin denominador, no cero. Nada se retira solo.</p>
     <div className="scorecard-totals">
       <span><strong>{data.totals.sources}</strong> fuentes</span>
       <span><strong>{num(data.totals.ingested)}</strong> anuncios vivos</span>
@@ -82,9 +82,9 @@ export default function SourceScorecard({ onSessionLost }: { onSessionLost: () =
       <article className="dash-kpi is-money"><span className="eyebrow">GASTO REGISTRADO</span><strong>{money(data.totals.cost_eur)}{data.totals.cost_partial ? '*' : ''}</strong><p>{unit(data.totals.per_send_eur)} por envío · {unit(data.totals.per_interview_eur)} por entrevista</p></article>
     </div>
     <div className="dash-bars" data-testid="scorecard-bars">
-      <div className="dash-bars-head"><span className="eyebrow">RENDIMIENTO POR FUENTE</span><span className="card-meta">Envíos y entrevistas en la misma escala; el importe es el coste ya registrado de esa fuente.</span></div>
+      <div className="dash-bars-head"><span className="eyebrow">RENDIMIENTO POR FUENTE</span><span className="card-meta">Misma escala para envíos y entrevistas; importe ya registrado.</span></div>
       {!data.totals.sent && !data.totals.interviews
-        ? <p className="card-meta">Todavía no hay envíos ni entrevistas que comparar: las barras aparecerán en cuanto las alumnas empiecen a enviar candidaturas.</p>
+        ? <p className="card-meta">Aún no hay envíos ni entrevistas que comparar.</p>
         : topRows.map(row => <div className="dash-bar" key={`bar-${row.source}`}>
           <div className="dash-bar-name"><strong>{row.source}</strong><span>{row.cost_eur === null ? 'coste sin datos' : `${cost(row.cost_eur)}${row.cost_partial ? '*' : ''}`}</span></div>
           <div className="dash-bar-track" role="img" aria-label={`${row.source}: ${row.sent} envíos, ${row.interviews} entrevistas`}>
@@ -97,7 +97,7 @@ export default function SourceScorecard({ onSessionLost }: { onSessionLost: () =
     </div>
     <div className="scorecard-scroll">
       <table className="scorecard-table">
-        <caption>Estados del tablero de cada alumna cruzados con la fuente del anuncio. Entrevistas incluye las ofertas recibidas. El coste es el registrado en Apify y en el respaldo de SerpApi, no una estimación.</caption>
+        <caption>Estados del tablero cruzados con la fuente del anuncio; entrevistas incluye ofertas. Coste registrado en Apify y SerpApi, no estimado.</caption>
         <thead>
           <tr>
             <th scope="col">Fuente</th>
@@ -135,10 +135,10 @@ export default function SourceScorecard({ onSessionLost }: { onSessionLost: () =
       </table>
     </div>
     <span className="eyebrow">EMBUDO POR FUENTE</span>
-    <p className="card-meta">Preparadas = candidaturas creadas (acumulado). Vistas = abrió el anuncio y aún no lo ha marcado como enviada (foto de ahora). Enviadas = tiene fecha de envío (acumulado). Respuestas = estado actual que declara ella. «Aún no concluyente» significa que todavía no hay envíos suficientes para comparar dos fuentes: faltan los que dice la celda.</p>
+    <p className="card-meta">Preparadas = creadas (acumulado). Vistas = abierto sin enviar. Enviadas = con fecha de envío. Respuestas = estado actual. «Aún no concluyente» = faltan los envíos indicados para comparar.</p>
     <div className="scorecard-scroll">
       <table className="scorecard-table" data-testid="scorecard-funnel">
-        <caption>De la tarjeta al resultado. El umbral para comparar dos fuentes es de 30 envíos en cada una: es un mínimo declarado, no una prueba de significación.</caption>
+        <caption>De la tarjeta al resultado. Comparar exige 30 envíos por fuente; es un mínimo declarado, no significación.</caption>
         <thead>
           <tr>
             <th scope="col">Fuente</th>
@@ -161,7 +161,7 @@ export default function SourceScorecard({ onSessionLost }: { onSessionLost: () =
         </tbody>
       </table>
     </div>
-    {!data.rows.some(row => row.prepared > 0 || row.opened > 0 || row.sent_ever > 0) && <p className="card-meta">Todavía no hay ninguna candidatura preparada: el embudo empezará en cuanto prepares la primera.</p>}
+    {!data.rows.some(row => row.prepared > 0 || row.opened > 0 || row.sent_ever > 0) && <p className="card-meta">Aún no hay candidaturas preparadas.</p>}
     <p className="card-meta">Atribución: {data.attribution.first_seen}. {data.attribution.shared_live === null ? 'No se pudo contar cuántos anuncios vivos se vieron también en otra fuente.' : `${data.attribution.shared_live} de los anuncios vivos también estaban en otra fuente («Vista también en» en la oferta).`}</p>
     {!data.rows.length && <p className="card-meta">Todavía no hay candidaturas ni fuentes que medir.</p>}
     {data.cost.error && <p className="inline-hint" role="alert">{data.cost.error}</p>}

@@ -48,7 +48,7 @@ export default function PlatformHealth({ onSessionLost }: { onSessionLost: () =>
   const runStatus = run.status ? RUN[run.status] ?? run.status : null;
   const freeText = !free ? '— El motor no publica el dato de fuentes gratuitas en esta lectura.'
     : free.pct !== null && free.dando !== null && free.total !== null
-      ? `${pct(free.pct, 1)} · ${free.dando}/${free.total} gratuitas dando ofertas (${free.medidas ?? '—'}/${free.total} medidas). Objetivo: superar el 80 %.${free.windowPct !== null ? ` En 7 días: ${pct(free.windowPct, 1)}.` : ''}`
+      ? `${pct(free.pct, 1)} · ${free.dando}/${free.total} gratuitas dando ofertas (${free.medidas ?? '—'}/${free.total} medidas)${free.windowPct !== null ? ` · 7 días: ${pct(free.windowPct, 1)}` : ''}`
       : `— Sin tasa: ${free.dando ?? '—'}/${free.medidas ?? '—'} medidas${free.sinMedir !== null ? `; ${free.sinMedir} sin medir` : ''}. No se publica porcentaje con cobertura incompleta.`;
   const freeBadge = free?.cumple === true ? ['Cumple', 'status ok'] : free?.cumple === false ? ['No cumple', 'status bad'] : ['Sin veredicto', 'status'];
   const quotaText = !quota || quota.available === false || quota.monthUsed === null
@@ -59,31 +59,55 @@ export default function PlatformHealth({ onSessionLost }: { onSessionLost: () =>
     : `${int(sub.fetchCost)} / ${int(sub.budget)} peticiones previstas por pasada · margen D1 ${sub.reserve === null ? '—' : int(sub.reserve)}${sub.deferred ? ` · ${sub.deferred.length} fuente(s) aplazada(s)` : ' · aplazadas sin dato'}`;
   const checks = [...(data.connections ?? []), ...(data.paid ?? [])];
   const quotaKpi = !quota || quota.monthUsed === null || quota.monthMax === null ? '—' : `${int(quota.monthUsed)} / ${int(quota.monthMax)}`;
-  const quotaState = quota?.ok === false ? ` · en pausa (${REASON[quota.reason ?? ''] ?? quota.reason ?? 'motivo no declarado'})` : '';
+  const quotaPct = quota && quota.monthUsed !== null && quota.monthMax !== null && quota.monthMax > 0 ? Math.min(100, Math.round((quota.monthUsed / quota.monthMax) * 100)) : null;
+  const quotaDetail = quota && quota.monthUsed !== null && quota.monthMax !== null && quota.monthMax > 0 ? `${Math.round((quota.monthUsed / quota.monthMax) * 100)} % del tope mensual` : 'Sin porcentaje: falta lectura o tope.';
+  const subPct = sub && sub.fetchCost !== null && sub.budget !== null && sub.budget > 0 ? Math.min(100, Math.round((sub.fetchCost / sub.budget) * 100)) : null;
+  const runBadge = engineDown ? ['Sin motor', 'status bad'] : run.stale === true ? ['> 26 h', 'status bad'] : run.stale === false ? ['Fresca', 'status ok'] : ['Sin edad', 'status'];
 
   return <article className="source-card" data-testid="platform-health" aria-label="Salud de la plataforma" style={{ marginBottom: 20 }}>
     <div className="card-head">
       <div><span className="eyebrow">SALUD TÉCNICA Y LÍMITES</span><h3 style={{ fontSize: 18, marginTop: 4 }}>Motor, cuota y conexiones</h3></div>
       <button type="button" onClick={load} disabled={busy} aria-label="Volver a leer la salud de la plataforma">{busy ? <LoaderCircle size={14} className="spin" /> : <RefreshCcw size={14} />} Actualizar</button>
     </div>
-    <p className="card-meta" style={{ margin: '4px 0 10px' }}>Solo lo que el motor y las sondas publican ahora. La antigüedad se mide contra 26 h; un dato ausente es «—» con su causa.</p>
-    <div className="stat-strip" data-testid="platform-kpis">
-      <span><strong>{engineDown ? '—' : run.day ?? '—'}</strong>última pasada{engineDown ? ` (${CAUSE[data.engine_reason ?? 'down'] ?? 'motor sin datos'})` : run.status ? ` · ${runStatus}` : ''}{run.stale === true ? ' · desactualizada (>26 h)' : run.stale === false ? ' · fresca' : ''}{run.completedAt ? ` · ${fmt(run.completedAt)}` : ''}</span>
-      <span>Fuentes gratuitas: <span className={freeBadge[1]}>{freeBadge[0]}</span> <strong>{free?.pct != null ? pct(free.pct, 1) : '—'}</strong>{free?.pct != null && free.windowPct !== null ? ` · 7 días ${pct(free.windowPct, 1)}` : ''}</span>
-      <span><strong>{quotaKpi}</strong> escrituras del mes{quotaState}</span>
-      <span><strong>{sub?.deferred ? sub.deferred.length : '—'}</strong>aplazadas en la última pasada</span>
+    <p className="card-meta" style={{ margin: '4px 0 12px' }}>Última pasada, cuota D1, peticiones y conexiones. Un dato ausente es «—» con su causa.</p>
+    <div className="health-card-grid" data-testid="platform-kpis">
+      <article className="health-card">
+        <div className="card-head"><span className="eyebrow">ÚLTIMA PASADA</span><span className={runBadge[1]}>{runBadge[0]}</span></div>
+        <strong className="health-value is-small">{engineDown ? '—' : run.day ?? '—'}</strong>
+        <p className="health-detail">{engineDown ? (CAUSE[data.engine_reason ?? 'down'] ?? 'motor sin datos') : `${runStatus ?? 'Sin estado'}${run.completedAt ? ` · ${fmt(run.completedAt)}` : ''}`}</p>
+      </article>
+      <article className="health-card">
+        <div className="card-head"><span className="eyebrow">FUENTES GRATUITAS</span><span className={freeBadge[1]}>{freeBadge[0]}</span></div>
+        <strong className="health-value">{free?.pct != null ? pct(free.pct, 1) : '—'}</strong>
+        <p className="health-detail" data-testid="platform-free">{freeText}</p>
+        {free?.pct != null && <div className={`health-meter ${free.cumple === false ? 'is-low' : 'is-ok'}`} aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, free.pct))}%` }} /></div>}
+        {free?.completa === false && <span className="status">Cobertura incompleta</span>}
+        {free?.alerta && <p className="health-detail">{free.alerta}</p>}
+      </article>
+      <article className="health-card">
+        <div className="card-head"><span className="eyebrow">CUOTA D1</span>{quota?.ok === false && <span className="status bad">En pausa</span>}</div>
+        <strong className="health-value is-small">{quotaKpi} escrituras del mes</strong>
+        {quotaPct !== null && <div className={`health-meter ${quota?.ok === false ? 'is-low' : ''}`} aria-hidden="true"><span style={{ width: `${quotaPct}%` }} /></div>}
+        <p className="health-detail">{quotaDetail}</p>
+      </article>
+      <article className="health-card">
+        <div className="card-head"><span className="eyebrow">PETICIONES</span>{sub?.deferred && sub.deferred.length > 0 && <span className="status">{sub.deferred.length} aplazadas</span>}</div>
+        <strong className="health-value">{sub && sub.fetchCost !== null && sub.budget !== null ? `${int(sub.fetchCost)} / ${int(sub.budget)}` : '—'}</strong>
+        {subPct !== null && <div className="health-meter" aria-hidden="true"><span style={{ width: `${subPct}%` }} /></div>}
+        <p className="health-detail">{sub && sub.fetchCost !== null && sub.budget !== null ? `previstas por pasada · margen D1 ${sub.reserve === null ? '—' : int(sub.reserve)}` : 'Sin presupuesto de peticiones en esta lectura.'}</p>
+        {sub?.deferred && sub.deferred.length > 0 && <p className="health-detail">Aplazadas: {sub.deferred.join(', ')}</p>}
+      </article>
     </div>
-    <ul className="plain-list" style={{ marginTop: 0 }}>
-      <li><strong>Fuentes gratuitas:</strong> <span data-testid="platform-free">{freeText}</span>{free?.completa === false ? <> <span className="status">Cobertura incompleta</span></> : null}{free?.alerta ? <span className="card-meta" style={{ display: 'block' }}>{free.alerta}</span> : null}</li>
-      <li><strong>Cuota de escritura:</strong> {quotaText}</li>
-      <li><strong>Presupuesto de peticiones:</strong> {subText}{sub?.deferred && sub.deferred.length > 0 ? <span className="card-meta" style={{ display: 'block' }}>Aplazadas: {sub.deferred.join(', ')}</span> : null}</li>
-    </ul>
-    <details style={{ marginTop: 10 }}>
+    <div className="health-info">
+      <div className="health-info-row"><strong>Presupuesto de peticiones</strong><div>{subText}</div></div>
+      <div className="health-info-row"><strong>Cuota de escritura</strong><div>{quotaText}</div></div>
+    </div>
+    <details>
       <summary className="card-meta">Conexiones y última sonda ({checks.length})</summary>
       {checks.length === 0
         ? <p className="card-meta" role="status">No se recibió ninguna conexión en esta lectura.</p>
         : <div className="table-wrap"><table className="data-table" data-testid="platform-checks" style={{ minWidth: 680 }}>
-          <caption className="card-meta" style={{ textAlign: 'left' }}>Estado guardado de cada conexión. La latencia solo existe cuando la sonda la mide; «—» no es 0 ms.</caption>
+          <caption className="card-meta" style={{ textAlign: 'left' }}>Estado guardado de cada conexión; «—» en latencia no es 0 ms.</caption>
           <thead><tr><th scope="col">Conexión</th><th scope="col">Estado</th><th scope="col" className="num">Latencia</th><th scope="col">Detalle</th></tr></thead>
           <tbody>{checks.map(c => <tr key={`${c.id}-${c.name}`}>
             <th scope="row" style={{ fontWeight: 400 }}><strong>{c.name}</strong></th>
@@ -93,10 +117,8 @@ export default function PlatformHealth({ onSessionLost }: { onSessionLost: () =>
           </tr>)}</tbody>
         </table></div>}
     </details>
-    <div style={{ marginTop: 12 }}>
-      <div className="inline-hint" data-testid="platform-gaps">
-        <strong>Huecos de medición (no se inventan):</strong> latencia p50/p95/p99 y tasa de error por API; cuotas o límites 429 por proveedor más allá del gasto y del tope del motor; historial de fallos de ingesta, jobs caídos y degradación temporal. Hoy solo hay una sonda puntual (latencia de Supabase Auth), el último run y el registro de incidencias de fuentes. Para cubrirlos hace falta guardar telemetría por llamada (fecha, proveedor, ruta, estado, ms, código) y ejecutar una sonda periódica.
-      </div>
+    <div className="health-gaps" data-testid="platform-gaps">
+      <strong>Huecos de medición (no se inventan):</strong> latencia p50/p95/p99 y tasa de error por API; límites 429 por proveedor; historial de fallos, jobs caídos y degradación temporal. Hoy solo hay sonda puntual (Supabase Auth), último run e incidencias. Para cubrirlos falta guardar telemetría por llamada (fecha, proveedor, ruta, estado, ms, código) y ejecutar una sonda periódica.
     </div>
   </article>;
 }

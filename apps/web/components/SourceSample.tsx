@@ -55,12 +55,12 @@ export default function SourceSample({ onSessionLost }: { onSessionLost: () => v
   return <section aria-label="Muestra por fuente" data-testid="source-sample">
     <h2 className="section-title">Salud y muestra por fuente</h2>
     <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }}>
-      Antes de decidir si una fuente de pago rinde, hacen falta al menos {num(data?.target ?? 1000)} ofertas recogidas con búsquedas de closer bien hechas. Con menos, la lectura es «sin conclusión», no «rinde mal», y no se recorta ni se pausa nada. {data?.basis ? `Se cuenta: ${data.basis}.` : ''}
+      Para juzgar una fuente de pago hacen falta {num(data?.target ?? 1000)} ofertas con búsquedas de closer bien hechas. Con menos: «sin conclusión»; no se recorta ni se pausa nada. {data?.basis ? `Se cuenta: ${data.basis}.` : ''}
     </p>
     {error && <div className="alert error" role="alert"><span>{error}</span> <button className="ghost" onClick={load} disabled={busy}><RefreshCw size={14} /> Reintentar</button></div>}
     {busy && !data ? <p className="muted"><LoaderCircle size={14} className="spin" /> Contando lo recogido por fuente…</p>
       : data && (data.rows.length === 0
-        ? <p className="empty">Todavía no hay fuentes con ofertas recogidas. Cuando una fuente recoja, aparecerá aquí con su avance hacia las {num(data.target)}.</p>
+        ? <p className="empty">Aún no hay fuentes con ofertas recogidas. Aparecerán aquí con su avance hacia las {num(data.target)}.</p>
         : <>
           {data.cost_note && <p className="inline-hint" role="status">{data.cost_note}</p>}
           {data.health_note && <p className="inline-hint" role="status">{data.health_note}</p>}

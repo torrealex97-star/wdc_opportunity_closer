@@ -6,15 +6,20 @@ el modo sin clave (ERROR accionable, cola congelada) y la integración con la vi
 import asyncio
 import json
 
-from career.classification import (INSTRUCTIONS, RoleClassification, enqueue_classification,
-                                   llm_role_for, process_one, trigger_massive_classification)
+import test_integrations as fixtures
 from career import collection
+from career.classification import (
+    INSTRUCTIONS,
+    RoleClassification,
+    enqueue_classification,
+    llm_role_for,
+    process_one,
+    trigger_massive_classification,
+)
 from career.connectors import Candidate, Himalayas
 from career.db import connect, now
 from career.models import SearchQuery
 from career.pipeline import ingest
-
-import test_integrations as fixtures
 
 api = fixtures.api
 vendor = fixtures.vendor
@@ -76,7 +81,7 @@ def test_unknown_title_enters_queue_and_completes_with_evidence(api):
 
 def test_without_key_queue_is_frozen_with_actionable_error(api):
     """Modo sin clave: nada se encola, nada se gasta y el error es accionable."""
-    client, state = api
+    client, _ = api
     job = add('sin-clave', 'Growth Partner', 'Buscamos comercial para nuestro equipo: venta de programas de la academia. Formación incluida. CRM.')
     assert job
     # Habilitada pero SIN clave de proveedor: el error exige conectar, no se encola nada.
@@ -116,7 +121,7 @@ def test_hallucinated_evidence_is_needs_review(api):
 
 def test_llm_result_reaches_student_view_with_attribution(api):
     """La oferta sin término del vocabulario aparece en la vista con atribución de IA."""
-    client, state = api
+    client, _ = api
     job = add('ia-visible', 'Revenue Officer', 'Buscamos comercial para nuestro equipo: venderás la continuación del programa a clientes de la academia. Formación incluida. CRM propio.')
     assert job
     enable(api)

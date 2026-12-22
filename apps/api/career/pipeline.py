@@ -3,14 +3,15 @@ import json
 import re
 import time
 import unicodedata
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
 from urllib.parse import urlsplit, urlunsplit
+
 from .db import connect, now, uid
 from .models import Job, SearchQuery
-from .vocabulary import (ALIASES as VOCAB_ALIASES, NEGATIVE_SIGNALS, QUALITY_SIGNALS,
-                         SECTOR_TERMS)
+from .vocabulary import ALIASES as VOCAB_ALIASES
+from .vocabulary import NEGATIVE_SIGNALS, QUALITY_SIGNALS, SECTOR_TERMS
 
 # Canonical user taxonomy (2026-09-23) from vocabulary.py, extended with legacy aliases.
 ALIASES = {role: list(dict.fromkeys(terms + VOCAB_ALIASES.get(role, [])))
@@ -22,7 +23,7 @@ ALIASES = {role: list(dict.fromkeys(terms + VOCAB_ALIASES.get(role, [])))
     "management": ["sales manager", "head of sales", "jefe de ventas", "jefa de ventas", "director comercial", "directora comercial", "gerente de ventas", "responsable comercial"],
     "account_executive": ["account executive", "ejecutivo comercial", "ejecutivo de ventas", "comercial digital", "asesor comercial", "asesora comercial"],
 }.items()}
-ALIASES["sales"] = list(dict.fromkeys(sum(ALIASES.values(), []) + ["sales", "ventas", "comercial", "business development", "telemarketing", "televentas"]))
+ALIASES["sales"] = list(dict.fromkeys([term for terms in ALIASES.values() for term in terms] + ["sales", "ventas", "comercial", "business development", "telemarketing", "televentas"]))
 ALIASES["digital_sales"] = list(dict.fromkeys(ALIASES["closer"] + ALIASES["setter"] + ALIASES["cold_caller"] + ALIASES["management"] + ALIASES["account_executive"] + ALIASES["sdr"] + VOCAB_ALIASES["digital_sales"] + ["comercial", "asesor de ventas", "asesora de ventas", "agente de ventas", "ejecutivo de ventas", "ejecutiva de ventas", "representante de ventas", "sales executive", "ejecutiva comercial", "televentas", "telemarketing", "televendedor", "televendedora"]))
 # El vocabulario canonico incluye 'ventas'/'sales'/'comercial' como terminos genericos;
 # aqui solo cuentan los perfiles y equivalentes del vocabulario (los genericos ya estaban).
@@ -30,8 +31,8 @@ LATAM = {"mexico", "méxico", "argentina", "colombia", "chile", "peru", "perú",
 
 
 def plain(value):
-    text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", str(value or ""), flags=re.S | re.I)
-    text = re.sub(r"</?(p|div|li|br|h[1-6])\b[^>]*>", "\n", text, flags=re.I)
+    text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", str(value or ""), flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"</?(p|div|li|br|h[1-6])\b[^>]*>", "\n", text, flags=re.IGNORECASE)
     return re.sub(r"[ \t]+", " ", unescape(re.sub(r"<[^>]+>", "", text))).strip()[:40000]
 
 
@@ -50,13 +51,13 @@ def date_value(value):
         return None
     try:
         if isinstance(value, (int, float)):
-            dt = datetime.fromtimestamp(value, timezone.utc)
+            dt = datetime.fromtimestamp(value, UTC)
         else:
             try:
                 dt = datetime.fromisoformat(str(value).replace("Z", "+00:00").replace(" UTC", "+00:00"))
             except ValueError:
                 dt = parsedate_to_datetime(str(value))
-        return dt.replace(tzinfo=dt.tzinfo or timezone.utc).astimezone(timezone.utc).isoformat()
+        return dt.replace(tzinfo=dt.tzinfo or UTC).astimezone(UTC).isoformat()
     except (ValueError, TypeError, OverflowError):
         return None
 
@@ -340,7 +341,7 @@ def normalize_mapped(row, fields):
     }
 
 
-EUROPE = {"europe", "europa", "european union", "union europea", "eu", "eea", "emea", "spain", "espana", "portugal", "france", "francia", "germany", "alemania", "italy", "italia", "netherlands", "paises bajos", "ireland", "irlanda", "united kingdom", "uk", "reino unido", "belgium", "belgica", "switzerland", "suiza", "austria", "poland", "polonia", "greece", "grecia", "sweden", "suecia", "norway", "noruega", "finland", "finlandia", "denmark", "dinamarca", "romania", "rumania", "czechia", "czech republic", "czech republic", "bulgaria", "croatia", "croacia", "hungary", "hungria", "slovakia", "eslovaquia", "slovenia", "eslovenia", "estonia", "latvia", "letonia", "lithuania", "lituania", "malta", "cyprus", "chipre", "luxembourg", "luxemburgo", "iceland", "islandia", "serbia", "ukraine", "ucrania"}
+EUROPE = {"europe", "europa", "european union", "union europea", "eu", "eea", "emea", "spain", "espana", "portugal", "france", "francia", "germany", "alemania", "italy", "italia", "netherlands", "paises bajos", "ireland", "irlanda", "united kingdom", "uk", "reino unido", "belgium", "belgica", "switzerland", "suiza", "austria", "poland", "polonia", "greece", "grecia", "sweden", "suecia", "norway", "noruega", "finland", "finlandia", "denmark", "dinamarca", "romania", "rumania", "czechia", "czech republic", "bulgaria", "croatia", "croacia", "hungary", "hungria", "slovakia", "eslovaquia", "slovenia", "eslovenia", "estonia", "latvia", "letonia", "lithuania", "lituania", "malta", "cyprus", "chipre", "luxembourg", "luxemburgo", "iceland", "islandia", "serbia", "ukraine", "ucrania"}
 
 def match(item: dict, query: SearchQuery):
     from .presentation import explicitly_closed
@@ -353,9 +354,10 @@ def match(item: dict, query: SearchQuery):
         return None
     def contains(text, term):
         return re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text) is not None
-    if query.role in {"digital_sales", "sales"} and re.search(r"\b(?:director[ae]?|gerente|gerenta|head|coordinador[ao]?|analista|inteligencia|operations|operaciones|lider|jefe|jefa|supervisor[ae]?|responsable|manager)\b", title):
-        if not any(contains(title, term) for term in ALIASES["closer"] + ALIASES["setter"]):
-            return None
+    if (query.role in {"digital_sales", "sales"}
+            and re.search(r"\b(?:director[ae]?|gerente|gerenta|head|coordinador[ao]?|analista|inteligencia|operations|operaciones|lider|jefe|jefa|supervisor[ae]?|responsable|manager)\b", title)
+            and not any(contains(title, term) for term in ALIASES["closer"] + ALIASES["setter"])):
+        return None
     title_match = any(contains(title, term) for term in terms)
     # A passing mention of a sales team is not a sales vacancy. Without an LLM,
     # accept description-only evidence only in explicit hiring language.
@@ -364,9 +366,9 @@ def match(item: dict, query: SearchQuery):
         + re.escape(term) + r"(?!\w)", body[:3000]) for term in terms)
     if not title_match and not hiring_match:
         return None
-    if query.keywords.strip() and query.role != "custom":
-        if not all(word in title + " " + body for word in query.keywords.lower().split()):
-            return None
+    if (query.keywords.strip() and query.role != "custom"
+            and not all(word in title + " " + body for word in query.keywords.lower().split())):
+        return None
     reasons = ["Perfil mencionado en el título" if title_match else "Perfil mencionado en la descripción"]
     warnings = []
     score = 50 if title_match else 25
@@ -384,7 +386,7 @@ def match(item: dict, query: SearchQuery):
         reasons.append("Modalidad híbrida publicada" if hybrid else "Modalidad remota publicada")
         if hybrid:
             warnings.append("Híbrido: requiere presencia física; revisar ciudad y frecuencia")
-    current = datetime.now(timezone.utc)
+    current = datetime.now(UTC)
     if item.get("expires_at") and datetime.fromisoformat(item["expires_at"]) < current:
         return None
     published = item["published_at"]
@@ -406,9 +408,7 @@ def match(item: dict, query: SearchQuery):
             score += 15
             reasons.append("Ubicación compatible según la fuente")
         elif any(contains(location, country) for location in locations for country in
-                 EUROPE | {folded(v) for v in LATAM} | {"united states", "usa", "us", "canada", "australia", "india", "china", "japan", "south africa"}):
-            return None
-        elif not query.include_unknown:
+                 EUROPE | {folded(v) for v in LATAM} | {"united states", "usa", "us", "canada", "australia", "india", "china", "japan", "south africa"}) or not query.include_unknown:
             return None
         else:
             warnings.append("Países permitidos sin confirmar: remoto no implica global")

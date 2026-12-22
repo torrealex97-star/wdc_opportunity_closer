@@ -9,8 +9,11 @@
 //   · la migración reconstruye UNA tabla por batch (atómica), solo las declaradas `migrate`, con tope
 //     de escrituras por pasada, reanudable y sin tocar nada si el esquema no se puede leer.
 // No necesita red ni Cloudflare: D1 es un stub que imita `sqlite_master` y cuenta filas escritas.
+// Un caso final usa SQLite real (node:sqlite en memoria) para `ensureSchema` + `migrateWriteShape`
+// sobre una tabla legacy con rowid: `source` sobrevive y se recrean los dos índices del embudo.
 // Uso: node --experimental-strip-types tests/engine/writeshape.mjs
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { copyFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -137,7 +140,7 @@ step('la forma canónica: seis tablas WITHOUT ROWID y los cinco índices que sir
   assert.deepEqual(t.CATALOG_SHAPE.filter(shape => !shape.migrate).map(shape => shape.table), LEGACY);
 });
 
-await aStep('el esquema nuevo nace barato y sin el índice de caducidad', async () => {
+await aStep('el esquema nuevo nace barato y con los dos índices de lectura del embudo', async () => {
   const db = fakeDb();
   await t.ensureSchema(db);
   const creates = db.state.log.filter(entry => entry.kind === 'batch-stmt' && /^CREATE TABLE IF NOT EXISTS /.test(entry.sql));
@@ -147,13 +150,19 @@ await aStep('el esquema nuevo nace barato y sin el índice de caducidad', async 
     assert.match(create.sql, /WITHOUT ROWID/i, `${table}: nace sin rowid (la clave es la tabla)`);
   }
   const indexes = db.state.log.filter(entry => /^CREATE INDEX/i.test(entry.sql || '')).map(entry => entry.sql);
-  assert.equal(indexes.some(sql => /catalog_entries/.test(sql)), false, 'sin índice de caducidad sobre el catálogo');
+  const catalogIndexes = indexes.filter(sql => /ON catalog_entries/.test(sql))
+    .map(sql => /CREATE INDEX IF NOT EXISTS (\w+)/.exec(sql)?.[1]).sort();
+  assert.deepEqual(catalogIndexes, ['catalog_recent', 'catalog_source_expiry'],
+    'el pool de 800 y el recuento por fuente leen por índice');
   // Y nada más del esquema pierde lo que sí usa: el de las comprobaciones de vigencia sigue.
   assert.equal(indexes.some(sql => /verification_events/.test(sql)), true, 'el índice de evidencia de vigencia se conserva');
 });
 
-await aStep('un candidato nuevo cuesta 11 filas: seis de datos, cinco de los índices que se conservan', async () => {
-  const db = fakeDb({ tables: canonical() });
+await aStep('un candidato nuevo cuesta 13 filas: seis de datos, cinco UNIQUE y dos índices del embudo', async () => {
+  // Los dos índices de lectura del catálogo que sí ganan entrada con un candidato normal; el parcial
+  // `WHERE source IS NULL` no guarda filas con fuente.
+  const CATALOG_READ_INDEXES = { catalog_entries: [['org_id', 'first_seen_at', 'expires_at'], ['org_id', 'expires_at', 'source']] };
+  const db = fakeDb({ tables: canonical(), indexes: CATALOG_READ_INDEXES });
   const candidate = {
     external_id: 'ext-1',
     payload: { title: 'Closer de ventas high-ticket', company: 'ACME', location: 'Madrid', url: 'https://example.com/oferta-1', posted_at: '2026-10-20' },
@@ -162,9 +171,9 @@ await aStep('un candidato nuevo cuesta 11 filas: seis de datos, cinco de los ín
   const statements = db.state.log.filter(entry => entry.kind === 'batch-stmt');
   assert.equal(statements.length, 6, 'seis sentencias, una por tabla del camino');
   assert.deepEqual(statements.map(entry => /(?:INTO|UPDATE) (\w+)/.exec(entry.sql)[1]), CATALOG_TABLES);
-  assert.equal(writes, 11, '11 filas escritas: 6 de tabla + 5 de los UNIQUE que sirven de lectura');
-  // El reparto por tabla es el medido: el catálogo es la única sin índice propio.
-  assert.deepEqual(statements.map(entry => db.writesPerInsert(/(?:INTO|UPDATE) (\w+)/.exec(entry.sql)[1])), [2, 2, 2, 1, 2, 2]);
+  assert.equal(writes, 13, '13 filas escritas: 6 de tabla + 5 UNIQUE + 2 índices de lectura del catálogo');
+  // El reparto por tabla es el medido: el catálogo lleva tabla + sus dos índices de lectura.
+  assert.deepEqual(statements.map(entry => db.writesPerInsert(/(?:INTO|UPDATE) (\w+)/.exec(entry.sql)[1])), [2, 2, 2, 3, 2, 2]);
   // En la base en producción hoy (rowid + los cinco UNIQUE + el índice de caducidad) el mismo
   // candidato cuesta 18; con solo el catálogo migrado baja a 16. La diferencia entre 16 y 11 es lo
   // que ahorraría reconstruir las cinco tablas caras, y por eso se aplaza a una ventana con cuota.
@@ -196,14 +205,15 @@ await aStep('la evidencia cruda se deduplica por la clave: el mismo anuncio no d
     new Map([[`ext-2|${contentHash}`, Date.now() + 9 * 86400000]]));
   assert.equal(fresh.state.log.length, 0, 'ni una sentencia: el anuncio sigue fresco');
   assert.equal(skipped, 0);
-  // A punto de vencer: solo se refresca la fila del catálogo (1 escritura), la evidencia no se toca.
-  const expiring = fakeDb({ tables: canonical() });
+  // A punto de vencer: solo se refresca la fila del catálogo (tabla + sus dos índices), la evidencia
+  // no se toca.
+  const expiring = fakeDb({ tables: canonical(), indexes: { catalog_entries: [['org_id', 'first_seen_at', 'expires_at'], ['org_id', 'expires_at', 'source']] } });
   const writes = await t.ingestBatch(expiring, source, [{ external_id: 'ext-2', payload }],
     new Map([[`ext-2|${contentHash}`, Date.now() + 3600000]]));
   const cheap = expiring.state.log.filter(entry => entry.kind === 'batch-stmt');
   assert.equal(cheap.length, 1, 'una sola sentencia: refrescar la vigencia');
   assert.match(cheap[0].sql, /catalog_entries/);
-  assert.equal(writes, 1, 'el refresh barato del catálogo es 1 fila');
+  assert.equal(writes, 3, 'el refresh del catálogo es 1 fila + 2 índices que cambian con expires_at/source');
   // En la forma anterior el mismo refresh costaba 2 (tabla + índice de la clave). La diferencia es
   // la que paga la reconstrucción del catálogo.
   const legacyRefresh = fakeDb({ tables: legacyAll() });
@@ -243,6 +253,17 @@ await aStep('la migración no cruza el techo diario ni se come la recogida; lo q
   assert.equal(first.writes, 2400);
   assert.deepEqual(first.pending, []);
   assert.deepEqual(first.legacy, LEGACY, 'las cinco caras se declaran, no se finge que están hechas');
+  // La reconstrucción copia `source` y recrea los dos índices del embudo que se llevó el DROP TABLE:
+  // sin esto el catálogo migrado se quedaría con los planes caros y la rama de rescate del grupo.
+  assert.match(db.state.batches[0].find(sql => /^INSERT INTO catalog_entries__new/.test(sql)),
+    /INSERT INTO catalog_entries__new \(org_id, job_id, first_seen_at, expires_at, source\)/);
+  const rebuiltIndexes = db.state.log.filter(entry => /^CREATE INDEX IF NOT EXISTS catalog_/.test(entry.sql || ''))
+    .map(entry => /CREATE INDEX IF NOT EXISTS (\w+)/.exec(entry.sql)[1]).sort();
+  assert.deepEqual(rebuiltIndexes, ['catalog_recent', 'catalog_source_expiry'],
+    'tras reconstruir el catálogo se recrean sus dos índices de lectura');
+  const renameAt = db.state.log.findIndex(entry => /^ALTER TABLE catalog_entries__new RENAME TO catalog_entries$/.test(entry.sql || ''));
+  const firstIndexAt = db.state.log.findIndex(entry => /^CREATE INDEX IF NOT EXISTS catalog_/.test(entry.sql || ''));
+  assert.ok(renameAt >= 0 && firstIndexAt > renameAt, 'los índices se recrean después de renombrar la tabla nueva');
   // El índice de caducidad se quita en la MISMA pasada, sin esperar a la reconstrucción: es el
   // ahorro del refresco (2 → 1) y no depende de que la tabla se reconstruya.
   assert.equal(db.state.log.filter(entry => /DROP INDEX IF EXISTS idx_catalog_expiry/.test(entry.sql)).length, 1);
@@ -276,6 +297,115 @@ await aStep('la migración no cruza el techo diario ni se come la recogida; lo q
   assert.equal(unreadable.writes, 0);
   assert.equal(blind.state.batches.length, 0);
   assert.equal(blind.state.log.filter(entry => entry.kind !== 'all').length, 0, 'si el esquema no se puede leer no se escribe nada, ni el índice');
+});
+
+// Adapter mínimo con el mismo contrato D1 que usa el Worker (`prepare().bind().all()/first()/run()`
+// y `batch()` atómico), pero sobre SQLite de verdad en memoria.
+function realSqliteDb() {
+  const sqlite = new DatabaseSync(':memory:');
+  const wrap = (sql, args = []) => ({
+    sql, args,
+    bind(...next) { return wrap(sql, next); },
+    async all() { return { results: sqlite.prepare(sql).all(...args) }; },
+    async first() { return sqlite.prepare(sql).get(...args) ?? null; },
+    async run() {
+      const result = sqlite.prepare(sql).run(...args);
+      const changes = Number(result.changes ?? 0);
+      return { meta: { changes, rows_written: changes } };
+    },
+  });
+  return {
+    sqlite,
+    prepare: sql => wrap(sql),
+    async batch(stmts) {
+      sqlite.exec('BEGIN');
+      try {
+        const out = stmts.map(s => {
+          const result = sqlite.prepare(s.sql).run(...s.args);
+          const changes = Number(result.changes ?? 0);
+          return { meta: { changes, rows_written: changes } };
+        });
+        sqlite.exec('COMMIT');
+        return out;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+}
+
+await aStep('SQLite real: ensureSchema y migrateWriteShape conservan source y recrean los dos índices del embudo', async () => {
+  const db = realSqliteDb();
+  for (const ddl of Object.values(legacyAll())) db.sqlite.exec(ddl);
+  db.sqlite.exec(`
+    INSERT INTO job_postings (id, org_id, raw_id, source, external_id, payload) VALUES
+      ('posting-1', 'cloud-wdc', 'raw-1', 'freehire-closer', 'ext-1', '{}'),
+      ('posting-2', 'cloud-wdc', 'raw-2', 'jobtoday', 'ext-2', '{}');
+    INSERT INTO jobs (id, org_id, posting_id) VALUES
+      ('job-1', 'cloud-wdc', 'posting-1'),
+      ('job-2', 'cloud-wdc', 'posting-2');
+    INSERT INTO catalog_entries (org_id, job_id, first_seen_at, expires_at) VALUES
+      ('cloud-wdc', 'job-1', '2026-12-20T00:00:00+00:00', '2027-01-20T00:00:00+00:00'),
+      ('cloud-wdc', 'job-2', '2026-12-21T00:00:00+00:00', '2027-01-21T00:00:00+00:00'),
+      ('cloud-wdc', 'job-sin-posting', '2026-12-19T00:00:00+00:00', '2027-01-19T00:00:00+00:00');
+  `);
+  // 300 filas más para que el plan de SQLite elija índice y no un escaneo por ser una tabla diminuta.
+  const addPosting = db.sqlite.prepare('INSERT INTO job_postings (id, org_id, raw_id, source, external_id, payload) VALUES (?,?,?,?,?,?)');
+  const addJob = db.sqlite.prepare('INSERT INTO jobs (id, org_id, posting_id) VALUES (?,?,?)');
+  const addEntry = db.sqlite.prepare('INSERT INTO catalog_entries (org_id, job_id, first_seen_at, expires_at) VALUES (?,?,?,?)');
+  db.sqlite.exec('BEGIN');
+  for (let i = 0; i < 300; i += 1) {
+    addPosting.run(`posting-m${i}`, 'cloud-wdc', `raw-m${i}`, i % 2 ? 'freehire-closer' : 'jobtoday', `ext-m${i}`, '{}');
+    addJob.run(`job-m${i}`, 'cloud-wdc', `posting-m${i}`);
+    addEntry.run('cloud-wdc', `job-m${i}`, `2026-12-${String(1 + (i % 18)).padStart(2, '0')}T00:00:00+00:00`, '2027-01-20T00:00:00+00:00');
+  }
+  db.sqlite.exec('COMMIT');
+  const tableSql = name => db.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(name).sql;
+  const indexNames = () => db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='catalog_entries' AND sql IS NOT NULL ORDER BY name").all().map(row => row.name);
+  const sources = () => db.sqlite.prepare('SELECT job_id, source FROM catalog_entries WHERE job_id IN (\'job-1\',\'job-2\',\'job-sin-posting\') ORDER BY job_id').all().map(row => ({ ...row }));
+  const expected = [
+    { job_id: 'job-1', source: 'freehire-closer' },
+    { job_id: 'job-2', source: 'jobtoday' },
+    { job_id: 'job-sin-posting', source: null },
+  ];
+  assert.equal(/WITHOUT ROWID/i.test(tableSql('catalog_entries')), false, 'la tabla de partida es la legacy con rowid');
+
+  await t.ensureSchema(db);
+  assert.deepEqual(sources(), expected, 'ensureSchema rellena source desde jobs→job_postings y deja NULL la fila sin posting');
+  assert.deepEqual(indexNames(), ['catalog_recent', 'catalog_source_expiry'], 'ensureSchema crea los dos índices del embudo');
+  assert.equal(/WITHOUT ROWID/i.test(tableSql('catalog_entries')), false, 'ensureSchema no reconstruye la tabla legacy');
+
+  const result = await t.migrateWriteShape(db, { month_writes: 0, day_writes: 0 });
+  assert.deepEqual(result.rebuilt, ['catalog_entries'], 'migrateWriteShape reconstruye el catálogo legacy');
+  assert.deepEqual(result.pending, [], 'no queda nada pendiente');
+  assert.match(tableSql('catalog_entries'), /WITHOUT ROWID/i, 'la tabla queda con la forma nueva');
+  assert.deepEqual(sources(), expected, 'la reconstrucción conserva source (y el NULL de la fila sin posting)');
+  assert.deepEqual(indexNames(), ['catalog_recent', 'catalog_source_expiry'], 'se recrean los dos índices que se lleva el DROP TABLE');
+  const indexSql = Object.fromEntries(db.sqlite.prepare("SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='catalog_entries' AND sql IS NOT NULL").all().map(row => [row.name, row.sql]));
+  assert.match(indexSql.catalog_recent, /ON catalog_entries\(org_id, first_seen_at DESC, job_id, expires_at\)/);
+  assert.match(indexSql.catalog_source_expiry, /ON catalog_entries\(org_id, expires_at, source\)/);
+  const counts = db.sqlite.prepare(`SELECT source AS code, count(*) AS n FROM catalog_entries
+    WHERE org_id=? AND expires_at > ? AND source IS NOT NULL GROUP BY source ORDER BY source`).all('cloud-wdc', '2026-12-22T00:00:00+00:00');
+  assert.deepEqual(counts.map(row => ({ ...row })), [{ code: 'freehire-closer', n: 151 }, { code: 'jobtoday', n: 151 }],
+    'el recuento por fuente lee la columna desnormalizada tras migrar');
+  const plan = sql => db.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map(row => row.detail).join(' | ');
+  const poolPlan = plan(`SELECT c.job_id, j.starred, p.payload, p.source, c.expires_at FROM catalog_entries c
+    JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
+    JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
+    WHERE c.org_id='cloud-wdc' AND c.expires_at > '2026-12-22T00:00:00+00:00'
+    ORDER BY c.first_seen_at DESC, c.job_id LIMIT 800`);
+  assert.match(poolPlan, /catalog_recent/, 'el pool ordena por catalog_recent');
+  assert.doesNotMatch(poolPlan, /TEMP B-TREE/, 'sin B-tree temporal tras migrar');
+  const groupPlan = plan(`SELECT code, count(*) AS n FROM (
+    SELECT source AS code FROM catalog_entries WHERE org_id='cloud-wdc' AND expires_at > '2026-12-22T00:00:00+00:00' AND source IS NOT NULL
+    UNION ALL
+    SELECT p.source AS code FROM catalog_entries c JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
+    JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
+    WHERE c.org_id='cloud-wdc' AND c.expires_at > '2026-12-22T00:00:00+00:00' AND c.source IS NULL
+  ) GROUP BY code`);
+  assert.match(groupPlan, /catalog_source_expiry/, 'el recuento por fuente lee catalog_source_expiry');
+  db.sqlite.close();
 });
 
 const failed = results.filter(([state]) => state === 'FAIL');

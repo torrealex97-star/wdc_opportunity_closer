@@ -89,7 +89,7 @@ export default function StudentsTab({ owner, onSessionLost }: { owner: boolean; 
         </div>
       </form>
     </details>
-    <p className="card-meta">Acceden en <strong>/alumna</strong>. Los vídeos no se guardan: cada alumna pone el enlace a su propio Drive.</p>
+    <p className="card-meta">Entran en <strong>/alumna</strong>. Los vídeos son enlaces a su propio Drive.</p>
     <div className="training-chips" role="group" aria-label="Periodo de actividad">{PERIODS.map(p => <button key={p} aria-pressed={days === p} onClick={() => setDays(p)}>Últimos {p} días</button>)}</div>
     {overview && !live && <div className="alert" role="status"><span>La actividad de las alumnas no se pudo leer ahora mismo (la tabla puede no estar creada todavía). Se muestra «—» en vez de ceros; la lista de acceso funciona igual.</span></div>}
     {overview && live && overview.totals && <div className="stat-strip" aria-label={`Actividad de los últimos ${overview.days} días`}><span><strong>{overview.totals.entered7}</strong>entraron en 7 días</span><span><strong>{overview.totals.active}</strong>con actividad en {overview.days} días</span><span><strong>{overview.totals.practices}</strong>prácticas</span><span><strong>{overview.totals.exams_passed}</strong>con examen superado</span></div>}
@@ -114,7 +114,7 @@ export default function StudentsTab({ owner, onSessionLost }: { owner: boolean; 
       {progressOf && <div className="detail">
         <div className="detail-top"><span className="eyebrow">FICHA DE LA ALUMNA · {LABEL[progressOf.status]}</span><button className="icon-button" aria-label="Cerrar el progreso" onClick={() => progressDialog.current?.close()}><X size={20} /></button></div>
         <StudentProgress endpoint={`/api/admin/students/${progressOf.id}/progress`} audience="coach"
-          heading={{ eyebrow: 'SU ACTIVIDAD EN EL PORTAL', title: progressOf.email, lead: 'La misma ficha que ella ve en «Mi progreso»: sus prácticas, notas, evolución y formación. Sin compararla con otras alumnas.' }} />
+          heading={{ eyebrow: 'SU ACTIVIDAD EN EL PORTAL', title: progressOf.email, lead: 'La misma ficha que ve en «Mi progreso», con sus datos y sin comparar.' }} />
         <StudentChallenges studentId={progressOf.id} />
       </div>}
     </dialog>

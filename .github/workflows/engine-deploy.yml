@@ -54,14 +54,41 @@ jobs:
           node tests/handoff.mjs
           node tests/secrets.mjs
       # `wrangler deploy` usa `sites/engine/wrangler.toml` (versionado): Worker `closer-engine`, D1
-      # `closer-engine`, cron cada 6 h y variables del plan gratuito. No aplica migraciones ni cambia
-      # secretos del Worker.
+      # `closer-engine`, cron cada 6 h y variables de Workers Paid (50 M de escrituras al mes, sin
+      # freno diario). No aplica migraciones ni cambia secretos del Worker.
       - name: Publicar el Worker closer-engine
         working-directory: sites/engine
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '267ff3546dd1d780232981b1393d09ef' }}
         run: npx --no-install wrangler deploy
+      # El arranque de un build nuevo puede escribir el relleno único de `catalog_entries.source`
+      # (`catalog_source_backfill`). Se escucha el log del Worker antes de la primera petición y se
+      # exige que el evento aparezca como máximo una vez (el marcador `schema_version=2` evita
+      # repetirlo en los aislados siguientes).
+      - name: Capturar el log de arranque
+        working-directory: sites/engine
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '267ff3546dd1d780232981b1393d09ef' }}
+        run: |
+          npx --no-install wrangler tail closer-engine --format json > /tmp/engine-tail.log 2>/tmp/engine-tail.err &
+          tail_pid=$!
+          sleep 8
+          curl -sS -m 45 -o /tmp/engine-funnel.json -w 'GET /api/funnel -> HTTP %{http_code} t=%{time_total}s\n' \
+            "https://closer-engine.women-digital-closers.workers.dev/api/funnel?cb=deploy-${GITHUB_RUN_ID}" || true
+          sleep 8
+          kill "$tail_pid" 2>/dev/null || true
+          wait "$tail_pid" 2>/dev/null || true
+          cat /tmp/engine-tail.err || true
+          echo "--- eventos de esquema del arranque ---"
+          grep -E 'catalog_source_backfill|write_shape_' /tmp/engine-tail.log || true
+          count=$(grep -c 'catalog_source_backfill' /tmp/engine-tail.log || true)
+          echo "catalog_source_backfill: $count"
+          if [ "$count" -gt 1 ]; then
+            echo "::error::catalog_source_backfill apareció $count veces; el marcador schema_version=2 no evita repetir el relleno."
+            exit 1
+          fi
       # Un despliegue «correcto» que no responde no es un despliegue: se mira el motor de verdad.
       - name: Comprobar el motor desplegado
         run: |
@@ -75,3 +102,22 @@ jobs:
           echo "GET /api/status -> HTTP $code"
           cat /tmp/engine-status.json || true
           [ "$code" = "200" ]
+      # Planes reales de D1 para las dos consultas caras de `/api/funnel`: el pool de 800 ordena por
+      # `catalog_recent` sin B-tree temporal y el recuento por fuente lee `catalog_source_expiry`.
+      - name: Comprobar los planes de D1
+        working-directory: sites/engine
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '267ff3546dd1d780232981b1393d09ef' }}
+        run: |
+          pool=$(npx --no-install wrangler d1 execute closer-engine --remote --yes --json --command \
+            "EXPLAIN QUERY PLAN SELECT c.job_id, j.starred, p.payload, p.source, c.expires_at FROM catalog_entries c JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id WHERE c.org_id='cloud-wdc' AND c.expires_at > '2026-12-22T00:00:00+00:00' ORDER BY c.first_seen_at DESC, c.job_id LIMIT 800")
+          echo "--- plan del pool ---"
+          echo "$pool"
+          echo "$pool" | grep -q 'catalog_recent' || { echo "::error::el plan del pool no usa catalog_recent"; exit 1; }
+          if echo "$pool" | grep -q 'TEMP B-TREE'; then echo "::error::el plan del pool usa TEMP B-TREE"; exit 1; fi
+          group=$(npx --no-install wrangler d1 execute closer-engine --remote --yes --json --command \
+            "EXPLAIN QUERY PLAN SELECT code, count(*) AS n FROM (SELECT source AS code FROM catalog_entries WHERE org_id='cloud-wdc' AND expires_at > '2026-12-22T00:00:00+00:00' AND source IS NOT NULL UNION ALL SELECT p.source AS code FROM catalog_entries c JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id WHERE c.org_id='cloud-wdc' AND c.expires_at > '2026-12-22T00:00:00+00:00' AND c.source IS NULL) GROUP BY code")
+          echo "--- plan del recuento por fuente ---"
+          echo "$group"
+          echo "$group" | grep -q 'catalog_source_expiry' || { echo "::error::el plan del grupo no usa catalog_source_expiry"; exit 1; }

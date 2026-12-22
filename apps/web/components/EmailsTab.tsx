@@ -196,7 +196,7 @@ export default function EmailsTab({ owner, onSessionLost, go, me }: { owner: boo
   const canTest = owner && acting === '' && data?.resend.key_saved === true && !unsafe && !!draft.subject.trim() && !!draft.html.trim();
   const resend = data?.resend;
 
-  return <section aria-label="Correos del portal" data-testid="emails-tab">
+  return <section aria-label="Correos del portal" data-testid="emails-tab" className="emails-tab">
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     {notice && <div className="auth-note" role="status" style={{ marginBottom: 20 }}>{notice}</div>}
 
@@ -214,20 +214,20 @@ export default function EmailsTab({ owner, onSessionLost, go, me }: { owner: boo
           {EMAIL_KEYS.map(key => <button key={key} type="button" role="tab" aria-selected={selected === key} className={`practice-room-tab ${selected === key ? 'is-active' : ''}`} onClick={() => selectTemplate(key)}>{data.meta?.[key]?.name ?? key}</button>)}
         </div>
 
-        {data.problem && <div className="alert error" role="alert"><span>{data.problem} Mientras tanto se usan las plantillas por defecto del código; no se pueden guardar cambios hasta aplicarla.</span></div>}
-        {resend?.key_saved === false && <div className="alert" role="status"><span>No hay clave de Resend guardada: las pruebas no salen y los correos de acceso caen al envío propio de Supabase. <button type="button" className="link-button" onClick={() => go('apis')}>Ir a APIs</button></span></div>}
-        {resend?.key_saved === null && <p className="card-meta">No se pudo comprobar ahora mismo si hay clave de Resend. Se puede editar y previsualizar igual.</p>}
-        {!owner && <div className="alert" role="status"><span>Solo el propietario puede guardar, restaurar o enviar pruebas. Puedes ver y previsualizar las plantillas.</span></div>}
+        {data.problem && <div className="alert error" role="alert"><span>{data.problem} Mientras tanto se usan las plantillas del código; no se pueden guardar cambios hasta aplicarla.</span></div>}
+        {resend?.key_saved === false && <div className="alert" role="status"><span>No hay clave de Resend: las pruebas no salen y los correos de acceso salen por Supabase. <button type="button" className="link-button" onClick={() => go('apis')}>Ir a APIs</button></span></div>}
+        {resend?.key_saved === null && <p className="card-meta">No se pudo comprobar la clave de Resend; puedes editar y previsualizar igual.</p>}
+        {!owner && <div className="alert" role="status"><span>Solo el propietario guarda, restaura o envía pruebas. Puedes ver y previsualizar.</span></div>}
 
         <form className="search-panel email-editor" onSubmit={save}>
           <div className="email-head">
             <span className="eyebrow">SE DISPARA: {meta.trigger.toUpperCase()}</span>
             <h2>{meta.name}</h2>
-            <p className="card-meta">{meta.description} · Va dirigido a: {meta.audience}.</p>
-            {meta.internal && <p className="email-internal-note"><ShieldAlert size={15} aria-hidden="true" /> <strong>Correo interno:</strong> solo se envía al propietario; la prueba a cualquier otra dirección se rechaza.</p>}
+            <p className="card-meta">{meta.description} · Para: {meta.audience}.</p>
+            {meta.internal && <p className="email-internal-note"><ShieldAlert size={15} aria-hidden="true" /> <strong>Correo interno:</strong> solo se envía al propietario; la prueba a otra dirección se rechaza.</p>}
             <p className="card-meta">
               {template?.source === 'db' ? `Guardada en el panel${template.updated_by ? ` por ${template.updated_by}` : ''}${template.updated_at ? ` el ${date(template.updated_at, 'Europe/Madrid')}` : ''}.` : 'Usando la plantilla por defecto del código.'}
-              {resend ? ` · Sale desde ${resend.from}${resend.default_from ? ' (remitente por defecto de la app; define RESEND_FROM para cambiarlo)' : ''}.` : ''}
+              {resend ? ` · Sale desde ${resend.from}${resend.default_from ? ' (por defecto; define RESEND_FROM para cambiarlo)' : ''}.` : ''}
               {dirty ? ' · Hay cambios sin guardar.' : ''}
             </p>
           </div>
@@ -252,7 +252,7 @@ export default function EmailsTab({ owner, onSessionLost, go, me }: { owner: boo
               {editorMode === 'visual' && <>
                 {visualBlocks ? <EmailBlockEditor emailKey={selected} blocks={visualBlocks} variables={meta.variables} disabled={!owner} onChange={applyBlocks} />
                   : <div className="email-custom-html">
-                    <p className="card-meta">Esta plantilla está guardada como HTML personalizado y no tiene bloques visuales. Puedes seguir editando el HTML en «HTML avanzado» o convertirla a bloques editables.</p>
+                    <p className="card-meta">Esta plantilla es HTML personalizado sin bloques. Usa «HTML avanzado» o conviértela a bloques editables.</p>
                     {owner && <button type="button" onClick={convertToBlocks}>Convertir a bloques editables</button>}
                   </div>}
               </>}
@@ -261,7 +261,7 @@ export default function EmailsTab({ owner, onSessionLost, go, me }: { owner: boo
                 <label htmlFor="email-html">Diseño HTML
                   <textarea id="email-html" ref={htmlRef} rows={16} spellCheck={false} value={draft.html} readOnly={!owner} onChange={e => edit('html', e.target.value)} onFocus={() => setActiveField('html')} />
                 </label>
-                <label htmlFor="email-text">Texto plano (alternativa sin diseño; si lo dejas vacío se genera del HTML)
+                <label htmlFor="email-text">Texto plano (si lo dejas vacío se genera del HTML)
                   <textarea id="email-text" ref={textRef} rows={6} value={draft.text_body} readOnly={!owner} onChange={e => edit('text_body', e.target.value)} onFocus={() => setActiveField('text_body')} />
                 </label>
                 <div>
@@ -270,7 +270,7 @@ export default function EmailsTab({ owner, onSessionLost, go, me }: { owner: boo
                     {meta.variables.map(v => <button key={v.name} type="button" disabled={!owner} title={v.label} onClick={() => insertVar(v.name)}>{`{{${v.name}}}`}</button>)}
                   </div>
                   <p className="card-meta">Pulsa una variable para insertarla en «{FIELD_LABEL[activeField]}». Se rellena sola al enviar: {meta.variables.find(v => v.name === activeField)?.sample ?? meta.variables.find(v => v.name === 'action_url')?.sample ?? meta.variables[0]?.sample}.</p>
-                  <p className="card-meta">Sintaxis: <code>{'{{variable}}'}</code> se escapa sola en el HTML, <code>{'{{{variable}}}'}</code> mete HTML tal cual, <code>{'{{#each lista}}…{{/each}}'}</code> repite y <code>{'{{#if variable}}…{{else}}…{{/if}}'}</code> condiciona. En el asunto y en el texto plano las variables van sin HTML.</p>
+                  <p className="card-meta">Sintaxis: <code>{'{{variable}}'}</code> se escapa en HTML; <code>{'{{{variable}}}'}</code> inserta HTML; <code>{'{{#each lista}}…{{/each}}'}</code> repite; <code>{'{{#if variable}}…{{else}}…{{/if}}'}</code> condiciona. En asunto y texto plano, variables sin HTML.</p>
                 </div>
               </>}
 
@@ -351,7 +351,16 @@ function FlowsPanel({ flows, overview, owner, onSave }: {
     await onSave(key, { enabled: draft.enabled, delay_days: key === 'reminders' ? draft.delay_days : undefined });
     setBusyKey('');
   }
+  const editableFlows = flows.flows.filter(flow => EDITABLE_FLOW_KEYS.some(key => key === flow.key));
+  const activeEditable = editableFlows.filter(flow => flow.enabled).length;
+  const pausedEditable = editableFlows.length - activeEditable;
   return <div className="email-flows" data-testid="emails-flows">
+    <div className="stat-strip email-flow-stats" aria-label="Resumen de flujos">
+      <span><strong>{flows.available ? editableFlows.length : '—'}</strong>flujos editables</span>
+      <span><strong>{flows.available ? activeEditable : '—'}</strong>activos</span>
+      <span><strong>{flows.available ? pausedEditable : '—'}</strong>apagados</span>
+      <span><strong>{dash(overview.month?.sent, overview.month !== null)}</strong>recordatorios enviados · 30 días</span>
+    </div>
     {!flows.available && <div className="alert error" role="alert"><span>{flows.problem ?? 'Falta aplicar la migración de flujos.'} Mientras tanto se usan los valores por defecto y no se pueden guardar cambios.</span></div>}
     {!owner && <div className="alert" role="status"><span>Solo el propietario puede activar, apagar o cambiar el retardo de los flujos.</span></div>}
 
@@ -360,7 +369,7 @@ function FlowsPanel({ flows, overview, owner, onSave }: {
         const meta = EMAIL_FLOW_META[key];
         return <article key={key} className="search-panel email-flow-card">
           <div className="email-flow-head"><strong>{meta.name}</strong><span className="status ok">Siempre activo</span></div>
-          <p className="card-meta">{meta.description} Es un correo transaccional: apagarlo dejaría fuera a las alumnas.</p>
+          <p className="card-meta">{meta.description} Es transaccional: apagarlo dejaría fuera a las alumnas.</p>
         </article>;
       })}
       {EDITABLE_FLOW_KEYS.map(key => {
@@ -383,9 +392,9 @@ function FlowsPanel({ flows, overview, owner, onSave }: {
             <input id="flow-reminders-delay" type="number" min={1} max={30} step={1} value={item.delay_days} disabled={!owner || !flows.available}
               onChange={e => setEdits(old => ({ ...old, [key]: { ...item, delay_days: Math.max(1, Math.min(30, Number(e.target.value) || 1)) } }))} />
           </label>}
-          {key === 'reminders' && <p className="card-meta">Cada recordatorio lleva un enlace firmado para darse de baja sin iniciar sesión; también pueden desactivarlo desde su perfil. Enviados en los últimos 30 días: <strong>{dash(overview.month?.sent, overview.month !== null)}</strong>. Alumnas con recordatorios activados: <strong>{dash(overview.opted_in, overview.opted_in !== null)}</strong>.</p>}
-          {key === 'engine_alerts' && <p className="card-meta">Este aviso nunca se envía a alumnas: el servidor solo admite propietarios de la lista de usuarios.</p>}
-          {key === 'offers_alerts' && <p className="card-meta">Requiere además que la alumna active los avisos en su perfil y que el cron de avisos esté autorizado.</p>}
+          {key === 'reminders' && <p className="card-meta">Cada recordatorio lleva baja firmada sin iniciar sesión; también se desactiva desde su perfil. Enviados (30 días): <strong>{dash(overview.month?.sent, overview.month !== null)}</strong>. Alumnas con recordatorio activo: <strong>{dash(overview.opted_in, overview.opted_in !== null)}</strong>.</p>}
+          {key === 'engine_alerts' && <p className="card-meta">Solo se envía a propietarios de la lista; nunca a alumnas.</p>}
+          {key === 'offers_alerts' && <p className="card-meta">Requiere avisos activos de la alumna y el cron autorizado.</p>}
           <div className="email-flow-actions">
             <span className="card-meta">{flow.source === 'db' ? `Guardado${flow.updated_by ? ` por ${flow.updated_by}` : ''}${flow.updated_at ? ` el ${date(flow.updated_at, 'Europe/Madrid')}` : ''}.` : 'Valor por defecto del código.'}</span>
             {owner && <button type="button" className="primary" disabled={busyKey !== '' || !changed || !flows.available} onClick={() => void save(key)}>{busyKey === key ? <LoaderCircle size={15} className="spin" /> : <Save size={15} />} Guardar flujo</button>}
@@ -403,9 +412,16 @@ function HealthPanel({ health, owner, onSuppress }: {
 }) {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState('');
+  const [logStatus, setLogStatus] = useState<'all' | 'sent' | 'failed' | 'skipped'>('all');
+  const [logQuery, setLogQuery] = useState('');
   const logsOk = health.log_available, eventsOk = health.events_available, suppOk = health.suppressions_available;
   const statusText = health.status === 'ok' ? 'Cuenta sana' : health.status === 'watch' ? 'Revisar' : 'Sin datos completos';
   const statusClass = health.status === 'ok' ? 'status ok' : health.status === 'watch' ? 'status bad' : 'status';
+  const logCounts = { all: health.recent_log.length, sent: health.recent_log.filter(row => row.status === 'sent').length, failed: health.recent_log.filter(row => row.status === 'failed').length, skipped: health.recent_log.filter(row => row.status === 'skipped').length };
+  const logQueryNorm = logQuery.trim().toLowerCase();
+  const filteredLog = health.recent_log.filter(row => (logStatus === 'all' || row.status === logStatus) && (!logQueryNorm || `${row.recipient} ${row.subject} ${row.template_key}`.toLowerCase().includes(logQueryNorm)));
+  const chartRows = health.by_template.slice().sort((a, b) => b.sent - a.sent || a.name.localeCompare(b.name));
+  const maxSent = Math.max(1, ...health.by_template.map(row => row.sent));
   async function act(action: 'suppress' | 'unsuppress', target: string) {
     const clean = target.trim();
     if (!clean) return;
@@ -420,7 +436,7 @@ function HealthPanel({ health, owner, onSuppress }: {
       <div>
         <span className="eyebrow">SALUD DE LOS ENVÍOS · ÚLTIMOS {health.days} DÍAS</span>
         <h2>Métricas de correo</h2>
-        <p className="card-meta">Rebotes y quejas medidos con el webhook de Resend; envíos y fallos con el registro del portal. Si un dato no se pudo leer, se muestra «—»: nunca un cero falso.</p>
+        <p className="card-meta">Rebotes y quejas: webhook de Resend. Envíos y fallos: registro del portal. Dato ilegible = «—», nunca 0.</p>
       </div>
       <span className={statusClass}>{statusText}</span>
     </div>
@@ -430,12 +446,12 @@ function HealthPanel({ health, owner, onSuppress }: {
     </ul>}
 
     <div className="dash-kpis email-health-kpis">
-      <article className="dash-kpi" data-testid="health-sent"><span className="eyebrow">ENVIADOS</span><strong>{dash(health.totals.sent, logsOk)}</strong><p>Correos reales enviados (sin pruebas).</p></article>
-      <article className="dash-kpi" data-testid="health-failed"><span className="eyebrow">FALLIDOS</span><strong>{dash(health.totals.failed, logsOk)}</strong><p>Resend rechazó el envío o no se pudo contactar.</p></article>
+      <article className="dash-kpi" data-testid="health-sent"><span className="eyebrow">ENVIADOS</span><strong>{dash(health.totals.sent, logsOk)}</strong><p>Reales, sin pruebas.</p></article>
+      <article className="dash-kpi" data-testid="health-failed"><span className="eyebrow">FALLIDOS</span><strong>{dash(health.totals.failed, logsOk)}</strong><p>Resend rechazó o no respondió.</p></article>
       <article className="dash-kpi" data-testid="health-bounces"><span className="eyebrow">REBOTES</span><strong>{dash(health.events?.bounced, eventsOk)}</strong><p>Tasa: {pct(health.bounce_rate, eventsOk)} · {eventsOk ? `${health.events?.hard_bounced ?? 0} duro(s)` : 'sin medir'}</p></article>
       <article className="dash-kpi" data-testid="health-complaints"><span className="eyebrow">QUEJAS</span><strong>{dash(health.events?.complained, eventsOk)}</strong><p>Tasa: {pct(health.complaint_rate, eventsOk)} · bloqueo automático.</p></article>
-      <article className="dash-kpi" data-testid="health-suppressed"><span className="eyebrow">BLOQUEADOS</span><strong>{suppOk ? health.suppressions.length : '—'}</strong><p>Rebotes duros, quejas o bloqueos manuales.</p></article>
-      <article className="dash-kpi" data-testid="health-delivered"><span className="eyebrow">ENTREGADOS (WEBHOOK)</span><strong>{dash(health.events?.delivered, eventsOk)}</strong><p>Confirmaciones de Resend en el periodo.</p></article>
+      <article className="dash-kpi" data-testid="health-suppressed"><span className="eyebrow">BLOQUEADOS</span><strong>{suppOk ? health.suppressions.length : '—'}</strong><p>Rebotes duros, quejas o bloqueo manual.</p></article>
+      <article className="dash-kpi" data-testid="health-delivered"><span className="eyebrow">ENTREGADOS (WEBHOOK)</span><strong>{dash(health.events?.delivered, eventsOk)}</strong><p>Confirmados por Resend.</p></article>
     </div>
 
     <div className="email-health-meta">
@@ -445,11 +461,25 @@ function HealthPanel({ health, owner, onSuppress }: {
       {!eventsOk && health.events_problem && <span className="card-meta">{health.events_problem}</span>}
       {!logsOk && health.log_problem && <span className="card-meta">{health.log_problem}</span>}
     </div>
-    {(!eventsOk || !health.webhook_configured) && <div className="alert" role="status"><span>Para medir rebotes y quejas: aplica la migración de correo y añade el webhook de Resend con su secreto (RESEND_WEBHOOK_SECRET) en Resend y en Vercel. Mientras tanto, abajo puedes bloquear direcciones a mano.</span></div>}
+    {(!eventsOk || !health.webhook_configured) && <div className="alert" role="status"><span>Para medir rebotes y quejas: aplica la migración y configura RESEND_WEBHOOK_SECRET en Resend y Vercel. Mientras tanto, abajo puedes bloquear direcciones a mano.</span></div>}
+
+    <section className="email-health-chart" data-testid="emails-health-chart">
+      <div><span className="eyebrow">ENVÍOS POR PLANTILLA</span><h3>Dónde se concentran los envíos</h3></div>
+      {!logsOk ? <p className="card-meta">— {health.log_problem ?? 'Registro de envíos no disponible.'}</p>
+        : !chartRows.some(row => row.sent + row.failed + row.skipped > 0) ? <p className="card-meta">Todavía no hay envíos registrados en el periodo.</p>
+          : <ul className="email-chart-bars" aria-label="Envíos por plantilla en el periodo">
+            {chartRows.map(row => <li key={row.key} className="email-chart-row">
+              <span>{row.name}</span>
+              <b>{row.sent} enviados{row.failed ? ` · ${row.failed} fallidos` : ''}{row.skipped ? ` · ${row.skipped} omitidos` : ''}</b>
+              <span className="email-chart-track" aria-hidden="true"><span style={{ width: row.sent ? `${Math.max(2, Math.round(row.sent / maxSent * 100))}%` : '0%' }} /></span>
+            </li>)}
+          </ul>}
+      <p className="card-meta">Mismo registro que la tabla «Por plantilla».</p>
+    </section>
 
     <section className="search-panel email-health-block">
       <h3>Direcciones bloqueadas</h3>
-      <p className="card-meta">Un rebote duro o una queja bloquean la dirección automáticamente; ningún envío vuelve a salir a esa dirección hasta que quites el bloqueo.</p>
+      <p className="card-meta">Un rebote duro o una queja bloquean la dirección; no se envía nada hasta quitar el bloqueo.</p>
       {owner && <div className="email-suppress-form">
         <label htmlFor="email-suppress">Bloquear un email a mano<input id="email-suppress" type="email" placeholder="alumna@ejemplo.com" value={email} onChange={e => setEmail(e.target.value)} /></label>
         <button type="button" disabled={busy !== '' || !email.trim()} onClick={() => void act('suppress', email)}>{busy === 'suppress' + email.trim() ? <LoaderCircle size={15} className="spin" /> : <ShieldAlert size={15} />} Bloquear email</button>
@@ -475,11 +505,19 @@ function HealthPanel({ health, owner, onSuppress }: {
 
     <details className="email-log search-panel" open>
       <summary><Mail size={15} /> Últimos envíos registrados</summary>
+      {logsOk && <div className="dash-filter-bar" data-testid="email-log-filter">
+        <span className="filter-chips" role="group" aria-label="Filtrar envíos por estado">
+          {([['all', 'Todos'], ['sent', 'Enviados'], ['failed', 'Fallidos'], ['skipped', 'Omitidos']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={logStatus === id} onClick={() => setLogStatus(id)}>{label} <span className="filter-chip-count">{logCounts[id]}</span></button>)}
+        </span>
+        <label htmlFor="email-log-search">Buscar destinatario o asunto<input id="email-log-search" type="search" value={logQuery} onChange={e => setLogQuery(e.target.value)} placeholder="email o asunto" /></label>
+        <span className="filter-count">{filteredLog.length} de {health.recent_log.length}</span>
+      </div>}
       {!logsOk ? <p className="card-meta">{health.log_problem ?? 'El registro de envíos no está disponible.'}</p>
         : !health.recent_log.length ? <p className="card-meta">Todavía no hay envíos registrados en el periodo.</p>
+        : !filteredLog.length ? <p className="card-meta">Ningún envío coincide con el filtro.</p>
           : <div className="table-wrap"><table className="data-table">
             <thead><tr><th>Fecha</th><th>Correo</th><th>Destinatario</th><th>Asunto</th><th>Estado</th><th>Detalle</th></tr></thead>
-            <tbody>{health.recent_log.map(row => <tr key={row.id}>
+            <tbody>{filteredLog.map(row => <tr key={row.id}>
               <td>{date(row.created_at, 'Europe/Madrid')}</td>
               <td>{row.template_key === 'engine_alert' ? 'Aviso del motor' : row.template_key === 'reminder' ? 'Recordatorio' : row.template_key}{row.kind === 'test' ? ' · prueba' : ''}</td>
               <td>{row.recipient}</td><td>{row.subject}</td>

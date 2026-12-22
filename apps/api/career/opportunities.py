@@ -11,7 +11,13 @@ from pydantic import BaseModel, Field
 from .catalog import collection_query
 from .db import connect, now, org
 from .pipeline import match
-from .presentation import declared_modality, fold, language_evidence, professional_role, sales_motion
+from .presentation import (
+    declared_modality,
+    fold,
+    language_evidence,
+    professional_role,
+    sales_motion,
+)
 from .sources import source_infos
 
 
@@ -118,9 +124,9 @@ def compensation(item):
     # Prefer literal context: structured amounts alone don't distinguish fixed from OTE.
     evidence = excerpt(item['description'], r'\b(?:salario|sueldo|compensacion|remuneracion|pago|comisiones|comisional|salary|compensation|pay rate)\b', '')
     if evidence and re.search(r'\d|base|fijo|comision|commission', fold(evidence)):
-        label = re.sub(r'^(?:Compensación|Remuneración|Atractivo Salarial):\s*', '', evidence, flags=re.I)
-        if re.match(r'^Contrato:', label, re.I) and re.search(r'\bsalario\b', label, re.I):
-            label = label[re.search(r'\bsalario\b', label, re.I).start():]
+        label = re.sub(r'^(?:Compensación|Remuneración|Atractivo Salarial):\s*', '', evidence, flags=re.IGNORECASE)
+        if re.match(r'^Contrato:', label, re.IGNORECASE) and re.search(r'\bsalario\b', label, re.IGNORECASE):
+            label = label[re.search(r'\bsalario\b', label, re.IGNORECASE).start():]
         label = label[:1].upper() + label[1:]
     elif item.get('salary_min') is not None or item.get('salary_max') is not None:
         low, high = item.get('salary_min'), item.get('salary_max')

@@ -39,10 +39,10 @@ export default function VoicePanel({ onSessionLost, goApis }: { onSessionLost: (
     <h2 className="section-title">Cascada de proveedores</h2>
     <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }} data-testid="voice-chosen">
       {!data.cascade_readable ? 'No se pudieron leer las claves o las incidencias: no se elige proveedor a ciegas.' : chosen ? `Ahora se usaría: ${chosen.label}, el más barato con clave y sano.` : 'Ningún proveedor disponible: guarda una clave en APIs.'}{' '}
-      Para conectar uno, guarda su clave en <button className="link-button" onClick={goApis}>APIs</button> (OpenAI, Deepgram o ElevenLabs): entra solo en la cascada. Si un proveedor falla por pago, clave o errores seguidos, se pausa y se sigue con el siguiente más barato.
+      Para conectar uno, guarda su clave en <button className="link-button" onClick={goApis}>APIs</button>; si falla, se pausa y entra el siguiente más barato.
     </p>
     <div className="table-wrap"><table className="data-table" data-testid="voice-cascade">
-      <caption className="card-meta">Del más barato al más caro. US$ por minuto: estimación de las páginas públicas de cada proveedor (24 nov 2026), no una factura.</caption>
+      <caption className="card-meta">Del más barato al más caro. US$/minuto estimado de tarifas públicas (24 nov 2026), no factura.</caption>
       <thead><tr><th scope="col">#</th><th scope="col">Proveedor</th><th scope="col">Estado</th><th scope="col" className="num">US$/min (estimado)</th><th scope="col" className="num">Gastado este mes</th><th scope="col" className="num">Minutos</th><th scope="col">Retención cero</th></tr></thead>
       <tbody>{data.providers.map((p, i) => <tr key={p.id}>
         <td className="num">{i + 1}</td>

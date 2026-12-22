@@ -27,7 +27,7 @@ jobs:
           done
       - run: npm run contracts
       - run: git diff --exit-code packages/contracts
-      - run: .venv/bin/python -m ruff check apps/api scripts/openapi.py tests/test_engine.py
+      - run: .venv/bin/python -m ruff check .
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
