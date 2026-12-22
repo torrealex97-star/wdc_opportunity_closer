@@ -2139,6 +2139,16 @@ const CATALOG_SHAPE = [
   },
 ];
 
+// Índices de lectura del embudo (2026-12-22). Se crean tras el ALTER de `source` y también se
+// recrean si `migrateWriteShape` reconstruye `catalog_entries` (DROP TABLE se los lleva con ella).
+const CATALOG_READ_INDEXES = [
+  'CREATE INDEX IF NOT EXISTS catalog_recent ON catalog_entries(org_id, first_seen_at DESC, job_id, expires_at)',
+  'CREATE INDEX IF NOT EXISTS catalog_source_expiry ON catalog_entries(org_id, expires_at, source)',
+];
+async function ensureCatalogReadIndexes(db) {
+  for (const sql of CATALOG_READ_INDEXES) await db.prepare(sql).run();
+}
+
 // Qué tablas siguen con la forma cara. Se lee el esquema REAL en vez de suponerlo por versión: una
 // base nueva ya nace barata y una migrada deja de estar pendiente. `pending` = reconstruibles ya;
 // `legacy` = siguen con rowid pero NO se reconstruyen en esta ventana (cuestan 2 filas por fila).
@@ -2221,6 +2231,11 @@ async function migrateWriteShape(db, allowance, limits = writeLimits()) {
       console.error(JSON.stringify({ event: 'write_shape_rebuild_failed', table: name, error: String(error?.message || error) }));
       break;
     }
+  }
+  if (rebuilt.includes('catalog_entries')) {
+    await ensureCatalogReadIndexes(db).catch(error => console.error(JSON.stringify({
+      event: 'write_shape_index_failed', error: String(error?.message || error).slice(0, 200),
+    })));
   }
   const after = await writeShapeState(db);
   return { pending: after?.pending ?? null, legacy: after?.legacy ?? null, rebuilt, writes, reason: null };
@@ -2308,28 +2323,19 @@ async function ensureSchemaOnce(db) {
   // Índices de lectura del embudo (después del ALTER: en una base existente `source` aún no existía
   // cuando se creó la tabla). El pool de 800 ya no ordena todo el catálogo en un B-tree temporal y
   // el recuento por fuente no necesita jobs ni job_postings. Coste: +2 índices por alta/refresco del
-  // catálogo.
-  for (const sql of [
-    'CREATE INDEX IF NOT EXISTS catalog_recent ON catalog_entries(org_id, first_seen_at DESC, job_id, expires_at)',
-    'CREATE INDEX IF NOT EXISTS catalog_source_expiry ON catalog_entries(org_id, expires_at, source)',
-  ]) await db.prepare(sql).run();
-  try {
-    const marked = await db.prepare('SELECT 1 AS done FROM schema_version WHERE version=2').first();
-    if (!marked) {
-      const pending = await db.prepare('SELECT 1 AS pending FROM catalog_entries WHERE org_id=? AND source IS NULL LIMIT 1').bind(ORG).first();
-      if (pending) {
-        const result = await db.prepare(`UPDATE catalog_entries SET source = (
-          SELECT p.source FROM jobs j JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
-          WHERE j.org_id=catalog_entries.org_id AND j.id=catalog_entries.job_id)
-          WHERE org_id=? AND source IS NULL`).bind(ORG).run();
-        console.log(JSON.stringify({ event: 'catalog_source_backfill', at: now(), rows: rowsWritten(result) }));
-      }
-      await db.prepare('INSERT OR IGNORE INTO schema_version VALUES (2)').run();
+  // catálogo. `ensureSchema` limpia la caché si esto o el relleno fallan, para reintentar después.
+  await ensureCatalogReadIndexes(db);
+  const marked = await db.prepare('SELECT 1 AS done FROM schema_version WHERE version=2').first();
+  if (!marked) {
+    const pending = await db.prepare('SELECT 1 AS pending FROM catalog_entries WHERE org_id=? AND source IS NULL LIMIT 1').bind(ORG).first();
+    if (pending) {
+      const result = await db.prepare(`UPDATE catalog_entries SET source = (
+        SELECT p.source FROM jobs j JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
+        WHERE j.org_id=catalog_entries.org_id AND j.id=catalog_entries.job_id)
+        WHERE org_id=? AND source IS NULL`).bind(ORG).run();
+      console.log(JSON.stringify({ event: 'catalog_source_backfill', at: now(), rows: rowsWritten(result) }));
     }
-  } catch (error) {
-    // Si el relleno falla (D1 sobrecargada), no se marca hecho: la siguiente petición lo reintenta.
-    schemaReady.delete(db);
-    throw error;
+    await db.prepare('INSERT OR IGNORE INTO schema_version VALUES (2)').run();
   }
 }
 

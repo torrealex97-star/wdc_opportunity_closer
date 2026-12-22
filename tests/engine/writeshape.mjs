@@ -250,6 +250,17 @@ await aStep('la migración no cruza el techo diario ni se come la recogida; lo q
   assert.equal(first.writes, 2400);
   assert.deepEqual(first.pending, []);
   assert.deepEqual(first.legacy, LEGACY, 'las cinco caras se declaran, no se finge que están hechas');
+  // La reconstrucción copia `source` y recrea los dos índices del embudo que se llevó el DROP TABLE:
+  // sin esto el catálogo migrado se quedaría con los planes caros y la rama de rescate del grupo.
+  assert.match(db.state.batches[0].find(sql => /^INSERT INTO catalog_entries__new/.test(sql)),
+    /INSERT INTO catalog_entries__new \(org_id, job_id, first_seen_at, expires_at, source\)/);
+  const rebuiltIndexes = db.state.log.filter(entry => /^CREATE INDEX IF NOT EXISTS catalog_/.test(entry.sql || ''))
+    .map(entry => /CREATE INDEX IF NOT EXISTS (\w+)/.exec(entry.sql)[1]).sort();
+  assert.deepEqual(rebuiltIndexes, ['catalog_recent', 'catalog_source_expiry'],
+    'tras reconstruir el catálogo se recrean sus dos índices de lectura');
+  const renameAt = db.state.log.findIndex(entry => /^ALTER TABLE catalog_entries__new RENAME TO catalog_entries$/.test(entry.sql || ''));
+  const firstIndexAt = db.state.log.findIndex(entry => /^CREATE INDEX IF NOT EXISTS catalog_/.test(entry.sql || ''));
+  assert.ok(renameAt >= 0 && firstIndexAt > renameAt, 'los índices se recrean después de renombrar la tabla nueva');
   // El índice de caducidad se quita en la MISMA pasada, sin esperar a la reconstrucción: es el
   // ahorro del refresco (2 → 1) y no depende de que la tabla se reconstruya.
   assert.equal(db.state.log.filter(entry => /DROP INDEX IF EXISTS idx_catalog_expiry/.test(entry.sql)).length, 1);
