@@ -1,7 +1,8 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
 branch: fix/motor-d1-20261222
+pr: 290
 touches: sites/engine/worker.js, tests/engine/funnelcaido.mjs, tests/admin-auth/run.sh, docs/STATUS.md, docs/handoff/claims/buffy-motor-d1.md
 date: 2026-12-22
 ---
