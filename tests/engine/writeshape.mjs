@@ -9,8 +9,11 @@
 //   · la migración reconstruye UNA tabla por batch (atómica), solo las declaradas `migrate`, con tope
 //     de escrituras por pasada, reanudable y sin tocar nada si el esquema no se puede leer.
 // No necesita red ni Cloudflare: D1 es un stub que imita `sqlite_master` y cuenta filas escritas.
+// Un caso final usa SQLite real (node:sqlite en memoria) para `ensureSchema` + `migrateWriteShape`
+// sobre una tabla legacy con rowid: `source` sobrevive y se recrean los dos índices del embudo.
 // Uso: node --experimental-strip-types tests/engine/writeshape.mjs
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { copyFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -294,6 +297,115 @@ await aStep('la migración no cruza el techo diario ni se come la recogida; lo q
   assert.equal(unreadable.writes, 0);
   assert.equal(blind.state.batches.length, 0);
   assert.equal(blind.state.log.filter(entry => entry.kind !== 'all').length, 0, 'si el esquema no se puede leer no se escribe nada, ni el índice');
+});
+
+// Adapter mínimo con el mismo contrato D1 que usa el Worker (`prepare().bind().all()/first()/run()`
+// y `batch()` atómico), pero sobre SQLite de verdad en memoria.
+function realSqliteDb() {
+  const sqlite = new DatabaseSync(':memory:');
+  const wrap = (sql, args = []) => ({
+    sql, args,
+    bind(...next) { return wrap(sql, next); },
+    async all() { return { results: sqlite.prepare(sql).all(...args) }; },
+    async first() { return sqlite.prepare(sql).get(...args) ?? null; },
+    async run() {
+      const result = sqlite.prepare(sql).run(...args);
+      const changes = Number(result.changes ?? 0);
+      return { meta: { changes, rows_written: changes } };
+    },
+  });
+  return {
+    sqlite,
+    prepare: sql => wrap(sql),
+    async batch(stmts) {
+      sqlite.exec('BEGIN');
+      try {
+        const out = stmts.map(s => {
+          const result = sqlite.prepare(s.sql).run(...s.args);
+          const changes = Number(result.changes ?? 0);
+          return { meta: { changes, rows_written: changes } };
+        });
+        sqlite.exec('COMMIT');
+        return out;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+}
+
+await aStep('SQLite real: ensureSchema y migrateWriteShape conservan source y recrean los dos índices del embudo', async () => {
+  const db = realSqliteDb();
+  for (const ddl of Object.values(legacyAll())) db.sqlite.exec(ddl);
+  db.sqlite.exec(`
+    INSERT INTO job_postings (id, org_id, raw_id, source, external_id, payload) VALUES
+      ('posting-1', 'cloud-wdc', 'raw-1', 'freehire-closer', 'ext-1', '{}'),
+      ('posting-2', 'cloud-wdc', 'raw-2', 'jobtoday', 'ext-2', '{}');
+    INSERT INTO jobs (id, org_id, posting_id) VALUES
+      ('job-1', 'cloud-wdc', 'posting-1'),
+      ('job-2', 'cloud-wdc', 'posting-2');
+    INSERT INTO catalog_entries (org_id, job_id, first_seen_at, expires_at) VALUES
+      ('cloud-wdc', 'job-1', '2026-12-20T00:00:00+00:00', '2027-01-20T00:00:00+00:00'),
+      ('cloud-wdc', 'job-2', '2026-12-21T00:00:00+00:00', '2027-01-21T00:00:00+00:00'),
+      ('cloud-wdc', 'job-sin-posting', '2026-12-19T00:00:00+00:00', '2027-01-19T00:00:00+00:00');
+  `);
+  // 300 filas más para que el plan de SQLite elija índice y no un escaneo por ser una tabla diminuta.
+  const addPosting = db.sqlite.prepare('INSERT INTO job_postings (id, org_id, raw_id, source, external_id, payload) VALUES (?,?,?,?,?,?)');
+  const addJob = db.sqlite.prepare('INSERT INTO jobs (id, org_id, posting_id) VALUES (?,?,?)');
+  const addEntry = db.sqlite.prepare('INSERT INTO catalog_entries (org_id, job_id, first_seen_at, expires_at) VALUES (?,?,?,?)');
+  db.sqlite.exec('BEGIN');
+  for (let i = 0; i < 300; i += 1) {
+    addPosting.run(`posting-m${i}`, 'cloud-wdc', `raw-m${i}`, i % 2 ? 'freehire-closer' : 'jobtoday', `ext-m${i}`, '{}');
+    addJob.run(`job-m${i}`, 'cloud-wdc', `posting-m${i}`);
+    addEntry.run('cloud-wdc', `job-m${i}`, `2026-12-${String(1 + (i % 18)).padStart(2, '0')}T00:00:00+00:00`, '2027-01-20T00:00:00+00:00');
+  }
+  db.sqlite.exec('COMMIT');
+  const tableSql = name => db.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(name).sql;
+  const indexNames = () => db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='catalog_entries' AND sql IS NOT NULL ORDER BY name").all().map(row => row.name);
+  const sources = () => db.sqlite.prepare('SELECT job_id, source FROM catalog_entries WHERE job_id IN (\'job-1\',\'job-2\',\'job-sin-posting\') ORDER BY job_id').all().map(row => ({ ...row }));
+  const expected = [
+    { job_id: 'job-1', source: 'freehire-closer' },
+    { job_id: 'job-2', source: 'jobtoday' },
+    { job_id: 'job-sin-posting', source: null },
+  ];
+  assert.equal(/WITHOUT ROWID/i.test(tableSql('catalog_entries')), false, 'la tabla de partida es la legacy con rowid');
+
+  await t.ensureSchema(db);
+  assert.deepEqual(sources(), expected, 'ensureSchema rellena source desde jobs→job_postings y deja NULL la fila sin posting');
+  assert.deepEqual(indexNames(), ['catalog_recent', 'catalog_source_expiry'], 'ensureSchema crea los dos índices del embudo');
+  assert.equal(/WITHOUT ROWID/i.test(tableSql('catalog_entries')), false, 'ensureSchema no reconstruye la tabla legacy');
+
+  const result = await t.migrateWriteShape(db, { month_writes: 0, day_writes: 0 });
+  assert.deepEqual(result.rebuilt, ['catalog_entries'], 'migrateWriteShape reconstruye el catálogo legacy');
+  assert.deepEqual(result.pending, [], 'no queda nada pendiente');
+  assert.match(tableSql('catalog_entries'), /WITHOUT ROWID/i, 'la tabla queda con la forma nueva');
+  assert.deepEqual(sources(), expected, 'la reconstrucción conserva source (y el NULL de la fila sin posting)');
+  assert.deepEqual(indexNames(), ['catalog_recent', 'catalog_source_expiry'], 'se recrean los dos índices que se lleva el DROP TABLE');
+  const indexSql = Object.fromEntries(db.sqlite.prepare("SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='catalog_entries' AND sql IS NOT NULL").all().map(row => [row.name, row.sql]));
+  assert.match(indexSql.catalog_recent, /ON catalog_entries\(org_id, first_seen_at DESC, job_id, expires_at\)/);
+  assert.match(indexSql.catalog_source_expiry, /ON catalog_entries\(org_id, expires_at, source\)/);
+  const counts = db.sqlite.prepare(`SELECT source AS code, count(*) AS n FROM catalog_entries
+    WHERE org_id=? AND expires_at > ? AND source IS NOT NULL GROUP BY source ORDER BY source`).all('cloud-wdc', '2026-12-22T00:00:00+00:00');
+  assert.deepEqual(counts.map(row => ({ ...row })), [{ code: 'freehire-closer', n: 151 }, { code: 'jobtoday', n: 151 }],
+    'el recuento por fuente lee la columna desnormalizada tras migrar');
+  const plan = sql => db.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map(row => row.detail).join(' | ');
+  const poolPlan = plan(`SELECT c.job_id, j.starred, p.payload, p.source, c.expires_at FROM catalog_entries c
+    JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
+    JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
+    WHERE c.org_id='cloud-wdc' AND c.expires_at > '2026-12-22T00:00:00+00:00'
+    ORDER BY c.first_seen_at DESC, c.job_id LIMIT 800`);
+  assert.match(poolPlan, /catalog_recent/, 'el pool ordena por catalog_recent');
+  assert.doesNotMatch(poolPlan, /TEMP B-TREE/, 'sin B-tree temporal tras migrar');
+  const groupPlan = plan(`SELECT code, count(*) AS n FROM (
+    SELECT source AS code FROM catalog_entries WHERE org_id='cloud-wdc' AND expires_at > '2026-12-22T00:00:00+00:00' AND source IS NOT NULL
+    UNION ALL
+    SELECT p.source AS code FROM catalog_entries c JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
+    JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
+    WHERE c.org_id='cloud-wdc' AND c.expires_at > '2026-12-22T00:00:00+00:00' AND c.source IS NULL
+  ) GROUP BY code`);
+  assert.match(groupPlan, /catalog_source_expiry/, 'el recuento por fuente lee catalog_source_expiry');
+  db.sqlite.close();
 });
 
 const failed = results.filter(([state]) => state === 'FAIL');
