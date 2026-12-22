@@ -1,7 +1,8 @@
 ---
 agent: buffy
-status: in_progress
+status: validated
 branch: feat/onboarding-alumna-20261222
+pr: 291
 touches: apps/web/components/StudentPortal.tsx, apps/web/app/globals.css, tests/admin-auth/ui.mjs, docs/STATUS.md, docs/DESIGN.md
 date: 2026-12-22
 depends_on: buffy-ver-como-alumna
