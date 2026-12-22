@@ -1,0 +1,123 @@
+name: Engine deploy
+# Publica el Worker `closer-engine` en la cuenta propia de Cloudflare (ADR-018) desde `main`.
+#
+# Solo se lanza a mano (`workflow_dispatch`): el motor no se despliega en cada push. Se despliega
+# siempre el HEAD de `main`, aunque el botón se pulse desde otra rama, para no publicar código sin
+# revisar. El workflow no toca la base D1 ni los secretos del Worker (`ADMIN_TOKEN`, `COLLECT_TOKEN`):
+# `wrangler deploy` solo sube código y los bindings de `sites/engine/wrangler.toml`.
+#
+# Credenciales: el mismo secreto que usa «Web deploy»:
+#   CLOUDFLARE_API_TOKEN  con permiso «Workers Scripts: Edit» sobre la cuenta Women Digital Closers
+#   CLOUDFLARE_ACCOUNT_ID opcional: si falta se usa el id público de esa cuenta de aquí abajo
+# Sin token válido, el job FALLA y no publica nada.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: engine-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      # Se pregunta a Cloudflare por el token antes de nada: existir no es servir si está caducado o
+      # sin permiso. Un despliegue que no publica no puede parecer verde.
+      - name: Credenciales de Cloudflare
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Falta el secreto CLOUDFLARE_API_TOKEN, así que no se publica el motor. GitHub → Settings → Secrets and variables → Actions → New repository secret, con permiso «Workers Scripts: Edit» sobre la cuenta Women Digital Closers."
+            exit 1
+          fi
+          code=$(curl -s -o /tmp/token.json -w '%{http_code}' \
+            -H "Authorization: Bearer $TOKEN" \
+            https://api.cloudflare.com/client/v4/user/tokens/verify || echo 000)
+          if [ "$code" != "200" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN no vale (HTTP $code en /user/tokens/verify): caducado, revocado o con otro permiso."
+            exit 1
+          fi
+          echo "Token válido; cuenta Women Digital Closers (267ff3546dd1d780232981b1393d09ef si no defines CLOUDFLARE_ACCOUNT_ID)."
+      - run: npm ci
+      - name: Comprobaciones previas
+        run: |
+          node --check sites/engine/worker.js
+          node tests/handoff.mjs
+          node tests/secrets.mjs
+      # `wrangler deploy` usa `sites/engine/wrangler.toml` (versionado): Worker `closer-engine`, D1
+      # `closer-engine`, cron cada 6 h y variables de Workers Paid (50 M de escrituras al mes, sin
+      # freno diario). No aplica migraciones ni cambia secretos del Worker.
+      - name: Publicar el Worker closer-engine
+        working-directory: sites/engine
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '267ff3546dd1d780232981b1393d09ef' }}
+        run: npx --no-install wrangler deploy
+      # El arranque de un build nuevo puede escribir el relleno único de `catalog_entries.source`
+      # (`catalog_source_backfill`). Se escucha el log del Worker antes de la primera petición y se
+      # exige que el evento aparezca como máximo una vez (el marcador `schema_version=2` evita
+      # repetirlo en los aislados siguientes).
+      - name: Capturar el log de arranque
+        working-directory: sites/engine
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '267ff3546dd1d780232981b1393d09ef' }}
+        run: |
+          npx --no-install wrangler tail closer-engine --format json > /tmp/engine-tail.log 2>/tmp/engine-tail.err &
+          tail_pid=$!
+          sleep 8
+          curl -sS -m 45 -o /tmp/engine-funnel.json -w 'GET /api/funnel -> HTTP %{http_code} t=%{time_total}s\n' \
+            "https://closer-engine.women-digital-closers.workers.dev/api/funnel?cb=deploy-${GITHUB_RUN_ID}" || true
+          sleep 8
+          kill "$tail_pid" 2>/dev/null || true
+          wait "$tail_pid" 2>/dev/null || true
+          cat /tmp/engine-tail.err || true
+          echo "--- eventos de esquema del arranque ---"
+          grep -E 'catalog_source_backfill|write_shape_' /tmp/engine-tail.log || true
+          count=$(grep -c 'catalog_source_backfill' /tmp/engine-tail.log || true)
+          echo "catalog_source_backfill: $count"
+          if [ "$count" -gt 1 ]; then
+            echo "::error::catalog_source_backfill apareció $count veces; el marcador schema_version=2 no evita repetir el relleno."
+            exit 1
+          fi
+      # Un despliegue «correcto» que no responde no es un despliegue: se mira el motor de verdad.
+      - name: Comprobar el motor desplegado
+        run: |
+          code=000
+          for _ in $(seq 1 12); do
+            code=$(curl -s -o /tmp/engine-status.json -w '%{http_code}' --max-time 25 \
+              https://closer-engine.women-digital-closers.workers.dev/api/status || echo 000)
+            [ "$code" = "200" ] && break
+            sleep 5
+          done
+          echo "GET /api/status -> HTTP $code"
+          cat /tmp/engine-status.json || true
+          [ "$code" = "200" ]
+      # Planes reales de D1 para las dos consultas caras de `/api/funnel`: el pool de 800 ordena por
+      # `catalog_recent` sin B-tree temporal y el recuento por fuente lee `catalog_source_expiry`.
+      - name: Comprobar los planes de D1
+        working-directory: sites/engine
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '267ff3546dd1d780232981b1393d09ef' }}
+        run: |
+          pool=$(npx --no-install wrangler d1 execute closer-engine --remote --yes --json --command \
+            "EXPLAIN QUERY PLAN SELECT c.job_id, j.starred, p.payload, p.source, c.expires_at FROM catalog_entries c JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id WHERE c.org_id='cloud-wdc' AND c.expires_at > '2026-12-22T00:00:00+00:00' ORDER BY c.first_seen_at DESC, c.job_id LIMIT 800")
+          echo "--- plan del pool ---"
+          echo "$pool"
+          echo "$pool" | grep -q 'catalog_recent' || { echo "::error::el plan del pool no usa catalog_recent"; exit 1; }
+          if echo "$pool" | grep -q 'TEMP B-TREE'; then echo "::error::el plan del pool usa TEMP B-TREE"; exit 1; fi
+          group=$(npx --no-install wrangler d1 execute closer-engine --remote --yes --json --command \
+            "EXPLAIN QUERY PLAN SELECT code, count(*) AS n FROM (SELECT source AS code FROM catalog_entries WHERE org_id='cloud-wdc' AND expires_at > '2026-12-22T00:00:00+00:00' AND source IS NOT NULL UNION ALL SELECT p.source AS code FROM catalog_entries c JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id WHERE c.org_id='cloud-wdc' AND c.expires_at > '2026-12-22T00:00:00+00:00' AND c.source IS NULL) GROUP BY code")
+          echo "--- plan del recuento por fuente ---"
+          echo "$group"
+          echo "$group" | grep -q 'catalog_source_expiry' || { echo "::error::el plan del grupo no usa catalog_source_expiry"; exit 1; }
