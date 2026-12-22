@@ -592,11 +592,15 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   await alumna.goto(BASE + '/alumna'); await alumna.getByLabel('Email').fill('lucia@alumna.dev'); await alumna.getByLabel('Contraseña').fill('Contraseña-lucia-1');
   await alumna.getByRole('button', { name: 'Entrar' }).click(); await alumna.getByText('TU PERFIL', { exact: true }).waitFor();
   assert.ok(await alumna.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal en móvil');
-  assert.equal(await alumna.getByRole('button', { name: 'Guardar perfil' }).isDisabled(), true, 'sin consentimiento no se puede guardar');
-  // `getByLabel('Nombre')` casa también con «Copiar Nombre y apellidos»: se pide el campo, no la etiqueta suelta.
-  await alumna.getByLabel('Nombre', { exact: true }).fill('Lucía'); await alumna.getByRole('checkbox', { name: /closer/i }).first().check();
+  // Alta en tres pasos (2026-12-22): nombre → perfil → idiomas y permiso, con «Siguiente» en cada paso.
+  await alumna.getByLabel('Nombre', { exact: true }).fill('Lucía'); await alumna.getByRole('button', { name: 'Siguiente' }).click();
+  await alumna.getByRole('checkbox', { name: /closer/i }).first().check(); await alumna.getByRole('button', { name: 'Siguiente' }).click();
+  assert.equal(await alumna.getByRole('button', { name: 'Guardar y ver ofertas' }).isDisabled(), true, 'sin consentimiento no se puede guardar');
+  await alumna.getByLabel(/Acepto que Women Digital Closer/).check(); await alumna.getByRole('button', { name: 'Guardar y ver ofertas' }).click();
+  await alumna.getByText('Perfil guardado.').waitFor();
+  // Ya en el portal, completa el enlace del vídeo (opcional, no se pregunta en el alta).
   await alumna.getByLabel(/Enlace a tu vídeo/).fill('https://drive.google.com/file/d/abc/view');
-  await alumna.getByLabel(/Acepto que Women Digital Closer/).check(); await alumna.getByRole('button', { name: 'Guardar perfil' }).click();
+  await Promise.all([alumna.waitForResponse(r => r.url().includes('/api/student/profile') && r.request().method() === 'PUT' && r.ok()), alumna.getByRole('button', { name: 'Guardar perfil' }).click()]);
   await alumna.getByText('Perfil guardado.').waitFor();
   state.external.set('ui|1', { id: '00000000-0000-4000-8000-000000000099', source: 'ui', external_id: '1', title: 'Closer de ventas remoto', company: 'Zeta', location: 'Madrid, España', url: 'https://jobs.example.com/ui1', salary: null, description: 'Buscamos una persona con experiencia en ventas para el equipo comercial de la empresa en España.', posted_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString(), first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), editorial_status: 'approved', role: 'closer', spain: true, score: 70, raw: { is_remote: true }, also_seen: ['google', 'infojobs'] });
   await alumna.reload(); await alumna.getByTestId('matches').getByText('Closer de ventas remoto').waitFor({ timeout: 8000 });
