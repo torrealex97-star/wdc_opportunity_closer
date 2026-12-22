@@ -36,7 +36,7 @@ pyee==14.0.0
 Pygments==2.21.0
 pytest==9.2.0
 ruff==0.17.7
-scrapling==0.5.3
+scrapling==0.5.4
 starlette==1.10.0
 tld==0.13.2
 typing-inspection==0.4.5
