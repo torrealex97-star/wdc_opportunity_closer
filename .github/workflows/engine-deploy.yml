@@ -75,12 +75,33 @@ jobs:
           npx --no-install wrangler tail closer-engine --format json > /tmp/engine-tail.log 2>/tmp/engine-tail.err &
           tail_pid=$!
           sleep 8
-          curl -sS -m 45 -o /tmp/engine-funnel.json -w 'GET /api/funnel -> HTTP %{http_code} t=%{time_total}s\n' \
-            "https://closer-engine.women-digital-closers.workers.dev/api/funnel?cb=deploy-${GITHUB_RUN_ID}" || true
+          funnel_code=$(curl -sS -m 45 -o /tmp/engine-funnel.json -w '%{http_code}' \
+            "https://closer-engine.women-digital-closers.workers.dev/api/funnel?cb=deploy-${GITHUB_RUN_ID}" || echo 000)
+          echo "GET /api/funnel -> HTTP $funnel_code"
+          if [ "$funnel_code" != "200" ]; then
+            echo "--- cuerpo de /api/funnel (HTTP $funnel_code) ---"
+            cat /tmp/engine-funnel.json || true
+            echo
+          fi
+          # La migración de esquema perezosa puede terminar en una petición posterior
+          # (/api/status) cuando la primera agota los reintentos de D1; el tail sigue vivo
+          # hasta que el motor contesta 200 para no perder ese log.
+          status_code=000
+          for _ in $(seq 1 12); do
+            status_code=$(curl -s -o /tmp/engine-status-tail.json -w '%{http_code}' --max-time 25 \
+              https://closer-engine.women-digital-closers.workers.dev/api/status || echo 000)
+            [ "$status_code" = "200" ] && break
+            sleep 5
+          done
+          echo "GET /api/status (durante la captura) -> HTTP $status_code"
           sleep 8
           kill "$tail_pid" 2>/dev/null || true
           wait "$tail_pid" 2>/dev/null || true
+          echo "--- error de wrangler tail ---"
           cat /tmp/engine-tail.err || true
+          echo "--- primeras lineas de wrangler tail ($(wc -l < /tmp/engine-tail.log || echo 0) lineas) ---"
+          head -c 2000 /tmp/engine-tail.log || true
+          echo
           echo "--- eventos de esquema del arranque ---"
           grep -E 'catalog_source_backfill|write_shape_' /tmp/engine-tail.log || true
           count=$(grep -c 'catalog_source_backfill' /tmp/engine-tail.log || true)
