@@ -1,3 +1,11 @@
+## Pruebas del motor: SQLite real para `ensureSchema` + `migrateWriteShape` del catálogo — 2026-12-22
+
+- **Petición**: añadir a las pruebas del motor un caso con SQLite real que ejecute `ensureSchema` y `migrateWriteShape` sobre una tabla legacy con rowid y compruebe que conserva `source` y recrea los dos índices del embudo.
+- **Cambio** (*tested*, `tests/engine/writeshape.mjs`): nuevo caso final sobre `node:sqlite` en memoria con un adaptador mínimo del contrato D1 (`prepare().bind().all()/first()/run()` y `batch()` atómico). Parte del DDL legacy con rowid, siembra `job_postings`/`jobs`/`catalog_entries` (303 filas: dos con fuente, una sin posting y 300 de relleno para el plan) y ejecuta `ensureSchema` (ALTER + relleno de `source` + marcador `schema_version=2` + dos índices) y `migrateWriteShape`. Comprueba: `source` relleno desde `jobs→job_postings` y `NULL` en la fila sin posting; tabla legacy intacta tras `ensureSchema`; reconstrucción a `WITHOUT ROWID`; `source` idéntico tras migrar; `catalog_recent` y `catalog_source_expiry` recreados con su DDL exacto; recuento por fuente tras migrar (151 + 151); y `EXPLAIN QUERY PLAN` real del pool (`catalog_recent`, sin `TEMP B-TREE`) y del GROUP BY (`catalog_source_expiry`). No se toca `worker.js` ni `run.sh` (el caso vive en un archivo ya registrado).
+- **Verificación** (*tested*): `node --experimental-strip-types tests/engine/writeshape.mjs` → 8/8 PASS, `exit=0`; `node tests/orphan-refs.mjs`, `node scripts/handoff.mjs check` y `git diff --check` → OK. Node 22.23.5 emite `ExperimentalWarning` de `node:sqlite`.
+- **Higiene de fichas**: se borran `buffy-motor-d1` y `buffy-funnel-d1` (PR #290 y #292 ya fusionadas); las líneas de archivo quedan pendientes porque `docs/handoff/archive/2026-12.md` está declarado en otra ficha viva (`buffy-ubicacion-dubai`).
+- **Límites**: prueba local con SQLite de Node, no D1 real; sin despliegue ni medición de producción. No se midió el objetivo de producto.
+
 ## Motor: el embudo baja el coste en D1 de sus dos consultas caras (pool de 800 y GROUP BY del catálogo) — 2026-12-22
 
 - **Petición del propietario**: reducir el coste en D1 de las dos consultas caras de `/api/funnel` para que la sobrecarga de 10 s no vuelva a aparecer aunque se despliegue el reintento de la PR #280; añadir pruebas y medir antes y después. El motor está en Workers Paid (5 $/mes).
