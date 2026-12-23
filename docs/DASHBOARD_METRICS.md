@@ -15,7 +15,7 @@ Mapa de lo que los paneles de administración y de alumnas pueden medir hoy, dó
 | Duplicados | `MissionPanel`: `dupPct` estimado con `external_ingest_runs` y nuevas altas; `also_seen` en ofertas; `shared_live` en `Resultados por fuente` | Misión, Fuentes, Resultados por fuente |
 | Rendimiento histórico | `CommandCenter` con rangos 24 h / 7 / 30 / 365 días y `MetricsPanel` de 14 días; `/api/status.runs` guarda el desglose por ingest de las últimas 5 pasadas | Centro de mando, APIs |
 | Control de fuentes | `/api/admin/source-control`: cuántas dan ofertas cualificadas en la ventana (7 días) y lista de pendientes con causa y dueño | Fuentes |
-| Coste y coste por oferta cualificada/válida | `/api/admin/spend`, `qualified-cost`, `source-scorecard`; coste registrado de Apify y notas de SerpApi. Proveedores sin importe salen «—» | Resumen, APIs, Misión, Resultados por fuente |
+| Coste y coste por oferta cualificada/válida | `/api/admin/spend`, `qualified-cost`, `source-scorecard`; coste registrado de Apify y notas de proveedores (`coste_usd` y respaldo SerpApi). En `qualified-cost`, el gasto síncrono de Bright Data para Google Jobs se suma a `google-jobs` (el asíncrono se queda en `brightdata-google`); proveedores o mercados sin importe salen «—» | Centro de mando, Resumen, APIs, Misión, Resultados por fuente |
 
 ## 2. APIs y plataforma
 

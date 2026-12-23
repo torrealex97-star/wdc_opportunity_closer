@@ -113,6 +113,36 @@ await step('coste por cualificada: un hueco no es un cero, sin cualificadas no s
   const zero = computeQualifiedCost({ offers: [], actors, runs, notes, now, days: 7 });
   assert.equal(zero.qualified, 0); assert.equal(zero.cost_per_qualified, null);
   assert.deepEqual(zero.by_market, []);
+  assert.deepEqual(zero.by_source.map(x => x.source).sort(), ['a', 'b'], 'sin cualificadas, las fuentes que gastan siguen en el desglose');
+});
+
+await step('coste por cualificada: Bright Data de Google Jobs se atribuye a google-jobs y el encargo asíncrono se queda en su fuente', () => {
+  const now = new Date('2026-12-17T12:00:00Z');
+  const ago = d => new Date(now.getTime() - d * 864e5).toISOString();
+  const offers = [{ source: 'google-jobs', role: 'closer', market: 'ES', market_basis: 'ubicacion_espana', editorial_status: 'approved', reviewed_at: ago(1) }];
+  const notes = [
+    { source: 'brightdata-google', via: 'cron', note: 'ruta cascada · proveedor=brightdata · 2 petición(es) · coste_usd=0.400000 · google-jobs', created_at: ago(1) },
+    { source: 'brightdata-google', via: 'async', note: 'ruta cascada · proveedor=brightdata · 1 petición(es) · coste_usd=0.100000 · google-jobs asíncrono', created_at: ago(1) },
+  ];
+  const r = computeQualifiedCost({ offers, actors: [], runs: [], notes, now, days: 7 });
+  assert.equal(r.spend_usd, 0.5, 'todo el gasto registrado cuenta en el total');
+  assert.deepEqual(r.by_source.find(x => x.source === 'google-jobs'), { source: 'google-jobs', qualified: 1, spend_usd: 0.4, cost_per_qualified: 0.4 }, 'el gasto síncrono de Bright Data se suma a las ofertas de google-jobs');
+  assert.deepEqual(r.by_source.find(x => x.source === 'brightdata-google'), { source: 'brightdata-google', qualified: 0, spend_usd: 0.1, cost_per_qualified: null }, 'el encargo asíncrono se queda en brightdata-google');
+  assert.equal(r.by_market[0].spend_usd, 0.4); assert.equal(r.by_market[0].cost_per_qualified, 0.4, 'el gasto síncrono sí entra en el reparto por mercado');
+  assert.equal(r.unallocated_spend_usd, 0.1);
+});
+
+await step('coste por cualificada: mercado sin gasto atribuido queda en «—» (no 0) y la fuente gratuita no se confunde con coste 0', () => {
+  const now = new Date('2026-12-17T12:00:00Z');
+  const ago = d => new Date(now.getTime() - d * 864e5).toISOString();
+  const offer = o => ({ role: 'closer', market: 'ES', market_basis: 'ubicacion_espana', editorial_status: 'approved', reviewed_at: ago(1), ...o });
+  const offers = [offer({ source: 'gratis' }), offer({ source: 'apify-upwork', market: 'LATAM', market_basis: 'ubicacion_latam' })];
+  const actors = [{ id: 'a', source: 'apify-upwork' }];
+  const runs = [{ actor_id: 'a', cost_usd: 3, started_at: ago(1) }];
+  const r = computeQualifiedCost({ offers, actors, runs, notes: [], now, days: 7 });
+  assert.deepEqual(r.by_market.find(x => x.market === 'ES'), { market: 'ES', qualified: 1, spend_usd: 0, cost_per_qualified: null }, 'sin gasto atribuido el coste es «—», no 0');
+  assert.deepEqual(r.by_market.find(x => x.market === 'LATAM'), { market: 'LATAM', qualified: 1, spend_usd: 3, cost_per_qualified: 3 });
+  assert.deepEqual(r.by_source.find(x => x.source === 'gratis'), { source: 'gratis', qualified: 1, spend_usd: null, cost_per_qualified: null });
 });
 
 console.log(`\n${passed}/${passed + failed} pasos OK`);
