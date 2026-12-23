@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { getSecret } from '../../../../lib/integrations';
 import { createAgent } from '../../../../lib/voiceElevenlabs';

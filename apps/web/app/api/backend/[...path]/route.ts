@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { externalForStudent, mergeStudentSearch, type StudentSearchItem } from '../../../../lib/externalSurface';
 import { authenticateStudent, studentLoginRequired } from '../../../../lib/studentAuth';
 import { authenticate as authenticateAdmin } from '../../../../lib/adminAuth';

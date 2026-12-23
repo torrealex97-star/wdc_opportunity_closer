@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { MAX_PER_RUN, MAX_TARGETS, TARGET_SOURCES } from '../../../../lib/sourceTargets';
 import { addTarget, listTargets, removeTarget, setTargetEnabled } from '../../../../lib/sourceTargetsStore';

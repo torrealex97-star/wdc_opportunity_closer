@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
 import { runAlerts } from '../../../../lib/studentAlerts';
 import { liveAlertDeps } from '../../../../lib/studentAlertsStore';

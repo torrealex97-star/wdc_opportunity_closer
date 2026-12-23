@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { authenticate, originBlocked, publicBaseUrl, withCookies } from '../../../../lib/adminAuth';
 import { inviteAdmin, listAdmins, normalizeEmail, removeAdmin, type AdminRole } from '../../../../lib/supabaseAuth';
 

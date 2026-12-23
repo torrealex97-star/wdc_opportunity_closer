@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { providersWith } from '../../../../lib/voiceProvider';
 import { effectiveVoiceSettings, readVoiceSettings } from '../../../../lib/voiceSettings';

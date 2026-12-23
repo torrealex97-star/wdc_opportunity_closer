@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { callTimeout, createBudget, timeLeft } from '../../../../lib/cronBudget';
 import { API_PROVIDERS, collectAll, type ApiProvider } from '../../../../lib/collectors';

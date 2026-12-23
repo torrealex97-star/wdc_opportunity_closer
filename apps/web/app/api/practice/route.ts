@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { originBlocked, withCookies } from '../../../lib/adminAuth';
 import { authenticateStudent } from '../../../lib/studentAuth';
 import { loadPracticeContext, type PracticeContext } from '../../../lib/practiceContext';

@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { originBlocked } from '../../../../../lib/adminAuth';
 import { studentSessionAvailable } from '../../../../../lib/studentAuth';
 import { setPassword, userFromToken } from '../../../../../lib/supabaseAuth';

@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
 import { ingest, SOURCE_RE } from '../../../lib/external';
 

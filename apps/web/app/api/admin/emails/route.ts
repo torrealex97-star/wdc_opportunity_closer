@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { DEFAULT_FROM_ADDRESS, fromAddress, sendTemplatedEmail } from '../../../../lib/email';
 import { EMAIL_MIGRATION, defaultStored, getEmailVersion, listEmailVersions, loadEmailTemplate, loadEmailTemplates, recentEmailLog, resetEmailTemplate, saveEmailTemplate } from '../../../../lib/emailTemplateStore';

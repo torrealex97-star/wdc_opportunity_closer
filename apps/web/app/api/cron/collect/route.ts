@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
 import { apiSkipNotes, collectAll } from '../../../../lib/collectors';
 import { collectFallback } from '../../../../lib/serpapiFallback';
