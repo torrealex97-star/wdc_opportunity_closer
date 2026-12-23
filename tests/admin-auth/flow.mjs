@@ -530,14 +530,19 @@ await step('coste por cualificada (panel): exige sesión, definición del embudo
   state.ingestRuns.push(
     { id: 'cc-note-1', source: 'cc-test-src', note: 'proveedor=brightdata · 2 petición(es) · coste_usd=0.300000', created_at: ago(2) },
     { id: 'cc-note-2', source: 'cc-test-src', note: 'proveedor=tavily · 1 petición(es) · coste_usd=0.200000', created_at: ago(10) },
+    { id: 'cc-note-3', source: 'brightdata-google', via: 'cron', note: 'ruta cascada · proveedor=brightdata · 2 petición(es) · coste_usd=0.100000 · google-jobs', created_at: ago(2) },
   );
   try {
     const after = await call('/api/admin/qualified-cost?days=7'); assert.equal(after.status, 200);
     const row = after.json.by_source.find(s => s.source === 'cc-test-src');
     assert.deepEqual(row, { source: 'cc-test-src', qualified: 1, spend_usd: 1.5, cost_per_qualified: 1.5 }, 'solo perfiles del embudo aprobados; gasto = Apify + notas');
+    assert.equal(after.json.by_source.some(s => s.source === 'brightdata-google'), false, 'el gasto síncrono de Bright Data se suma a google-jobs, no queda aparte');
+    const googleAfter = after.json.by_source.find(s => s.source === 'google-jobs');
+    const googleBefore = before.by_source.find(s => s.source === 'google-jobs');
+    if (before.spend_usd !== null) assert.equal(googleAfter?.spend_usd, Math.round(((googleBefore?.spend_usd ?? 0) + 0.1) * 1e6) / 1e6, 'la nota de brightdata-google suma en google-jobs');
     assert.equal(after.json.qualified, before.qualified + 1);
     assert.equal(after.json.previous.qualified, before.previous.qualified + 1);
-    if (before.spend_usd !== null) assert.equal(after.json.spend_usd, Math.round((before.spend_usd + 1.5) * 1e6) / 1e6);
+    if (before.spend_usd !== null) assert.equal(after.json.spend_usd, Math.round((before.spend_usd + 1.6) * 1e6) / 1e6);
     if (before.previous.spend_usd !== null) assert.equal(after.json.previous.spend_usd, Math.round((before.previous.spend_usd + 0.8) * 1e6) / 1e6);
   } finally {
     for (const [source, external_id] of ext) state.external.delete(`${source}|${external_id}`);
