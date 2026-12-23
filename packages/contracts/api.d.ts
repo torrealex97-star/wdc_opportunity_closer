@@ -512,7 +512,7 @@ export interface paths {
         };
         /**
          * List Opportunities
-         * @description Admin: listado de WDCOpportunities con estado derivado y trazabilidad mínima.
+         * @description Admin: listado paginado de WDCOpportunities con estado derivado y trazabilidad mínima.
          */
         get: operations["list_opportunities_v1_wdc_opportunities_get"];
         put?: never;
@@ -875,6 +875,78 @@ export interface components {
             /** Job Id */
             job_id: string;
         };
+        /**
+         * ClassificationConfig
+         * @description Configuración parcial de la clasificación: tipos estrictos y sin campos inventados.
+         */
+        ClassificationConfig: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Daily Limit */
+            daily_limit?: number | null;
+            /** Include Extra Roles */
+            include_extra_roles?: boolean | null;
+            /** Massive After Collection */
+            massive_after_collection?: boolean | null;
+        };
+        /** ClassificationItem */
+        ClassificationItem: {
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Company */
+            company: string;
+            /** Source */
+            source?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            result?: components["schemas"]["ClassificationResult"] | null;
+            proposed?: components["schemas"]["ProposedClassification"] | null;
+            /** Error */
+            error?: string | null;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            usage?: components["schemas"]["ClassificationUsage"] | null;
+            /** Created At */
+            created_at: string;
+            /** Completed At */
+            completed_at?: string | null;
+        };
+        /** ClassificationList */
+        ClassificationList: {
+            /** Items */
+            items: components["schemas"]["ClassificationItem"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /** ClassificationResult */
+        ClassificationResult: {
+            /** Role Family */
+            role_family: string;
+            /** Confidence */
+            confidence: string;
+            /** Reason */
+            reason: string;
+            /** Evidence */
+            evidence: string;
+        };
         /** ClassificationStatus */
         ClassificationStatus: {
             /** Enabled */
@@ -894,6 +966,15 @@ export interface components {
              * @default false
              */
             massive_after_collection: boolean;
+        };
+        /** ClassificationUsage */
+        ClassificationUsage: {
+            /** Input Tokens */
+            input_tokens?: number | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
+        } & {
+            [key: string]: unknown;
         };
         /** ClassifyRequest */
         ClassifyRequest: {
@@ -1348,6 +1429,17 @@ export interface components {
              */
             max_charge_usd: number;
         };
+        /** ProposedClassification */
+        ProposedClassification: {
+            /** Role Family */
+            role_family?: string | null;
+            /** Confidence */
+            confidence?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Evidence */
+            evidence?: string | null;
+        };
         /** ResolveRequest */
         ResolveRequest: {
             /** Reviewed Apify Console */
@@ -1520,6 +1612,22 @@ export interface components {
             sources: components["schemas"]["SourceProgress"][];
             /** Jobs */
             jobs?: components["schemas"]["Job"][];
+        };
+        /**
+         * SearchRunList
+         * @description Historial paginado: `truncated` avisa de que hay más páginas además del total.
+         */
+        SearchRunList: {
+            /** Items */
+            items: components["schemas"]["SearchRun"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Truncated */
+            truncated: boolean;
         };
         /** SourceInfo */
         SourceInfo: {
@@ -1726,13 +1834,19 @@ export interface components {
         };
         /**
          * WDCOpportunityList
-         * @description Listado admin: el total cuenta el filtro completo, no solo la página devuelta.
+         * @description Listado admin paginado: el total cuenta el filtro completo; `truncated` avisa de que hay más.
          */
         WDCOpportunityList: {
             /** Items */
             items: components["schemas"]["WDCOpportunityDTO"][];
             /** Total */
             total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Truncated */
+            truncated: boolean;
         };
     };
     responses: never;
@@ -2707,9 +2821,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["ClassificationConfig"];
             };
         };
         responses: {
@@ -2770,7 +2882,10 @@ export interface operations {
     };
     classifications_list_v1_ai_classifications_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
             header?: {
                 authorization?: string;
             };
@@ -2785,7 +2900,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ClassificationList"];
                 };
             };
             /** @description Validation Error */
@@ -2872,6 +2987,7 @@ export interface operations {
             query?: {
                 editorial_status?: string | null;
                 limit?: number;
+                offset?: number;
             };
             header?: {
                 authorization?: string;
@@ -3233,7 +3349,10 @@ export interface operations {
     };
     history_v1_search_runs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
             header?: {
                 authorization?: string;
             };
@@ -3248,7 +3367,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SearchRun"][];
+                    "application/json": components["schemas"]["SearchRunList"];
                 };
             };
             /** @description Validation Error */

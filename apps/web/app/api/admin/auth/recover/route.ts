@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { originBlocked, publicBaseUrl, sessionAvailable } from '../../../../../lib/adminAuth';
+import { jsonObject } from '../../../../../lib/jsonBody';
 import { createLoginLimiter, loginIp } from '../../../../../lib/loginLimit';
 import { adminRole, normalizeEmail, sendRecovery } from '../../../../../lib/supabaseAuth';
 
@@ -13,7 +14,7 @@ const limiter = createLoginLimiter();
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   if (!sessionAvailable()) return Response.json({ detail: 'El acceso al panel no está configurado en este despliegue.' }, { status: 503 });
-  const body = await request.json().catch(() => ({})) as { email?: unknown };
+  const body = await jsonObject(request) as { email?: unknown };
   const email = normalizeEmail(body.email);
   if (email && await adminRole(email)) {
     const ip = loginIp(request.headers);

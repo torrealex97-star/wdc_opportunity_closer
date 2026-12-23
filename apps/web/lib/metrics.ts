@@ -15,6 +15,8 @@ export type Metrics = {
   // null = no se pudo leer (distinto de 0): un hueco no es un cero.
   apify: { cost_usd: number | null; runs: number | null; good_offers: number; cost_per_good: number | null };
   review: { human_decisions: number | null; ai_decisions: number | null; minutes: null };
+  /** La lectura alcanzó el tope de filas: las cifras son parciales y las parciales no se presentan como totales. */
+  truncated: boolean;
 };
 // «Buena» = puntuación ≥ GOOD_SCORE y señal clara de España (la misma vara que el filtro del panel).
 export const isGood = (o: OfferRow) => (o.score ?? 0) >= GOOD_SCORE && o.spain === true;
@@ -22,7 +24,7 @@ const dayKey = (iso: string) => iso.slice(0, 10);
 
 // `runs` null = lectura fallida. `decidedRows`: decisiones tomadas en la ventana sobre CUALQUIER oferta (no solo las vistas en ella);
 // undefined = se deducen de `offers`; null = lectura fallida.
-export function computeMetrics(offers: OfferRow[], runs: RunRow[] | null, now: Date, windowDays = 14, decidedRows?: DecidedRow[] | null): Metrics {
+export function computeMetrics(offers: OfferRow[], runs: RunRow[] | null, now: Date, windowDays = 14, decidedRows?: DecidedRow[] | null, truncated = false): Metrics {
   const days = Array.from({ length: windowDays }, (_, i) => dayKey(new Date(now.getTime() - (windowDays - 1 - i) * 864e5).toISOString()));
   const index = new Map(days.map((d, i) => [d, i]));
   const goodPerDay = Object.fromEntries(days.map(d => [d, 0])) as Record<string, number>;
@@ -45,6 +47,7 @@ export function computeMetrics(offers: OfferRow[], runs: RunRow[] | null, now: D
     apify: runs === null ? { cost_usd: null, runs: null, good_offers: apifyGood, cost_per_good: null } : { cost_usd: Math.round(cost * 100) / 100, runs: runs.length, good_offers: apifyGood, cost_per_good: apifyGood ? Math.round((cost / apifyGood) * 1000) / 1000 : null },
     // Sólo cuenta como humana la decisión de una persona: las de las reglas y la cola automática también son de la máquina.
     review: { human_decisions: decided === null ? null : decided.filter(o => isHumanReviewer(o.reviewed_by)).length, ai_decisions: decided === null ? null : decided.filter(o => o.reviewed_by === 'ai-review').length, minutes: null },
+    truncated,
   };
 }
 
@@ -52,13 +55,14 @@ export async function loadMetrics(now = new Date(), windowDays = 14): Promise<Me
   const since = encodeURIComponent(new Date(now.getTime() - windowDays * 864e5).toISOString());
   const [o, r, d] = await Promise.all([
     pagedRest<Parameters<typeof computeMetrics>[0][number]>(`external_offers?org_id=eq.${ORG}&first_seen_at=gte.${since}&select=source,score,spain,editorial_status,first_seen_at,reviewed_by,reviewed_at`, 'id.asc'),
-    serviceRest(`apify_runs?org_id=eq.${ORG}&started_at=gte.${since}&select=cost_usd,started_at,status&limit=1000`).catch(() => null),
+    pagedRest<RunRow>(`apify_runs?org_id=eq.${ORG}&started_at=gte.${since}&select=cost_usd,started_at,status`, 'id.asc').catch(() => null),
     // Decisiones de la ventana sobre cualquier oferta (también las vistas antes de la ventana).
     pagedRest<{ reviewed_by: string | null; reviewed_at: string | null }>(`external_offers?org_id=eq.${ORG}&reviewed_at=gte.${since}&select=reviewed_by,reviewed_at`, 'id.asc'),
   ]);
   if (!o) return null;
-  const offers = o.rows;
-  const runs = r?.ok ? await r.json().catch(() => null) : null;
-  const decided = d?.rows ?? null;
-  return Array.isArray(offers) ? computeMetrics(offers, Array.isArray(runs) ? runs : null, now, windowDays, Array.isArray(decided) ? decided : null) : null;
+  const truncated = o.truncated || r?.truncated === true || d?.truncated === true;
+  // Una lectura truncada del gasto o de las decisiones queda en «—»: no se suma una página y se presenta como total.
+  const runs = r && !r.truncated ? r.rows : null;
+  const decided = d && !d.truncated ? d.rows : null;
+  return computeMetrics(o.rows, runs, now, windowDays, decided, truncated);
 }

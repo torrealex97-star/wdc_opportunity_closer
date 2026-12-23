@@ -6,7 +6,7 @@ import { countExact, ingest, MAX_CANDIDATES, ORG, type Candidate } from './exter
 import { getSecret } from './integrations';
 import { budgetLimitUsd } from './paidBudget';
 import { usd } from './fmt';
-import { serviceRest } from './supabaseAuth';
+import { pagedRest, serviceRest } from './supabaseAuth';
 import { activeUrls } from './sourceTargetsStore';
 import { TARGET_SOURCES, targetName } from './sourceTargets';
 
@@ -164,10 +164,12 @@ export function windowsFor(template: unknown): readonly number[] {
 // null = no se pudo leer el gasto. Quien lanza una ejecución de pago debe tratarlo como «no se sabe» y NO lanzar.
 export async function monthSpent(): Promise<number | null> {
   const since = new Date(); since.setUTCDate(1); since.setUTCHours(0, 0, 0, 0);
-  const response = await serviceRest(`apify_runs?org_id=eq.${ORG}&started_at=gte.${encodeURIComponent(since.toISOString())}&select=cost_usd,status`);
-  const rows = response.ok ? await response.json().catch(() => null) as Array<{ cost_usd: number | null; status: string }> | null : null;
-  if (!Array.isArray(rows)) return null;
-  return rows.reduce((sum, r) => sum + (r.cost_usd != null ? Number(r.cost_usd) : r.status === 'RUNNING' ? RESERVE_USD : 0), 0);
+  const page = await pagedRest<{ cost_usd: number | null; status: string }>(
+    `apify_runs?org_id=eq.${ORG}&started_at=gte.${encodeURIComponent(since.toISOString())}&select=cost_usd,status`, 'id.asc',
+  ).catch(() => null);
+  // Una lectura truncada no es el gasto total del mes: se trata como desconocida (no se autoriza gasto nuevo).
+  if (!page || page.truncated) return null;
+  return page.rows.reduce((sum, r) => sum + (r.cost_usd != null ? Number(r.cost_usd) : r.status === 'RUNNING' ? RESERVE_USD : 0), 0);
 }
 
 export async function listActors(): Promise<ActorRow[] | null> {

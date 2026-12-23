@@ -135,6 +135,22 @@ def test_review_names_unknown_fields_and_list_reports_filtered_total(api):
     assert 'titulo_inventado' in named.json()['detail']
 
 
+def test_opportunity_list_paginates_and_validates_limit(api):
+    client, _ = api
+    for index in range(3):
+        add(f'Buscamos una closer para la página {index}. Remoto.', identity=f'pagina-{index}')
+    page = client.get('/v1/wdc/opportunities', params={'limit': 2, 'offset': 1})
+    assert page.status_code == 200
+    data = page.json()
+    assert data['total'] == 3 and data['limit'] == 2 and data['offset'] == 1
+    assert data['truncated'] is False and len(data['items']) == 2
+    first = client.get('/v1/wdc/opportunities', params={'limit': 1, 'offset': 0}).json()
+    assert first['truncated'] is True and first['total'] == 3 and len(first['items']) == 1
+    assert client.get('/v1/wdc/opportunities', params={'limit': -1}).status_code == 422
+    assert client.get('/v1/wdc/opportunities', params={'limit': 201}).status_code == 422
+    assert client.get('/v1/wdc/opportunities', params={'offset': -1}).status_code == 422
+
+
 def test_opportunity_status_flows_from_verification_not_classification(api):
     client, _ = api
     add('Buscamos una closer. Remoto.', identity='verificar')

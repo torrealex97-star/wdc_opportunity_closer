@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { createLoginLimiter, loginIp, tooManyAttempts } from '../../../../lib/loginLimit';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { sendWelcomeEmail } from '../../../../lib/email';
 import { authenticateStudent, clearStudentCookies, noStoreJson, operatorPreview, STUDENT_ACCESS, studentCookies, studentSessionAvailable } from '../../../../lib/studentAuth';
@@ -41,7 +42,7 @@ const limiter = createLoginLimiter();
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   if (!studentSessionAvailable()) return Response.json({ detail: 'El acceso de alumnas no está configurado en este despliegue.' }, { status: 503 });
-  const body = await request.json().catch(() => ({})) as { email?: unknown; password?: unknown };
+  const body = await jsonObject(request) as { email?: unknown; password?: unknown };
   const email = normalizeEmail(body.email), password = typeof body.password === 'string' ? body.password : '';
   const invalid = Response.json({ detail: 'Email o contraseña incorrectos.' }, { status: 401 });
   if (!email || !password || password.length > 200) return invalid;

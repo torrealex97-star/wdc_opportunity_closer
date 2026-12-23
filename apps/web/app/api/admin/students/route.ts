@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, publicBaseUrl, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { addStudents, inviteStudent, listStudents, removeStudent, sendStudentAccess, setStudentStatus } from '../../../../lib/students';
 import { listOrgApplicationStatuses } from '../../../../lib/applications';
 import { periodDays, readActivity, summarize, type ActivityRow } from '../../../../lib/studentActivity';
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const { auth, error } = await gate(request, true);
   if (error) return error;
-  const body = await request.json().catch(() => ({})) as { email?: unknown; emails?: unknown; action?: unknown; id?: unknown };
+  const body = await jsonObject(request) as { email?: unknown; emails?: unknown; action?: unknown; id?: unknown };
   // «Enviar acceso» a una alumna que ya está en la lista (crea el usuario de Auth si falta y manda el enlace).
   if (body.action === 'send_access') {
     if (typeof body.id !== 'string') return Response.json({ detail: 'Falta la alumna.' }, { status: 422 });
@@ -79,7 +80,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const { auth, error } = await gate(request, true);
   if (error) return error;
-  const body = await request.json().catch(() => ({})) as { id?: unknown; status?: unknown };
+  const body = await jsonObject(request) as { id?: unknown; status?: unknown };
   return typeof body.id === 'string' && typeof body.status === 'string' && await setStudentStatus(body.id, body.status) ? reply(auth!, { ok: true }) : Response.json({ detail: 'Alumna o estado no válidos.' }, { status: 422 });
 }
 export async function DELETE(request: NextRequest) {

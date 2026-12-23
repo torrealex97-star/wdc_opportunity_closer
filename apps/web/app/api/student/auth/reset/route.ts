@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { originBlocked } from '../../../../../lib/adminAuth';
+import { jsonObject } from '../../../../../lib/jsonBody';
 import { studentSessionAvailable } from '../../../../../lib/studentAuth';
 import { setPassword, userFromToken } from '../../../../../lib/supabaseAuth';
 import { studentByEmail } from '../../../../../lib/students';
@@ -12,7 +13,7 @@ const MIN_PASSWORD = 10;
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   if (!studentSessionAvailable()) return Response.json({ detail: 'El acceso de alumnas no está configurado en este despliegue.' }, { status: 503 });
-  const body = await request.json().catch(() => ({})) as { access_token?: unknown; password?: unknown };
+  const body = await jsonObject(request) as { access_token?: unknown; password?: unknown };
   const token = typeof body.access_token === 'string' ? body.access_token : '', password = typeof body.password === 'string' ? body.password : '';
   if (password.length < MIN_PASSWORD || password.length > 200) return Response.json({ detail: `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.` }, { status: 422 });
   const user = token ? await userFromToken(token) : null;

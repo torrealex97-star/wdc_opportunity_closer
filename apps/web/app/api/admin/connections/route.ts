@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { deleteConnection, isProvider, listConnections, PROVIDERS, saveConnection, SPEND_PROBES, testConnection } from '../../../../lib/integrations';
 
 export const dynamic = 'force-dynamic';
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   const { auth, error } = await gate(request, true);
   if (error) return error;
-  const body = await request.json().catch(() => ({})) as { provider?: unknown; secret?: unknown };
+  const body = await jsonObject(request) as { provider?: unknown; secret?: unknown };
   const secret = typeof body.secret === 'string' ? body.secret.trim() : '';
   if (!isProvider(body.provider)) return Response.json({ detail: 'Proveedor no válido.' }, { status: 422 });
   if (secret.length < 8 || secret.length > 400 || /\s/.test(secret)) return Response.json({ detail: 'La clave no parece válida.' }, { status: 422 });
@@ -65,7 +66,7 @@ export async function PUT(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const { auth, error } = await gate(request, false);
   if (error) return error;
-  const body = await request.json().catch(() => ({})) as { provider?: unknown };
+  const body = await jsonObject(request) as { provider?: unknown };
   if (!isProvider(body.provider)) return Response.json({ detail: 'Proveedor no válido.' }, { status: 422 });
   // Las pruebas de Bright Data, ZenRows y ScrapingBee hacen una petición real y se cobran: solo el
   // propietario puede lanzarlas, igual que «Probar ruta» en Fuentes.

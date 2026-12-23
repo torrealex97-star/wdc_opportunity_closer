@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .connectors import USER_AGENT
@@ -91,9 +91,12 @@ class WDCOpportunityDTO(BaseModel):
 
 
 class WDCOpportunityList(BaseModel):
-    """Listado admin: el total cuenta el filtro completo, no solo la página devuelta."""
+    """Listado admin paginado: el total cuenta el filtro completo; `truncated` avisa de que hay más."""
     items: list[WDCOpportunityDTO]
     total: int
+    limit: int
+    offset: int
+    truncated: bool
 
 
 class StudentOpportunityDTO(BaseModel):
@@ -329,16 +332,16 @@ def _attribution(db, organization: str, job_id: str) -> list[dict]:
 
 
 @router.get('/opportunities', response_model=WDCOpportunityList)
-def list_opportunities(editorial_status: str | None = None, limit: int = 50):
-    """Admin: listado de WDCOpportunities con estado derivado y trazabilidad mínima."""
+def list_opportunities(editorial_status: str | None = None, limit: int = Query(50, ge=1, le=200),
+                       offset: int = Query(0, ge=0)):
+    """Admin: listado paginado de WDCOpportunities con estado derivado y trazabilidad mínima."""
     organization = org()
     where = 'WHERE org_id=?' + (' AND editorial_status=?' if editorial_status else '')
-    query = f'SELECT * FROM opportunities {where} ORDER BY updated_at DESC LIMIT ?'
-    params = [organization] + ([editorial_status] if editorial_status else []) + [min(limit, 200)]
+    query = f'SELECT * FROM opportunities {where} ORDER BY updated_at DESC LIMIT ? OFFSET ?'
+    base = [organization] + ([editorial_status] if editorial_status else [])
     with connect() as db:
-        total = db.execute(f'SELECT count(*) FROM opportunities {where}',
-                           params[:-1]).fetchone()[0]
-        rows = db.execute(query, params).fetchall()
+        total = db.execute(f'SELECT count(*) FROM opportunities {where}', base).fetchone()[0]
+        rows = db.execute(query, [*base, limit, offset]).fetchall()
         items = []
         for row in rows:
             version = _current_version(db, organization, row)
@@ -346,7 +349,8 @@ def list_opportunities(editorial_status: str | None = None, limit: int = 50):
                                      (organization, row['job_id'])).fetchone()
             job = _job_snapshot(db, organization, row['job_id'])
             items.append(admin_dto(organization, row, version, eligibility, job or {}).model_dump())
-    return {'items': items, 'total': total}
+    return {'items': items, 'total': total, 'limit': limit, 'offset': offset,
+            'truncated': offset + len(items) < total}
 
 
 def _build_admin_response(db, organization: str, opportunity_id: str) -> dict:

@@ -72,6 +72,15 @@ class SearchRun(BaseModel):
     jobs: list[Job] = Field(default_factory=list)
 
 
+class SearchRunList(BaseModel):
+    """Historial paginado: `truncated` avisa de que hay más páginas además del total."""
+    items: list[SearchRun]
+    total: int
+    limit: int
+    offset: int
+    truncated: bool
+
+
 class ExportRequest(BaseModel):
     run_id: str
     job_ids: list[str] = Field(min_length=1, max_length=500)

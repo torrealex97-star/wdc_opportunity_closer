@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, publicBaseUrl, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { collectAll, type ApiProvider } from '../../../../lib/collectors';
 import { getSecret, listConnections } from '../../../../lib/integrations';
 import { ingest, recordSpend, routeOrders, runsThisMonth, setSourceRouteOrder } from '../../../../lib/external';
@@ -139,7 +140,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const body = await request.json().catch(() => ({})) as { source?: unknown; order?: unknown };
+  const body = await jsonObject(request) as { source?: unknown; order?: unknown };
   const { auth, error } = await gate(request, true);
   if (error) return error;
   if (typeof body.source !== 'string' || !Array.isArray(body.order)) return Response.json({ detail: 'Indica la fuente y el orden de sus vías.' }, { status: 422 });
@@ -158,7 +159,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => ({})) as { action?: unknown; source?: unknown; route?: unknown; url?: unknown };
+  const body = await jsonObject(request) as { action?: unknown; source?: unknown; route?: unknown; url?: unknown };
   const { auth, error } = await gate(request, true);
   if (error) return error;
   if (body.action !== 'test' || typeof body.source !== 'string' || typeof body.route !== 'string') return Response.json({ detail: 'Acción no válida.' }, { status: 422 });

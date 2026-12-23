@@ -13,6 +13,8 @@ import type { components } from '../../../packages/contracts/api';
 
 type Query = components['schemas']['SearchQuery'];
 type Run = components['schemas']['SearchRun'];
+type RunList = components['schemas']['SearchRunList'];
+const HISTORY_LIMIT = 20;
 type Job = components['schemas']['Job'];
 type Config = components['schemas']['Configuration'];
 type Saved = components['schemas']['SavedSearch'];
@@ -43,6 +45,8 @@ export default function Workspace() {
   const [query, setQuery] = useState<Query>(defaults);
   const [run, setRun] = useState<Run | null>(null);
   const [history, setHistory] = useState<Run[]>([]);
+  const [historyTotal, setHistoryTotal] = useState<number | null>(null);
+  const [historyOffset, setHistoryOffset] = useState(0);
   const [saved, setSaved] = useState<Saved[]>([]);
   const [tab, setTab] = useState<'search' | 'history' | 'sources' | 'classifications' | 'review'>('search');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -58,9 +62,14 @@ export default function Workspace() {
   const dialog = useRef<HTMLDialogElement>(null);
   const pollFailures = useRef(0);
 
+  function loadHistory(nextOffset = historyOffset) {
+    return api<RunList>(`search-runs?limit=${HISTORY_LIMIT}&offset=${nextOffset}`).then(h => {
+      setHistory(h.items); setHistoryTotal(h.total); setHistoryOffset(nextOffset); return h;
+    });
+  }
   useEffect(() => {
-    Promise.all([api<Config>('config'), api<Run[]>('search-runs'), api<Saved[]>('saved-searches')])
-      .then(([c, h, s]) => { setConfig(c); setQuery(old => ({ ...old, sources: c.sources.filter(source => source.available).map(source => source.code) })); setHistory(h); setSaved(s); })
+    Promise.all([api<Config>('config'), api<RunList>(`search-runs?limit=${HISTORY_LIMIT}&offset=0`), api<Saved[]>('saved-searches')])
+      .then(([c, h, s]) => { setConfig(c); setQuery(old => ({ ...old, sources: c.sources.filter(source => source.available).map(source => source.code) })); setHistory(h.items); setHistoryTotal(h.total); setHistoryOffset(0); setSaved(s); })
       .catch(e => setError(e.message));
   }, []);
   useEffect(() => {
@@ -74,7 +83,7 @@ export default function Workspace() {
         setRun(current);
         pollFailures.current = 0;
         if (active(current)) timer = setTimeout(poll, 1500);
-        else api<Run[]>('search-runs').then(h => { if (!stopped) setHistory(h); }).catch(() => {});
+        else api<RunList>(`search-runs?limit=${HISTORY_LIMIT}&offset=0`).then(h => { if (!stopped) { setHistory(h.items); setHistoryTotal(h.total); setHistoryOffset(0); } }).catch(() => {});
       } catch (e) {
         if (stopped) return;
         pollFailures.current += 1;
@@ -146,7 +155,7 @@ export default function Workspace() {
       <div className="workspace-label">ESPACIO DEL EQUIPO</div>
       <nav aria-label="Navegación principal">
         <button className={tab === 'search' ? 'nav active' : 'nav'} onClick={() => setTab('search')}><Compass size={18} /> Oportunidades <span className="nav-dot" /></button>
-        <button className={tab === 'history' ? 'nav active' : 'nav'} onClick={() => { setTab('history'); api<Run[]>('search-runs').then(setHistory).catch(e => setError(e.message)); }}><Clock3 size={18} /> Historial</button>
+        <button className={tab === 'history' ? 'nav active' : 'nav'} onClick={() => { setTab('history'); loadHistory(historyOffset).catch(e => setError(e.message)); }}><Clock3 size={18} /> Historial</button>
         <button className={tab === 'sources' ? 'nav active' : 'nav'} onClick={() => setTab('sources')}><Layers3 size={18} /> Red de oportunidades</button>
         <button className={tab === 'classifications' ? 'nav active' : 'nav'} onClick={() => setTab('classifications')}><BrainCircuit size={18} /> Clasificaciones IA</button>
         <button className={tab === 'review' ? 'nav active' : 'nav'} onClick={() => setTab('review')}><FileCheck2 size={18} /> Revisión</button>
@@ -195,7 +204,14 @@ export default function Workspace() {
             {selected.size > 0 && <div className="selection-bar"><strong><CheckCheck size={18} />{selected.size} seleccionadas</strong><div><button onClick={() => copyJobs(jobs.filter(j => selected.has(j.id)))}><Copy size={15} />Copiar</button>{(['csv', 'xlsx', 'json'] as const).map(format => <button disabled={exporting} key={format} onClick={() => exportJobs(format)}><ArrowDownToLine size={15} />{format.toUpperCase()}</button>)}</div></div>}
           </section><p className="footnote"><CircleHelp size={14} /> El encaje es orientativo. Revisa requisitos y condiciones en la oferta original antes de compartirla.</p>
         </>}
-        {tab === 'history' && <section className="history-list">{!history.length ? <div className="empty"><Clock3 size={32} /><h3>Todavía no hay búsquedas.</h3><p>Tu historial se guarda en este ordenador.</p><button className="primary" onClick={() => setTab('search')}>Buscar oportunidades</button></div> : history.map(h => <button key={h.id} className="history-row" onClick={() => openRun(h.id)}><span className="history-symbol"><Search size={20} /></span><span><strong>{roles[h.query.role || 'sales']}</strong><small>{date(h.created_at)} · {h.query.market === 'any' ? 'Todos los mercados' : h.query.market} · Últimos {h.query.days} días</small></span><span className="history-status">{statuses[h.status]}</span><ChevronRight size={18} /></button>)}</section>}
+        {tab === 'history' && <section className="history-list">{historyTotal !== null && historyTotal > 0 && <div className="source-actions" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <span className="card-meta" role="status" data-testid="history-range">Mostrando {history.length ? historyOffset + 1 : 0}–{historyOffset + history.length} de {historyTotal}{historyTotal > history.length ? ' · hay más: usa Anterior/Siguiente' : ''}.</span>
+          <span style={{ display: 'flex', gap: 8 }}>
+            <button disabled={historyOffset === 0} onClick={() => loadHistory(Math.max(0, historyOffset - HISTORY_LIMIT)).catch(e => setError(e.message))}>Anterior</button>
+            <button disabled={historyOffset + history.length >= historyTotal} onClick={() => loadHistory(historyOffset + HISTORY_LIMIT).catch(e => setError(e.message))}>Siguiente</button>
+          </span>
+        </div>}
+        {historyTotal === null ? (error ? null : <p className="muted" role="status"><LoaderCircle size={14} className="spin" /> Cargando historial…</p>) : historyTotal === 0 ? <div className="empty"><Clock3 size={32} /><h3>Todavía no hay búsquedas.</h3><p>Tu historial se guarda en este ordenador.</p><button className="primary" onClick={() => setTab('search')}>Buscar oportunidades</button></div> : history.map(h => <button key={h.id} className="history-row" onClick={() => openRun(h.id)}><span className="history-symbol"><Search size={20} /></span><span><strong>{roles[h.query.role || 'sales']}</strong><small>{date(h.created_at)} · {h.query.market === 'any' ? 'Todos los mercados' : h.query.market} · Últimos {h.query.days} días</small></span><span className="history-status">{statuses[h.status]}</span><ChevronRight size={18} /></button>)}</section>}
         {tab === 'sources' && config && <Sources config={config} onRefresh={async () => { const next = await api<Config>('config'); setConfig(next); setQuery(old => ({ ...old, sources: [...new Set([...(old.sources || []), ...next.sources.filter(s => s.available && !config.sources.some(previous => previous.code === s.code && previous.available)).map(s => s.code)])].filter(code => next.sources.some(s => s.code === code && s.available)) })); }} />}
         {tab === 'classifications' && <ClassificationsPanel />}
         {tab === 'review' && <ReviewPanel />}

@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { originBlocked, publicBaseUrl } from '../../../../../lib/adminAuth';
+import { jsonObject } from '../../../../../lib/jsonBody';
 import { sendStudentAccessEmail } from '../../../../../lib/email';
 import { createLoginLimiter, loginIp } from '../../../../../lib/loginLimit';
 import { studentSessionAvailable } from '../../../../../lib/studentAuth';
@@ -19,7 +20,7 @@ const MESSAGE = 'Si el email tiene acceso, recibirás un enlace para crear una c
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   if (!studentSessionAvailable()) return Response.json({ detail: 'El acceso de alumnas no está configurado en este despliegue.' }, { status: 503 });
-  const body = await request.json().catch(() => ({})) as { email?: unknown };
+  const body = await jsonObject(request) as { email?: unknown };
   const email = normalizeEmail(body.email);
   const row = email ? await studentByEmail(email) : null;
   if (email && row && row.status !== 'paused') {

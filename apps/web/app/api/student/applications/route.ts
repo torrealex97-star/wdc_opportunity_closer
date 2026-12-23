@@ -1,4 +1,5 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { noStoreJson, studentGate } from '../../../../lib/studentAuth';
 import { getAppProfile } from '../../../../lib/applicationProfile';
 import { buildCopyData, deleteApplication, listApplications, prepareApplication, updateApplication } from '../../../../lib/applications';
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const gate = await studentGate(request, { write: true });
   if (gate.kind === 'error') return gate.response;
-  const body = await request.json().catch(() => ({})) as { offer_id?: unknown };
+  const body = await jsonObject(request) as { offer_id?: unknown };
   const out = await prepareApplication(gate.auth.student.user_id, body.offer_id);
   return out.ok ? noStoreJson({ ok: true, created: out.created, application: out.application }, out.created ? 201 : 200, gate.auth.setCookies) : Response.json({ detail: out.detail }, { status: out.status });
 }
@@ -31,7 +32,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const gate = await studentGate(request, { write: true });
   if (gate.kind === 'error') return gate.response;
-  const body = await request.json().catch(() => ({})) as { id?: unknown; status?: unknown; cover_message?: unknown; notes?: unknown };
+  const body = await jsonObject(request) as { id?: unknown; status?: unknown; cover_message?: unknown; notes?: unknown };
   const out = await updateApplication(gate.auth.student.user_id, body.id, { status: body.status, cover_message: body.cover_message, notes: body.notes });
   return out.ok ? noStoreJson({ ok: true, application: out.application }, 200, gate.auth.setCookies) : Response.json({ detail: out.detail }, { status: out.status });
 }

@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { originBlocked } from '../../../../../../lib/adminAuth';
+import { jsonObject } from '../../../../../../lib/jsonBody';
 import { noStoreJson, studentGate } from '../../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../../lib/students';
 import { recordVoiceUsage } from '../../../../../../lib/voiceUsage';
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
   const auth = gate.auth;
   const row = await studentByEmail(auth.student.email);
   if (!row) return noStoreJson({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403, auth.setCookies);
-  const body = await request.json().catch(() => ({})) as { ticket?: unknown; failed?: unknown };
+  const body = await jsonObject(request) as { ticket?: unknown; failed?: unknown };
   const ticket = typeof body.ticket === 'string' ? verifyTicket(body.ticket) : null;
   if (!ticket || ticket.sid !== row.id) return noStoreJson({ detail: 'Boleto no válido.' }, 422, auth.setCookies);
   // `failed` lo declara el navegador: sirve para el mensaje de la alumna, pero NO alimenta la cascada (una alumna no puede pausar el proveedor de todas).

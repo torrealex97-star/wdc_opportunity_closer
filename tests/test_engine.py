@@ -109,7 +109,7 @@ def create(client, query=None, key="test-request-001"):
 
 def test_auth_and_empty_state(client):
     assert client.get("/v1/config", headers={"Authorization": ""}).status_code == 401
-    assert client.get("/v1/search-runs").json() == []
+    assert client.get("/v1/search-runs").json()["items"] == []
     assert client.get("/v1/config").json()["mode"] == "local"
     # 22 públicas + 2 JobToday (cobertura A2) + FreeHire (capa FREE de SPEC-002, disponible sin configurar)
     # + WeRemoto (conector propio, sesión 266).
@@ -186,9 +186,23 @@ def test_cross_org_reads_writes_exports_are_denied(client, candidate, monkeypatc
     assert client.get(f'/v1/search-runs/{run["id"]}').status_code == 404
     assert client.patch(f'/v1/jobs/{job["id"]}/star', json={"starred": True}).status_code == 404
     assert client.post("/v1/exports", json={"run_id": run["id"], "job_ids": [job["id"]], "format": "json"}).status_code == 404
-    assert client.get("/v1/search-runs").json() == []
+    assert client.get("/v1/search-runs").json()["items"] == []
     with connect() as db, pytest.raises(sqlite3.IntegrityError):
         db.execute("INSERT INTO search_results VALUES(?,?,?,?)", ("org-b", run["id"], job["id"], "{}"))
+
+
+def test_search_runs_paginate_and_validate_params(client):
+    for index in range(3):
+        create(client, key=f'page-search-{index}')
+    page = client.get('/v1/search-runs', params={'limit': 2, 'offset': 0})
+    assert page.status_code == 200
+    data = page.json()
+    assert data['total'] == 3 and data['limit'] == 2 and data['offset'] == 0
+    assert data['truncated'] is True and len(data['items']) == 2
+    last = client.get('/v1/search-runs', params={'limit': 2, 'offset': 2}).json()
+    assert last['total'] == 3 and last['truncated'] is False and len(last['items']) == 1
+    assert client.get('/v1/search-runs', params={'limit': 0}).status_code == 422
+    assert client.get('/v1/search-runs', params={'offset': -1}).status_code == 422
 
 
 def test_strict_filters_do_not_invent_eligibility(candidate):

@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { originBlocked } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { callModel, hasModelKey, providerFailure, resolveModel } from '../../../../lib/aiProvider';
 import { clientIp, createTurnBudget } from '../../../../lib/practiceBudget';
 import { hostAllowed } from '../../../../lib/urlGuard';
@@ -252,7 +253,7 @@ export async function POST(request: NextRequest) {
       if (!labeled.ok) return Response.json({ detail: labeled.detail }, { status: 422, headers: noStore });
       return Response.json({ transcript: labeled.transcript, source: 'audio' }, { headers: noStore });
     }
-    const body = await request.json().catch(() => ({})) as { url?: unknown; text?: unknown };
+    const body = await jsonObject(request) as { url?: unknown; text?: unknown };
     if (!(await hasModelKey())) return providerFailure('missing_key', 'La revisión de llamadas');
     let raw: string;
     let source: 'texto' | 'enlace';
