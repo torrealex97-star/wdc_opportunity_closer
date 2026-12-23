@@ -169,8 +169,9 @@ async function status(db) {
     assert.equal(body.writes, 3 + latidos, 'su fila de run, la final, la del registro y un latido por fase');
     assert.equal(body.write_allowance.charged, 3 + latidos);
     assert.equal(body.write_allowance.month, new Date().toISOString().slice(0, 7));
-    // El `INSERT OR IGNORE` del esquema no cuenta como fila escrita: el esquema no gasta cuota.
-    assert.equal(db.log.filter(entry => /INSERT OR IGNORE INTO schema_version/.test(entry.sql)).length, 1);
+    // Los `INSERT OR IGNORE` del esquema (versión 1 y el marcador de la fuente del catálogo) no
+    // cuentan como fila escrita: el esquema no gasta cuota.
+    assert.equal(db.log.filter(entry => /INSERT OR IGNORE INTO schema_version/.test(entry.sql)).length, 2);
   } finally {
     globalThis.fetch = realFetch;
   }

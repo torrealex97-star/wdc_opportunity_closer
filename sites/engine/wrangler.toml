@@ -1,0 +1,47 @@
+# Despliegue del motor en la cuenta PROPIA de Cloudflare (ADR-018).
+#
+# Configuración versionada que usan el workflow «Engine deploy» (`workflow_dispatch`) y
+# `npx wrangler deploy` en local. Solo lleva bindings públicos (D1 y variables del plan); los
+# secretos (`ADMIN_TOKEN`, `COLLECT_TOKEN`) se ponen con `wrangler secret put` y no van aquí.
+# Para otra cuenta, la plantilla está en `wrangler.example.toml`. El despliegue gestionado
+# (Freebuff Sites) sigue usando `deploy-manifest.json` y no se toca.
+name = "closer-engine"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+
+[observability]
+enabled = true
+
+[vars]
+# Techo de subrequests por invocación que admite el PLAN: 50 en el gratuito y 1.000 en Workers
+# Paid. El motor lo respeta (nunca pide más) y lo publica en /api/status (`subrequests.ceiling`).
+# OJO: el despliegue gestionado (dejar el manifiesto de Sites) sigue en el plan gratuito y NO
+# lleva esta variable: allí el defecto es 50 y no se toca.
+# Workers Paid (5 $/mes): el techo de subrequests por invocación es 1.000 y se activa aquí.
+SUBREQUEST_LIMIT = "1000"
+MAX_SUBREQUESTS = "1000"
+# Guardián de cuota: este Worker corre en Workers Paid (5 $/mes), así que el techo es el del plan
+# de pago (50 M de filas escritas al mes) y SIN freno diario (`0`), porque el plan de pago no tiene
+# tope diario. El margen del 15 % se conserva en el código: el motor se para en 42,5 M/mes.
+# Antes esta copia llevaba 3 M/mes y 85.000/día (topes del plan gratuito): con eso el motor se
+# pausaba a las 72.250 filas escritas en un día aunque el plan de pago no lo limite.
+WRITE_ALLOWANCE_MONTH = "50000000"
+WRITE_ALLOWANCE_DAY = "0"
+WRITE_GUARD_RATIO = "0.85"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "closer-engine"
+database_id = "cb5ffe32-c55c-4cc4-bffc-bafefd582d60"
+
+# La recogida la dispara el PROPIO Worker cada 6 h (2026-12-10). El cron de GitHub no sirve de
+# garantía: medido, `schedule` corrió 1 vez el 12-09 y 1 vez el 12-10 en vez de 4 al día, y a horas
+# que no son las del cron (11:41Z y 03:20Z). El Worker ya tiene manejador `scheduled` (corre
+# `runCollection`, que respeta el intervalo de 6 h y el lease: si otra pasada está en vuelo, se salta
+# en vez de duplicarla), así que el disparador es de Cloudflare y no depende de GitHub.
+# El workflow `engine-collect` se queda como disparador manual y como sitio donde se ve el 80 %.
+[triggers]
+crons = ["23 */6 * * *"]
+
+# Los secretos NO van aquí: `npx wrangler secret put ADMIN_TOKEN` y `... COLLECT_TOKEN`.
+# `ADMIN_TOKEN` es el que la web usa como `CAREER_ADMIN_TOKEN`; se rota en el mismo corte.
