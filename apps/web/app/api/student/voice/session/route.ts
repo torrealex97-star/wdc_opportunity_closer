@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { originBlocked } from '../../../../../lib/adminAuth';
 import { noStoreJson, studentGate } from '../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../lib/students';
 import { voiceStatus } from '../../../../../lib/voice';
@@ -21,11 +22,10 @@ export const runtime = 'nodejs';
 // sano; devuelve la URL firmada, el guion del personaje y un boleto firmado. Si algo falla, `fallback: 'browser'` dice a la interfaz que siga
 // con la voz del navegador (siempre hay una vía): nunca se deja a la alumna sin sala.
 export async function POST(request: NextRequest) {
-  const gate = await studentGate(request);
-  if (gate.kind === 'error') return gate.response;
-  if (gate.kind === 'preview') return noStoreJson({ preview: true, detail: 'La llamada de voz no está disponible en la vista previa.', reason: 'preview', fallback: 'browser' }, 403);
-  const auth = gate.auth;
-  const reply = (body: unknown, status = 200) => noStoreJson(body, status, auth.setCookies);
+  if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
+  const auth = await authenticateStudent(request);
+  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
+  const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return reply({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403);
   const body = await request.json().catch(() => ({})) as { scenario_id?: unknown };

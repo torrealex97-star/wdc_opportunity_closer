@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { originBlocked } from '../../../../../../lib/adminAuth';
 import { noStoreJson, studentGate } from '../../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../../lib/students';
 import { recordVoiceUsage } from '../../../../../../lib/voiceUsage';
@@ -12,10 +13,10 @@ export const runtime = 'nodejs';
 // Cierra la conversación y anota el consumo. Los segundos salen del reloj del servidor desde el boleto firmado al abrir: el navegador no
 // declara cuánto ha gastado. Un cierre repetido no vuelve a cobrar (voice_sessions.closed_at).
 export async function POST(request: NextRequest) {
-  const gate = await studentGate(request);
-  if (gate.kind === 'error') return gate.response;
-  if (gate.kind === 'preview') return noStoreJson({ recorded_seconds: 0, preview: true });
-  const auth = gate.auth;
+  if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
+  const auth = await authenticateStudent(request);
+  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
+  const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return noStoreJson({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403, auth.setCookies);
   const body = await request.json().catch(() => ({})) as { ticket?: unknown; failed?: unknown };
