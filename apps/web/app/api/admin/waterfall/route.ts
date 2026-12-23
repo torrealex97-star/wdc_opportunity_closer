@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { tavilyMaxSearches } from '../../../../lib/tavilyCollect';
 import { feedLimit, feedMaxSearches } from '../../../../lib/brightdataFeedRun';
 import { apifyToken, listActors, monthSpent } from '../../../../lib/apify';
@@ -111,7 +112,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => ({})) as { qualified_per_day?: unknown };
+  const body = await jsonObject(request) as { qualified_per_day?: unknown };
   const { auth, error } = await gate(request, true);
   if (error) return error;
   const saved = await writeTarget(body.qualified_per_day, auth!.admin.email);

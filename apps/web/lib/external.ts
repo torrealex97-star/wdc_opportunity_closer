@@ -500,7 +500,9 @@ export async function countsByStatus(): Promise<Record<string, number> | null> {
   const out: Record<string, number> = {};
   const results = await Promise.all(STATUSES.map(async st => {
     const r = await serviceRest(`external_offers?${[...pageFilters({ status: st }), 'select=id', 'limit=1'].join('&')}`, { headers: { Prefer: 'count=exact' } });
-    return [st, r.ok ? Number((r.headers.get('content-range') ?? '').split('/')[1]) || 0 : null] as const;
+    const raw = r.headers.get('content-range')?.split('/')[1];
+    // Un Content-Range ausente o inválido no demuestra cero: el recuento es desconocido (null).
+    return [st, r.ok && raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : null] as const;
   }));
   for (const [st, n] of results) { if (n === null) return null; if (n) out[st] = n; }
   return out;

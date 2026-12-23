@@ -15,6 +15,7 @@ const ROLES: readonly string[] = ROLE_EVAL_ORDER;
 const ROLE_LABEL: Record<string, string> = ROLE_LABELS;
 const UNSPECIFIED = 'No especificado';
 const FILTERS = ['', 'draft', 'needs_review', 'approved', 'published', 'withdrawn'] as const;
+const PAGE_SIZE = 20;
 
 type NextStep = { action: string; label: string; destination_label?: string; destination_domain?: string | null; requires_account?: boolean | null; enabled: boolean; disabled_reason?: string };
 type Payload = {
@@ -42,7 +43,8 @@ const tag = (status: string) => ({ draft: 'source-tag', needs_review: 'review-ta
 
 export default function ReviewPanel() {
   const [items, setItems] = useState<Item[]>([]);
-  const [total, setTotal] = useState(0);
+  const [total, setTotal] = useState<number | null>(null);
+  const [offset, setOffset] = useState(0);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -52,15 +54,17 @@ export default function ReviewPanel() {
   const [verifying, setVerifying] = useState(false);
   const [verification, setVerification] = useState<Verification | null>(null);
 
-  function refresh(status: (typeof FILTERS)[number] = filter) {
-    setBusy(true);
-    fetch(`/api/backend/wdc/opportunities${status ? `?editorial_status=${status}` : ''}`)
+  function refresh(status: (typeof FILTERS)[number] = filter, nextOffset = offset) {
+    setBusy(true); setTotal(null);
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(nextOffset) });
+    if (status) params.set('editorial_status', status);
+    fetch(`/api/backend/wdc/opportunities?${params}`)
       .then(r => { if (!r.ok) throw new Error('No se pudo cargar el listado'); return r.json(); })
-      .then((d: { items: Item[]; total: number }) => { setItems(d.items); setTotal(d.total); setError(''); })
-      .catch(e => setError((e as Error).message))
+      .then((d: { items: Item[]; total: number }) => { setItems(d.items); setTotal(d.total); setOffset(nextOffset); setError(''); })
+      .catch(e => { setItems([]); setTotal(null); setError((e as Error).message); })
       .finally(() => setBusy(false));
   }
-  useEffect(() => { refresh(filter); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [filter]);
+  useEffect(() => { refresh(filter, 0); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [filter]);
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(''), 4000); return () => clearTimeout(t); }, [notice]);
 
   async function open(item: Item) {
@@ -102,17 +106,24 @@ export default function ReviewPanel() {
     {error && <div className="alert error" role="alert">{error}</div>}
     {notice && <div className="toast" role="status"><Check size={16} />{notice}</div>}
     <div className="run-progress classification-summary">
-      <strong>Revisión editorial <span className="muted">· {total} oportunidades totales</span></strong>
+      <strong>Revisión editorial <span className="muted">· {total ?? '—'} oportunidades totales</span></strong>
       <span className="muted">Aprobar o publicar es siempre una decisión humana; el borrador nunca se publica solo.</span>
       <div className="source-actions">
         <label className="result-search" style={{ maxWidth: 200 }}><select aria-label="Filtrar por estado editorial" value={filter} onChange={e => setFilter(e.target.value as typeof filter)}>
           {FILTERS.map(f => <option key={f} value={f}>{f ? offerStateLabel(f) : 'Todos los estados'}</option>)}
         </select></label>
-        <button disabled={busy} onClick={() => refresh()}><RefreshCcw size={15} /> Actualizar</button>
+        <button disabled={busy} onClick={() => refresh(filter, offset)}><RefreshCcw size={15} /> Actualizar</button>
       </div>
     </div>
+    {total !== null && <div className="source-actions" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+      <span className="card-meta" role="status" data-testid="review-range">Mostrando {items.length ? offset + 1 : 0}–{offset + items.length} de {total}{total > items.length ? ' · hay más: usa Anterior/Siguiente' : ''}.</span>
+      <span style={{ display: 'flex', gap: 8 }}>
+        <button disabled={busy || offset === 0} onClick={() => refresh(filter, Math.max(0, offset - PAGE_SIZE))}>Anterior</button>
+        <button disabled={busy || offset + items.length >= total} onClick={() => refresh(filter, offset + PAGE_SIZE)}>Siguiente</button>
+      </span>
+    </div>}
     {busy && <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando…</p>}
-    {!busy && !items.length ? <div className="empty"><Eye size={32} strokeWidth={1.3} /><h3>Nada que revisar con este filtro.</h3><p>Cada oferta importada llega aquí como borrador literal del anuncio original, sin textos inventados.</p></div> :
+    {!busy && !error && !items.length ? <div className="empty"><Eye size={32} strokeWidth={1.3} /><h3>Nada que revisar con este filtro.</h3><p>Cada oferta importada llega aquí como borrador literal del anuncio original, sin textos inventados.</p></div> :
       !busy && <div className="job-list">{items.map(item => <article className="job-row" key={item.id}>
         <div className="company-monogram" aria-hidden="true">{(item.job_snapshot.company || '??').slice(0, 2).toUpperCase()}</div>
         <div className="job-info">

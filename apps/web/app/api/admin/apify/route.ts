@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, publicBaseUrl, withCookies } from '../../../../lib/adminAuth';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { ACTOR_RE, apifyToken, fetchSchema, harvestPending, listActors, listRuns, monthSpent, PRESETS } from '../../../../lib/apify';
 import { readBudget, writeBudget } from '../../../../lib/paidBudget';
 import { approvedBySource, ORG, SOURCE_RE } from '../../../../lib/external';
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+  const body = await jsonObject(request);
   const action = body.action;
   const { auth, error } = await gate(request, action !== 'harvest' && action !== 'find_replacements');
   if (error) return error;

@@ -6,7 +6,7 @@ import { TIER_LABEL, type Tier } from '../lib/sourceTiers';
 // Métricas de los últimos 14 días. Reglas de `dashboard-design`: sin dato = «—» con su causa, error ≠ vacío (con reintentar),
 // gráfico con eje en 0, etiquetas directas, colores solo por tokens, y tabla alternativa al gráfico.
 type Metrics = { perTier: Array<{ tier: Tier; total: number; good: number }>; days: string[]; goodPerDay: Record<string, number>; perSource: Array<{ source: string; total: number; good: number; approved: number }>;
-  apify: { cost_usd: number | null; runs: number | null; good_offers: number; cost_per_good: number | null }; review: { human_decisions: number | null; ai_decisions: number | null; minutes: null } };
+  apify: { cost_usd: number | null; runs: number | null; good_offers: number; cost_per_good: number | null }; review: { human_decisions: number | null; ai_decisions: number | null; minutes: null }; truncated?: boolean };
 
 import { date, dec, usd } from '../lib/fmt';
 const label = (iso: string) => date(`${iso}T00:00:00Z`, 'UTC');
@@ -50,6 +50,7 @@ export default function MetricsPanel({ onSessionLost }: { onSessionLost: () => v
   const perDay = dec(total / m.days.length, 1);
   return <details className="search-panel" style={{ marginBottom: 16 }} data-testid="metrics" open={newOffers > 0}>
     <summary><strong>Últimos 14 días: {total} ofertas buenas</strong> <span className="card-meta" style={{ margin: 0 }}>({perDay} al día · de {newOffers} nuevas)</span></summary>
+    {m.truncated && <p className="inline-hint" role="status" data-testid="metrics-truncated">Lectura truncada: se alcanzó el tope de filas y las cifras son parciales. El gasto o las decisiones que no se pudieron leer salen en «—».</p>}
     {newOffers === 0 ? <div className="empty" data-testid="metrics-empty"><h3>Sin ofertas nuevas en estos 14 días.</h3><p className="card-meta">Lanza una recogida desde «Recoger APIs ahora» o revisa que las fuentes no estén pausadas. Esto no significa que las fuentes funcionen: significa que no ha entrado nada.</p></div> : <>
       <div className="stat-strip">
         <span><strong>{m.apify.runs && m.apify.cost_usd !== null ? usd3(m.apify.cost_usd) : '—'}</strong>gasto Apify{m.apify.runs === null ? ': no se pudo leer' : m.apify.runs ? ` (${m.apify.runs} ejecuciones)` : ': sin ejecuciones'}</span>

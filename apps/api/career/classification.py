@@ -19,8 +19,8 @@ import logging
 import time
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, ValidationError
 
 from .ai import PROVIDERS, LLMError
 from .db import connect, now, org, uid
@@ -76,6 +76,63 @@ class ClassificationStatus(BaseModel):
     massive_after_collection: bool = False
 
 
+class ClassificationConfig(BaseModel):
+    """Configuración parcial de la clasificación: tipos estrictos y sin campos inventados."""
+    model_config = ConfigDict(extra='forbid')
+    enabled: StrictBool | None = None
+    provider: StrictStr | None = None
+    model: StrictStr | None = None
+    daily_limit: StrictInt | None = Field(default=None, ge=1, le=200)
+    include_extra_roles: StrictBool | None = None
+    massive_after_collection: StrictBool | None = None
+
+
+class ClassificationResult(BaseModel):
+    role_family: str
+    confidence: str
+    reason: str
+    evidence: str
+
+
+class ProposedClassification(BaseModel):
+    role_family: str | None = None
+    confidence: str | None = None
+    reason: str | None = None
+    evidence: str | None = None
+
+
+class ClassificationUsage(BaseModel):
+    model_config = ConfigDict(extra='allow')
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class ClassificationItem(BaseModel):
+    id: str
+    job_id: str
+    status: str
+    title: str
+    company: str
+    source: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    result: ClassificationResult | None = None
+    proposed: ProposedClassification | None = None
+    error: str | None = None
+    latency_ms: int | None = None
+    usage: ClassificationUsage | None = None
+    created_at: str
+    completed_at: str | None = None
+
+
+class ClassificationList(BaseModel):
+    items: list[ClassificationItem]
+    total: int
+    limit: int
+    offset: int
+    truncated: bool
+
+
 @router.get('/ai/classification', response_model=ClassificationStatus)
 def classification_status():
     value = setting('classification', org())
@@ -90,14 +147,17 @@ def classification_status():
 
 
 @router.put('/ai/classification', response_model=ClassificationStatus)
-def configure_classification(body: dict):
+def configure_classification(body: ClassificationConfig):
+    updates = body.model_dump(exclude_unset=True)
+    if any(value is None for value in updates.values()):
+        raise HTTPException(422, 'Los campos de configuración no pueden ser nulos')
     value = setting('classification', org())
-    provider = body.get('provider', value.get('provider', 'groq'))
+    provider = updates.get('provider', value.get('provider', 'groq'))
     if provider not in MODELS:
         raise HTTPException(422, 'Proveedor no reconocido')
-    merged = {**value, **{k: v for k, v in body.items() if k in
-                          {'enabled', 'provider', 'model', 'daily_limit', 'include_extra_roles',
-                           'massive_after_collection'}}}
+    if 'model' in updates and updates['model'] not in MODELS[provider]:
+        raise HTTPException(422, 'Modelo no reconocido para el proveedor indicado')
+    merged = {**value, **updates}
     if merged.get('model') not in MODELS[provider]:
         merged['model'] = MODELS[provider][0]
     merged['daily_limit'] = max(1, min(int(merged.get('daily_limit') or 25), 200))
@@ -311,16 +371,19 @@ def llm_role_for(job_id, organization):
             'evidence': result.get('evidence', ''), 'source': 'llm'}
 
 
-@router.get('/ai/classifications')
-def classifications_list():
+@router.get('/ai/classifications', response_model=ClassificationList)
+def classifications_list(limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0)):
     """Listado admin: estado, resultado y evidencia por oferta. Nunca expone el
     contenido enviado al proveedor ni claves; la trazabilidad es legible, no cruda."""
+    base = '''FROM job_classifications c
+        JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
+        JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
+        WHERE c.org_id=?'''
     with connect() as db:
-        rows = db.execute('''SELECT c.id,c.job_id,c.status,c.payload,c.created_at,c.completed_at,
-            p.payload AS posting FROM job_classifications c
-            JOIN jobs j ON j.org_id=c.org_id AND j.id=c.job_id
-            JOIN job_postings p ON p.org_id=j.org_id AND p.id=j.posting_id
-            WHERE c.org_id=? ORDER BY c.created_at DESC LIMIT 100''', (org(),)).fetchall()
+        total = db.execute(f'SELECT count(*) {base}', (org(),)).fetchone()[0]
+        rows = db.execute(f'''SELECT c.id,c.job_id,c.status,c.payload,c.created_at,c.completed_at,
+            p.payload AS posting {base} ORDER BY c.created_at DESC LIMIT ? OFFSET ?''',
+            (org(), limit, offset)).fetchall()
     items = []
     for row in rows:
         payload = json.loads(row['payload'])
@@ -335,7 +398,8 @@ def classifications_list():
             except ValueError:
                 raw = None
         if isinstance(raw, dict):
-            proposed = {key: raw.get(key) for key in ('role_family', 'confidence', 'reason', 'evidence')}
+            proposed = {key: raw.get(key) if raw.get(key) is None or isinstance(raw.get(key), str) else str(raw.get(key))
+                        for key in ('role_family', 'confidence', 'reason', 'evidence')}
         items.append({'id': row['id'], 'job_id': row['job_id'], 'status': row['status'],
                       'title': str(posting.get('title') or 'Publicación de comunidad')[:200],
                       'company': str(posting.get('company') or 'Empresa no indicada')[:150],
@@ -345,7 +409,8 @@ def classifications_list():
                       'error': payload.get('error'), 'latency_ms': payload.get('latency_ms'),
                       'usage': payload.get('usage'), 'created_at': row['created_at'],
                       'completed_at': row['completed_at']})
-    return items
+    return {'items': items, 'total': total, 'limit': limit, 'offset': offset,
+            'truncated': offset + len(items) < total}
 
 
 @router.get('/ai/classifications/{job_id}')

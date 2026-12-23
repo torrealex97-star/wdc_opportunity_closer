@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { originBlocked, withCookies } from '../../../../../lib/adminAuth';
+import { jsonObject } from '../../../../../lib/jsonBody';
 import { authenticateStudent } from '../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../lib/students';
 import { voiceStatus } from '../../../../../lib/voice';
@@ -28,7 +29,7 @@ export async function POST(request: NextRequest) {
   const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return reply({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403);
-  const body = await request.json().catch(() => ({})) as { scenario_id?: unknown };
+  const body = await jsonObject(request) as { scenario_id?: unknown };
   const scenario = typeof body.scenario_id === 'string' ? scenarioById(body.scenario_id) : null;
   if (!scenario) return reply({ detail: 'Situación no válida.' }, 422);
 
