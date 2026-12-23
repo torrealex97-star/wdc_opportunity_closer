@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { originBlocked } from '../../../../lib/adminAuth';
 import { jsonObject } from '../../../../lib/jsonBody';
 import { callModel, hasModelKey, providerFailure, resolveModel } from '../../../../lib/aiProvider';
@@ -22,8 +22,16 @@ const IP_DAILY = 30;
 // no siga consumiendo cuotas de IP.
 const GLOBAL_DAILY = 300;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
+const MAX_YOUTUBE_HTML_BYTES = 4 * 1024 * 1024;
+const MAX_CAPTIONS_BYTES = 4 * 1024 * 1024;
 const MAX_BODY_BYTES = MAX_AUDIO_BYTES + 1024 * 1024;
 const MAX_REDIRECTS = 3;
+// Tope por salto y por lectura del enlace. `REVIEW_LINK_TIMEOUT_MS` solo existe para las pruebas (mínimo 50 ms).
+const LINK_TIMEOUT_MS = 10_000;
+const linkTimeoutMs = () => {
+  const value = Number(process.env.REVIEW_LINK_TIMEOUT_MS);
+  return Number.isFinite(value) && value >= 50 ? value : LINK_TIMEOUT_MS;
+};
 const budget = createTurnBudget();
 
 const LABEL_SCHEMA = {
@@ -75,6 +83,12 @@ async function readText(response: Response, maxBytes = MAX_HTML_BYTES): Promise<
   return out.slice(0, maxBytes);
 }
 
+// Una lectura cortada por el tope o por el tiempo devuelve null; el llamador explica la causa.
+async function safeRead(response: Response, maxBytes: number): Promise<string | null> {
+  try { return await readText(response, maxBytes); }
+  catch { try { await response.body?.cancel(); } catch { /* cuerpo ya cerrado */ } return null; }
+}
+
 // Sigue las redirecciones a mano: `redirect: 'follow'` dejaba que un enlace de Fathom/Drive acabara en una
 // IP interna sin volver a comprobarlo. Cada salto pasa por `hostAllowed` (sin allowlist: los destinos
 // legítimos de Google cambian de subdominio) y solo se aceptan https y como mucho tres saltos.
@@ -83,7 +97,7 @@ async function fetchPage(start: URL): Promise<{ ok: true; html: string } | { ok:
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const guard = hostAllowed(url.href, { allowlist: null });
     if (!guard.ok) return { ok: false, detail: 'Ese enlace apunta a un destino que no se puede abrir desde aquí.' };
-    const response = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0', 'accept-language': 'es' }, redirect: 'manual' }).catch(() => null);
+    const response = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0', 'accept-language': 'es' }, redirect: 'manual', signal: AbortSignal.timeout(linkTimeoutMs()) }).catch(() => null);
     if (!response) return { ok: false, detail: 'No se pudo abrir el enlace.' };
     if (response.status >= 300 && response.status < 400) {
       try { await response.body?.cancel(); } catch { /* el 3xx no trae contenido útil */ }
@@ -96,7 +110,9 @@ async function fetchPage(start: URL): Promise<{ ok: true; html: string } | { ok:
       continue;
     }
     if (!response.ok) return { ok: false, detail: `No se pudo abrir el enlace (HTTP ${response.status}).` };
-    return { ok: true, html: await readText(response) };
+    const html = await safeRead(response, MAX_HTML_BYTES);
+    if (html === null) return { ok: false, detail: 'No se pudo leer el enlace completo.' };
+    return { ok: true, html };
   }
   return { ok: false, detail: 'El enlace da demasiadas vueltas de redirección.' };
 }
@@ -104,17 +120,20 @@ async function fetchPage(start: URL): Promise<{ ok: true; html: string } | { ok:
 // YouTube publica las pistas de subtítulos en el HTML del vídeo. Sin pista no hay transcripción:
 // no se inventa a partir del título.
 async function fromYouTube(id: string): Promise<{ ok: true; text: string } | { ok: false; detail: string }> {
-  const page = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, { headers: { 'user-agent': 'Mozilla/5.0', 'accept-language': 'es' } }).catch(() => null);
+  const page = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, { headers: { 'user-agent': 'Mozilla/5.0', 'accept-language': 'es' }, signal: AbortSignal.timeout(linkTimeoutMs()) }).catch(() => null);
   if (!page?.ok) return { ok: false, detail: 'No se pudo abrir el vídeo de YouTube.' };
-  const html = await page.text();
+  const html = await safeRead(page, MAX_YOUTUBE_HTML_BYTES);
+  if (html === null) return { ok: false, detail: 'No se pudo leer el vídeo de YouTube.' };
   const match = html.match(/"captionTracks":(\[.*?\])/);
   if (!match) return { ok: false, detail: 'Ese vídeo no tiene subtítulos públicos, así que no hay transcripción que evaluar. Pega el texto o sube el audio.' };
   const tracks = (() => { try { return JSON.parse(match[1].replace(/\\u0026/g, '&')) as Array<{ baseUrl?: string; languageCode?: string }>; } catch { return []; } })();
   const track = tracks.find(item => item.languageCode?.startsWith('es')) ?? tracks[0];
   if (!track?.baseUrl) return { ok: false, detail: 'No se encontró una pista de subtítulos utilizable en ese vídeo.' };
-  const captions = await fetch(track.baseUrl).catch(() => null);
+  const captions = await fetch(track.baseUrl, { signal: AbortSignal.timeout(linkTimeoutMs()) }).catch(() => null);
   if (!captions?.ok) return { ok: false, detail: 'YouTube no entregó los subtítulos del vídeo.' };
-  const text = decode((await captions.text()).replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+  const captionsText = await safeRead(captions, MAX_CAPTIONS_BYTES);
+  if (captionsText === null) return { ok: false, detail: 'No se pudieron leer los subtítulos del vídeo.' };
+  const text = decode(captionsText.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
   if (text.length < 80) return { ok: false, detail: 'Los subtítulos del vídeo están vacíos.' };
   return { ok: true, text };
 }

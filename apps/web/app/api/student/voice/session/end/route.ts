@@ -1,5 +1,5 @@
-import { NextRequest } from 'next/server';
-import { withCookies } from '../../../../../../lib/adminAuth';
+import type { NextRequest } from 'next/server';
+import { originBlocked, withCookies } from '../../../../../../lib/adminAuth';
 import { jsonObject } from '../../../../../../lib/jsonBody';
 import { authenticateStudent } from '../../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../../lib/students';
@@ -14,6 +14,7 @@ export const runtime = 'nodejs';
 // Cierra la conversación y anota el consumo. Los segundos salen del reloj del servidor desde el boleto firmado al abrir: el navegador no
 // declara cuánto ha gastado. Un cierre repetido no vuelve a cobrar (voice_sessions.closed_at).
 export async function POST(request: NextRequest) {
+  if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   const auth = await authenticateStudent(request);
   if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
   const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);

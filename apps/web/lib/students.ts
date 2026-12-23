@@ -26,7 +26,7 @@ export async function listStudents(): Promise<PagedRows<StudentRow> | null> {
 // Primer acceso: enlaza el usuario de Auth con su fila y la activa. Nunca reactiva a una pausada.
 export async function linkStudent(s: StudentRow, userId: string): Promise<void> {
   if (s.user_id === userId && s.status !== 'invited') return;
-  await serviceRest(`students?id=eq.${s.id}&status=neq.paused`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ user_id: userId, status: 'active' }) });
+  await serviceRest(`students?org_id=eq.${ORG}&id=eq.${s.id}&status=neq.paused`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ user_id: userId, status: 'active' }) });
 }
 
 export async function inviteStudent(emailIn: unknown, invitedBy: string, redirectTo: string): Promise<{ ok: boolean; detail?: string; emailSent?: boolean }> {
