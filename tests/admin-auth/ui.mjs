@@ -131,6 +131,13 @@ await step('Centro de mando: coste por oferta cualificada con comparación y des
     await page.unroute('**/api/admin/qualified-cost*');
     await cardErr.getByRole('button', { name: 'Reintentar' }).click();
     await cardErr.getByTestId('cc-cost-kpi').waitFor({ timeout: 15000 });
+    // Con 0 cualificadas y gasto registrado, la tabla por fuente sigue enseñando dónde se gastó y no se divide por cero.
+    await page.route('**/api/admin/qualified-cost*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ days: 7, generated_at: new Date().toISOString(), truncated: false, from: ago(7), to: ago(0), previous_from: ago(14), previous_to: ago(7), qualified: 0, spend_usd: 0.5, cost_per_qualified: null, previous: { qualified: 0, spend_usd: 0, cost_per_qualified: null }, change_usd: null, change_pct: null, by_market: [], by_source: [{ source: 'google-jobs', qualified: 0, spend_usd: 0.5, cost_per_qualified: null }], unallocated_spend_usd: 0.5, unattributed_spend_usd: null, partial: false, spend_error: null }) }));
+    await page.reload(); await openTab(page, 'sources');
+    const cardZero = page.getByTestId('cc-qualified-cost'); await cardZero.getByTestId('cc-cost-kpi').waitFor({ timeout: 15000 });
+    assert.match(norm(await cardZero.innerText()), /Sin ofertas cualificadas en el periodo/);
+    assert.equal(await cardZero.getByTestId('cc-cost-markets').count(), 0, 'sin cualificadas no hay tabla de mercados');
+    assert.deepEqual((await cardZero.getByTestId('cc-cost-sources').locator('tbody tr').allInnerTexts()).map(norm), ['google-jobs 0,50 US$ 0 —'], 'la fuente con gasto y 0 cualificadas sigue visible, con coste «—»');
   } finally {
     for (const [src, id] of seededOffers) state.external.delete(`${src}|${id}`);
     state.apifyActors = prevActors; state.apifyRuns = prevRuns; state.ingestRuns = prevIngest;

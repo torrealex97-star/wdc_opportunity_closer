@@ -249,6 +249,13 @@ Respóndeme con el **Prompt 10** (pegado y rellenado).
 5. **`wrangler` en local queda como plan B** (urgencia, sin GitHub) — desde `apps/web` con el repositorio al día: `npm ci`, `npx opennextjs-cloudflare build` y `CLOUDFLARE_ACCOUNT_ID=267ff3546dd1d780232981b1393d09ef npx wrangler deploy`. Si lo lanzas desde un commit atrasado, dejas producción **por detrás** de `main`: después ejecuta el paso 3 para realinearla.
 6. **Si el token existe y el deploy falla** — casi siempre es permiso: tiene que ser «Workers Scripts: Edit» sobre esa cuenta. Puedes probarlo a mano con `curl -s -H "Authorization: Bearer TU_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify`: 200 = válido, otro código = caducado o revocado.
 
+## 18. Publicar el motor `closer-engine` desde GitHub · 2 min
+**Qué consigues**: publicar en Cloudflare la versión de `main` del Worker del motor sin usar Wrangler en tu portátil. Es un disparo **manual**: no se ejecuta en cada push.
+**Dónde**: *Actions → «Engine deploy» → Run workflow*, rama `main`. Enlace: [workflow «Engine deploy»](https://github.com/torrealex97-star/wdc_opportunity_closer/blob/main/.github/workflows/engine-deploy.yml) · [runs](https://github.com/torrealex97-star/wdc_opportunity_closer/actions/workflows/engine-deploy.yml).
+**Credenciales**: usa el mismo secreto `CLOUDFLARE_API_TOKEN` del workflow «Web deploy» (permiso «Workers Scripts: Edit» sobre la cuenta Women Digital Closers); no hay que crear otro. El workflow siempre hace checkout de `main`.
+**Comprueba**: el log muestra «Token válido», `node --check` y el resultado de `wrangler deploy` (`Uploaded closer-engine` + versión), y el último paso consulta `https://closer-engine.women-digital-closers.workers.dev/api/status` y exige HTTP 200. Si el token falta o no vale, el job falla antes de publicar.
+**Qué no hace**: no aplica migraciones, no escribe en D1 y no cambia los secretos del Worker (`ADMIN_TOKEN`, `COLLECT_TOKEN`). Para volver atrás: Cloudflare → Workers → `closer-engine` → Deployments → rollback.
+
 ---
 
 # Prompts y mensajes listos para pegar

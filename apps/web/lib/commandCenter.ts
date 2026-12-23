@@ -47,7 +47,15 @@ const amount = (value: number | string | null | undefined): number | null => {
 export type QualifiedCostOffer = { source: string; role?: string | null; market: string | null; market_basis: string | null; editorial_status: string; reviewed_at: string | null };
 export type QualifiedCostActor = { id: string; source: string };
 export type QualifiedCostRun = { actor_id?: string | null; cost_usd: number | string | null; started_at: string };
-export type QualifiedCostNote = { source: string; note: string | null; created_at: string };
+export type QualifiedCostNote = { source: string; note: string | null; via?: string | null; created_at: string };
+
+/**
+ * Gasto anotado con otro nombre que las ofertas que produce: Bright Data de Google Jobs se anota como
+ * `brightdata-google` (ADR-021), pero sus ofertas síncronas se guardan en `google-jobs`. El encargo asíncrono
+ * (`via=async`) sí produce ofertas `brightdata-google` y se queda en esa fuente.
+ */
+export const spendSourceOf = (note: Pick<QualifiedCostNote, 'source' | 'via'>): string =>
+  note.source === 'brightdata-google' && note.via !== 'async' ? 'google-jobs' : note.source;
 export type QualifiedCostLine = { qualified: number; spend_usd: number | null; cost_per_qualified: number | null };
 export type QualifiedCost = {
   days: number; generated_at: string; truncated: boolean;
@@ -70,7 +78,8 @@ export type QualifiedCost = {
  * Coste por oferta cualificada del periodo y del mismo tramo inmediatamente anterior, con desglose por mercado y fuente.
  * - Cualificada = definición del embudo: aprobada o publicada (`isApprovedStatus`), perfil de CORE_ROLES y `reviewed_at` en la ventana.
  * - Gasto = TODO lo registrado en la ventana: `apify_runs.cost_usd` (por actor → fuente) más las notas de `external_ingest_runs`
- *   con `coste_usd=` (cualquier proveedor) o el formato antiguo de respaldo SerpApi. Nada se estima.
+ *   con `coste_usd=` (cualquier proveedor) o el formato antiguo de respaldo SerpApi, atribuidas a la fuente de sus ofertas
+ *   (`spendSourceOf`). Nada se estima.
  * - El gasto se anota por fuente, no por mercado: en el desglose por mercado se reparte el de cada fuente entre sus cualificadas
  *   de la ventana según el mercado de cada una. Lo que no se puede repartir (fuentes sin cualificadas, ejecuciones sin actor conocido)
  *   queda declarado en `unallocated_spend_usd` y sí cuenta en el total y en el coste global.
@@ -104,13 +113,14 @@ export function computeQualifiedCost(input: {
     } else if (inPrevious(ts)) prevQualified++;
   }
 
-  const spendReadable = actors !== null && runs !== null && notes !== null;
+  const spendData = actors !== null && runs !== null && notes !== null ? { actors, runs, notes } : null;
+  const spendReadable = spendData !== null;
   let spend: number | null = null, prevSpend: number | null = null, unattributed = 0, partial = false;
   const spendBySource = new Map<string, number>();
-  if (spendReadable) {
-    const sourceOf = new Map((actors as QualifiedCostActor[]).map(a => [a.id, a.source]));
+  if (spendData) {
+    const sourceOf = new Map(spendData.actors.map(a => [a.id, a.source]));
     let cur = 0, prev = 0;
-    for (const run of runs as QualifiedCostRun[]) {
+    for (const run of spendData.runs) {
       const ts = Date.parse(run.started_at); if (!Number.isFinite(ts)) continue;
       const curIn = inCurrent(ts), prevIn = inPrevious(ts); if (!curIn && !prevIn) continue;
       const cost = amount(run.cost_usd);
@@ -122,23 +132,25 @@ export function computeQualifiedCost(input: {
         else unattributed += cost;
       } else prev += cost;
     }
-    for (const note of notes as QualifiedCostNote[]) {
+    for (const note of spendData.notes) {
       const ts = Date.parse(note.created_at); if (!Number.isFinite(ts)) continue;
       const curIn = inCurrent(ts), prevIn = inPrevious(ts); if (!curIn && !prevIn) continue;
       const cost = costFromNote(note.note) ?? parseSerpapiCost(note.note);
       if (cost === null) continue;
-      if (curIn) { cur += cost; spendBySource.set(note.source, (spendBySource.get(note.source) ?? 0) + cost); }
-      else prev += cost;
+      if (curIn) {
+        const src = spendSourceOf(note);
+        cur += cost; spendBySource.set(src, (spendBySource.get(src) ?? 0) + cost);
+      } else prev += cost;
     }
     spend = round6(cur); prevSpend = round6(prev);
   }
 
-  const costPerQualified = (s: number | null, q: number) => s !== null && q > 0 ? round4(s / q) : null;
-  const currentCpq = costPerQualified(spend, qualified);
-  const prevCpq = costPerQualified(prevSpend, prevQualified);
-  const changeUsd = currentCpq !== null && prevCpq !== null ? round4(currentCpq - prevCpq) : null;
-  const changePct = spend !== null && prevSpend !== null && qualified > 0 && prevQualified > 0 && prevSpend > 0
-    ? Math.round(((spend / qualified - prevSpend / prevQualified) / (prevSpend / prevQualified)) * 1000) / 10 : null;
+  const rawCpq = (s: number | null, q: number) => s !== null && q > 0 ? s / q : null;
+  const curRaw = rawCpq(spend, qualified), prevRaw = rawCpq(prevSpend, prevQualified);
+  const currentCpq = curRaw === null ? null : round4(curRaw);
+  const prevCpq = prevRaw === null ? null : round4(prevRaw);
+  const changeUsd = curRaw !== null && prevRaw !== null ? round4(curRaw - prevRaw) : null;
+  const changePct = curRaw !== null && prevRaw !== null && prevRaw > 0 ? Math.round(((curRaw - prevRaw) / prevRaw) * 1000) / 10 : null;
 
   const sourceNames = new Set<string>(qBySource.keys());
   if (spendReadable) for (const [source, usd] of spendBySource) if (usd > 0) sourceNames.add(source);
@@ -167,7 +179,8 @@ export function computeQualifiedCost(input: {
     unallocated = Math.max(0, round6((spend as number) - allocatedTotal));
     byMarket = [...qByMarket.entries()].map(([market, q]) => {
       const a = allocated.get(market) ?? 0;
-      return { market, qualified: q, spend_usd: round6(a), cost_per_qualified: q > 0 ? round4(a / q) : null };
+      // Sin gasto atribuido el coste es «—», no 0: las cualificadas de fuentes gratuitas o sin coste anotado no hacen «gratis» al mercado.
+      return { market, qualified: q, spend_usd: round6(a), cost_per_qualified: a > 0 ? round4(a / q) : null };
     }).sort(marketSort);
   } else {
     byMarket = [...qByMarket.entries()].map(([market, q]) => ({ market, qualified: q, spend_usd: null, cost_per_qualified: null })).sort(marketSort);

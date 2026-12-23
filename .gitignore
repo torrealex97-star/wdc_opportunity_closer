@@ -18,9 +18,9 @@ playwright-report/
 .cloud-attachments/
 Growth Oportunity- PLAN/
 
-# Config de despliegue en la cuenta PROPIA de Cloudflare (ADR-018): lleva el database_id de esa
-# cuenta, que es por entorno. La plantilla versionada es `wrangler.example.toml`.
-sites/engine/wrangler.toml
+# Config de despliegue del cron en la cuenta PROPIA de Cloudflare (ADR-018): es por entorno.
+# El del motor (`sites/engine/wrangler.toml`) está versionado porque lo usa el workflow «Engine deploy»
+y solo lleva bindings públicos (nombre, D1 y variables del plan); los secretos no van en el repo.
 sites/cron/wrangler.toml
 
 # Servidores Next aislados de las pruebas E2E (distDir propio).

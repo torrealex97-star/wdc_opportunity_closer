@@ -108,7 +108,7 @@ export default function CommandCenter({ onResolve, onSessionLost }: { onResolve:
       {qualifiedCost.busy && !qc ? <p className="muted" role="status"><LoaderCircle size={14} className="spin" /> Leyendo el coste por oferta cualificada…</p>
         : qualifiedCost.error || !qc ? <Failed text={qualifiedCost.error || 'No se pudo leer el coste por oferta cualificada.'} retry={qualifiedCost.load} busy={qualifiedCost.busy} />
         : <>
-          {qc.truncated && <div className="alert error" role="alert">Hay más filas de las que se pudieron leer: las cifras de coste son parciales y están por debajo de la realidad.</div>}
+          {qc.truncated && <div className="alert error" role="alert">Hay más filas de las que se pudieron leer: faltan ofertas cualificadas o gasto y las cifras son parciales.</div>}
           <div className="stat-strip" style={{ margin: '8px 0 0' }} data-testid="cc-cost-kpi">
             <span><strong style={{ fontSize: 28 }}>{usd(qc.cost_per_qualified, 4)}</strong>por oferta cualificada</span>
             <span><strong>{int(qc.qualified)}</strong>cualificadas</span>
@@ -124,24 +124,25 @@ export default function CommandCenter({ onResolve, onSessionLost }: { onResolve:
           {qc.spend_error && <p className="card-meta">{qc.spend_error}</p>}
           {qc.partial && <p className="card-meta">Alguna ejecución de Apify del periodo no trae importe: el gasto es un mínimo.</p>}
           {qc.unattributed_spend_usd !== null && qc.unattributed_spend_usd > 0 && <p className="card-meta">{usd(qc.unattributed_spend_usd)} de Apify no se pudieron asignar a una fuente (actor desconocido); sí cuentan en el total.</p>}
-          {qc.qualified === 0
-            ? <p className="card-meta">Sin ofertas cualificadas en el periodo: el coste por cualificada es «—» y no se divide por cero.</p>
-            : <>
-              <h4 style={{ fontSize: 15, margin: '14px 0 4px' }}>Por mercado</h4>
-              <div className="table-wrap"><table className="data-table" data-testid="cc-cost-markets">
-                <caption className="card-meta" style={{ textAlign: 'left' }}>Coste por oferta cualificada por mercado en el periodo</caption>
-                <thead><tr><th scope="col">Mercado</th><th scope="col" className="num">Cualificadas</th><th scope="col" className="num">Gasto atribuido</th><th scope="col" className="num">Coste por cualificada</th></tr></thead>
-                <tbody>{qc.by_market.map(r => <tr key={r.market}><th scope="row" style={{ fontWeight: 400 }}>{MARKET[r.market]}</th><td className="num">{int(r.qualified)}</td><td className="num">{usd(r.spend_usd)}</td><td className="num">{usd(r.cost_per_qualified, 4)}</td></tr>)}</tbody>
-              </table></div>
-              <p className="card-meta">El gasto se registra por fuente, no por mercado: el de cada fuente se reparte entre sus cualificadas del periodo según su mercado.{qc.unallocated_spend_usd !== null && qc.unallocated_spend_usd > 0 ? ` Quedan fuera ${usd(qc.unallocated_spend_usd)} de fuentes sin cualificadas o sin fuente asignada; sí cuentan en el total.` : ''}</p>
-              <h4 style={{ fontSize: 15, margin: '14px 0 4px' }}>Por fuente</h4>
-              <div className="table-wrap"><table className="data-table" data-testid="cc-cost-sources">
-                <caption className="card-meta" style={{ textAlign: 'left' }}>Coste por oferta cualificada por fuente en el periodo</caption>
-                <thead><tr><th scope="col">Fuente</th><th scope="col" className="num">Gasto registrado</th><th scope="col" className="num">Cualificadas</th><th scope="col" className="num">Coste por cualificada</th></tr></thead>
-                <tbody>{qc.by_source.map(r => <tr key={r.source}><th scope="row" style={{ fontWeight: 400 }}>{r.source}</th><td className="num">{usd(r.spend_usd)}</td><td className="num">{int(r.qualified)}</td><td className="num">{usd(r.cost_per_qualified, 4)}</td></tr>)}</tbody>
-              </table></div>
-              <p className="card-meta">Una fuente sin cualificadas en el periodo deja su coste por cualificada en «—»: no se divide por cero. Sin gasto anotado también sale «—», no 0.</p>
-            </>}
+          {qc.qualified === 0 && <p className="card-meta">Sin ofertas cualificadas en el periodo: el coste por cualificada es «—» y no se divide por cero.</p>}
+          {qc.by_market.length > 0 && <>
+            <h4 style={{ fontSize: 15, margin: '14px 0 4px' }}>Por mercado</h4>
+            <div className="table-wrap"><table className="data-table" data-testid="cc-cost-markets">
+              <caption className="card-meta" style={{ textAlign: 'left' }}>Coste por oferta cualificada por mercado en el periodo</caption>
+              <thead><tr><th scope="col">Mercado</th><th scope="col" className="num">Cualificadas</th><th scope="col" className="num">Gasto atribuido</th><th scope="col" className="num">Coste por cualificada</th></tr></thead>
+              <tbody>{qc.by_market.map(r => <tr key={r.market}><th scope="row" style={{ fontWeight: 400 }}>{MARKET[r.market]}</th><td className="num">{int(r.qualified)}</td><td className="num">{usd(r.spend_usd)}</td><td className="num">{usd(r.cost_per_qualified, 4)}</td></tr>)}</tbody>
+            </table></div>
+            <p className="card-meta">El gasto se registra por fuente, no por mercado: el de cada fuente se reparte entre sus cualificadas del periodo según su mercado. Un mercado sin gasto atribuido deja el coste por cualificada en «—», no en 0.{qc.unallocated_spend_usd !== null && qc.unallocated_spend_usd > 0 ? ` Quedan fuera ${usd(qc.unallocated_spend_usd)} de fuentes sin cualificadas o sin fuente asignada; sí cuentan en el total.` : ''}</p>
+          </>}
+          {qc.by_source.length > 0 && <>
+            <h4 style={{ fontSize: 15, margin: '14px 0 4px' }}>Por fuente</h4>
+            <div className="table-wrap"><table className="data-table" data-testid="cc-cost-sources">
+              <caption className="card-meta" style={{ textAlign: 'left' }}>Coste por oferta cualificada por fuente en el periodo</caption>
+              <thead><tr><th scope="col">Fuente</th><th scope="col" className="num">Gasto registrado</th><th scope="col" className="num">Cualificadas</th><th scope="col" className="num">Coste por cualificada</th></tr></thead>
+              <tbody>{qc.by_source.map(r => <tr key={r.source}><th scope="row" style={{ fontWeight: 400 }}>{r.source}</th><td className="num">{usd(r.spend_usd)}</td><td className="num">{int(r.qualified)}</td><td className="num">{usd(r.cost_per_qualified, 4)}</td></tr>)}</tbody>
+            </table></div>
+            <p className="card-meta">Una fuente sin cualificadas en el periodo deja su coste por cualificada en «—»: no se divide por cero. Sin gasto anotado también sale «—», no 0.</p>
+          </>}
         </>}
     </article>
     <div className="card-grid" style={{ marginBottom: 16 }}>
