@@ -194,6 +194,9 @@ test('el panel guarda de verdad, sobrevive a la recarga y ese peso cambia la not
     // apunta a un puerto cerrado). El 503 es un fallo de red esperado y la app lo declara; no es un
     // error de JavaScript del panel.
     if (/Failed to load resource: the server responded with a status of 503/.test(message.text())) return;
+    // En la vista previa de solo lectura (sin sesión de alumna) el registro de actividad de la práctica
+    // responde 403 a propósito; la pantalla sigue funcionando y no guarda ese avance.
+    if (/Failed to load resource: the server responded with a status of 403/.test(message.text()) && message.location().url.endsWith('/api/student/activity')) return;
     consoleErrors.push(message.text());
   });
   page.on('pageerror', error => consoleErrors.push(error.message));
