@@ -98,7 +98,7 @@ test('offer AI analysis displays persisted result and token usage', async ({ pag
   const run = { id: 'run-ui', query: { role: 'digital_sales', market: 'ES', days: 30 }, status: 'completed', created_at: new Date().toISOString(), sources: [], jobs: [job] };
   const analysis = { id: 'analysis-ui', status: 'completed', model: 'gpt-4.1-mini', usage: { input_tokens: 400, output_tokens: 90 }, result: { summary: 'Cierre comercial en remoto.', fit: 'alineada', confidence: 'media', requirements: ['Experiencia en ventas'], questions: ['Confirmar comisiones'], evidence: 'Trabajo remoto.' } };
   let requested = false;
-  await page.route('**/api/backend/search-runs', route => route.fulfill({ json: { items: [{ ...run, jobs: [] }], total: 1, limit: 20, offset: 0, truncated: false } }));
+  await page.route(/\/api\/backend\/search-runs(\?.*)?$/, route => route.fulfill({ json: { items: [{ ...run, jobs: [] }], total: 1, limit: 20, offset: 0, truncated: false } }));
   await page.route('**/api/backend/search-runs/run-ui', route => route.fulfill({ json: run }));
   await page.route('**/api/backend/ai/jobs/job-ui', route => route.fulfill({ json: requested ? analysis : null }));
   await page.route('**/api/backend/ai/analyses', route => { requested = true; return route.fulfill({ json: analysis }); });
@@ -182,7 +182,7 @@ test('daily collection budget controls are separate from saved catalog search', 
   let collectionRequests = 0;
   await page.route('**/api/backend/collection/refresh', route => { collectionRequests++; return route.fulfill({ json: summary() }); });
   let searches = 0;
-  await page.route('**/api/backend/search-runs', route => {
+  await page.route(/\/api\/backend\/search-runs(\?.*)?$/, route => {
     if (route.request().method() === 'POST') {
       searches++;
       const query = route.request().postDataJSON().query;
