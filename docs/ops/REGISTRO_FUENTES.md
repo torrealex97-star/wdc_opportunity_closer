@@ -4,12 +4,13 @@
 y la lectura del mes. 08-dic: Apify vuelve a entregar con la clave renovada (Upwork 100 nuevas/94 de perfil/0 aprobadas por no tener descripción; Elempleo 31/1; Infoempleo 20/2); Computrabajo, Talent, InfoJobs y MilAnuncios siguen sin arrancar por los topes «intentos sin resultado» y «ritmo diario». 07-dic: «agendador de citas» fuera de Jooble (7,7 % de perfil) y enrichment de descripciones con reintentos (PR #238). 05-dic: Infoempleo con filtro de fecha (76 de 88 de perfil caducadas), términos genéricos fuera de la búsqueda de Apify (499 de 847 ofertas eran AE), candidatas nuevas Remote Rocketship / tienequehaberalgomas (0 en la base) y `valig/linkedin-jobs-scraper` con `titleInclude`. 04-dic: 9 vencidas actualizadas (Trabajos 32 aprobadas en 3 días a ~0,007 USD; Talent con detalle 78 % de perfil aprobado; LinkedIn: la búsqueda pública ignora comillas y remoto) y `torre` nueva (fuente gratuita casi ausente). 03-dic: auto-review RECOVERED (cola 1.191 → 520); Talent con causa (descripción vacía sin `includeDetails`, arreglado). 02-dic: 11 abiertas y 3 resueltas; actualizadas auto-review (sin reloj en el cron), Indeed (término genérico) y LinkedIn (primera pasada con búsqueda por país). 01-dic: 11 abiertas y 4 resueltas (cron de Apify cerrada como IMPROVED; nuevas InfoJobs y auto-review). Sembradas el 30-nov: 9 abiertas (LinkedIn, Jooble, cron de Apify, Indeed, Trabajos, Upwork, Elempleo, Facebook,
 motor gratuito) y 3 resueltas (Company y Jooble de Apify sustituidas, SimplyHired sin demanda).
 
-## Última medición automática del motor gratuito (2026-12-21)
+## Última medición automática del motor gratuito (2026-12-23)
 
-Medido por `npm run ciclo-diario` (*verified* contra el motor real, pasada `run-aa77bb6e-ea39-44ee-b350-c8c5f1b08948`, 2026-12-21T15:46:52.443+00:00): **N=30 fuentes gratuitas activas, 30/30 medidas (cobertura 100,0 %), 29 con al menos una oferta cualificada = 96,7 %** (umbral estricto > 80 %, `cumple: true`). Ventana de 7 días: 29/30 = 96,7 %.
+Medido por `npm run ciclo-diario` (*verified* contra el motor real, pasada `run-95f1e85c-6e79-4c57-a98c-ec8793a168da`, 2026-12-23T14:01:42.906+00:00): **N=30 fuentes gratuitas activas, 30/30 medidas (cobertura 100,0 %), 28 con al menos una oferta cualificada = 93,3 %** (umbral estricto > 80 %, `cumple: true`). Ventana de 7 días: 29/30 = 96,7 %.
 
-- **Gratuitas que antes no daban y ahora sí:** **3** (freelancer-closer 0→7, remotojob 0→10, jobicy-marketing 0→6). Frente a la línea base `run-363d9b37` (27/30): **2** (freelancer-closer, remotojob) recuperadas.
-- **Fuentes a cero:** `remoteok`.
+- **Gratuitas que antes no daban y ahora sí:** **3** (freelancer-closer 0→7, remotojob 0→4, jobicy-marketing 0→4). Frente a la línea base `run-363d9b37` (27/30): **2** (freelancer-closer, remotojob) recuperadas.
+- **Fuentes a cero:** `workable-latam`, `remoteok`.
+  - `workable-latam`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
   - `remoteok`: Cero real verificado: `tags=sales` da 99 fichas y 0 cualificadas; probados `spanish`, `latam`, `spain`, `europe`, `bilingual`, `customer-support`, `support`, `marketing` sin resultado útil. Acción: se mantiene medida en el denominador y no se retira; no hay filtro útil que aplicar (NO_DEMAND documentado en REGISTRO_FUENTES.md).
 
 ## Motor gratuito: términos y filtros medidos (2026-12-18)
