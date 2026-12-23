@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { originBlocked, publicBaseUrl } from '../../../../../lib/adminAuth';
 import { sendStudentAccessEmail } from '../../../../../lib/email';
 import { createLoginLimiter, loginIp } from '../../../../../lib/loginLimit';

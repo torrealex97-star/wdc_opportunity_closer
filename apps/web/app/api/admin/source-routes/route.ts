@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, publicBaseUrl, withCookies } from '../../../../lib/adminAuth';
 import { collectAll, type ApiProvider } from '../../../../lib/collectors';
 import { getSecret, listConnections } from '../../../../lib/integrations';

@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { alertsSecret, verifyUnsub } from '../../../../lib/studentAlerts';
 import { setOptIn } from '../../../../lib/studentAlertsStore';
 

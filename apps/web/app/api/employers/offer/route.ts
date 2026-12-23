@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { clientIp } from '../../../../lib/practiceBudget';
 import { submitEmployerOffer } from '../../../../lib/employerStore';
 

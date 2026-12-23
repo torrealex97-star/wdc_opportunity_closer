@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { normalizeResendEvent, verifyResendSignature } from '../../../../lib/resendWebhook';
 import { ingestResendEvent } from '../../../../lib/emailFlowStore';
 

@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { DEFAULT_BANT, DEFAULT_PRIORITIES, DEFAULT_RUBRICS, ROOMS } from '../../../../lib/practiceRubrics';
 import { loadPracticeConfig, resetPracticeConfig, savePracticeConfig } from '../../../../lib/practiceRubricStore';

@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { authenticate, withCookies } from '../../../../lib/adminAuth';
 import { authHealthy, listAdmins } from '../../../../lib/supabaseAuth';
 import { listConnections, PROVIDERS } from '../../../../lib/integrations';

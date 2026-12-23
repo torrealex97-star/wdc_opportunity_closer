@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { authenticate, withCookies } from '../../../../lib/adminAuth';
 import { ALERT_CAP_PER_DAY } from '../../../../lib/studentAlerts';
 import { alertsOverview } from '../../../../lib/studentAlertsStore';

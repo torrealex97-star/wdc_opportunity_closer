@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { noStoreJson, studentGate } from '../../../../lib/studentAuth';
 import { eraseAppProfile } from '../../../../lib/applicationProfile';
 import { eraseApplications } from '../../../../lib/applications';

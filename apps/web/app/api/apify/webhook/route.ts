@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { harvestRun, listActors, listRuns, webhookTokenValid } from '../../../../lib/apify';
 import { recoverAfter } from '../../../../lib/apifyAuto';
 import { publicBaseUrl } from '../../../../lib/adminAuth';

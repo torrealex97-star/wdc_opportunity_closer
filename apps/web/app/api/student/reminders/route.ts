@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { noStoreJson, studentGate } from '../../../../lib/studentAuth';
 import { getReminderPref, setReminderPref } from '../../../../lib/emailFlowStore';
 

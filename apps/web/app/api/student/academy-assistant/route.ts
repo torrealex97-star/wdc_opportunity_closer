@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { authenticateStudent } from '../../../../lib/studentAuth';
 import { ASSISTANT_SCHEMA, buildMessages, cleanAnswer, prepare, type AssistantContext } from '../../../../lib/academyAssistant';

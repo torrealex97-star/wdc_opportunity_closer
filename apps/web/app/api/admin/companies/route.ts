@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { COMPANY_WATCHLIST, companySourceCodes } from '../../../../lib/companyWatchlist';
 import { companyReviewHistory, ingest, listOffers, statsBySource } from '../../../../lib/external';

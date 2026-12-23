@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { apifyToken, monthSpent } from '../../../../lib/apify';
 import { listConnections } from '../../../../lib/integrations';

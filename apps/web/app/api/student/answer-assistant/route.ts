@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { originBlocked } from '../../../../lib/adminAuth';
 import { noStoreJson, studentGate, type StudentAuthOk } from '../../../../lib/studentAuth';
 import { getAppProfile, CONTRACTS, LEVELS } from '../../../../lib/applicationProfile';

@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { deleteConnection, isProvider, listConnections, PROVIDERS, saveConnection, SPEND_PROBES, testConnection } from '../../../../lib/integrations';
 

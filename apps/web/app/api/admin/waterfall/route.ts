@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { tavilyMaxSearches } from '../../../../lib/tavilyCollect';
 import { feedLimit, feedMaxSearches } from '../../../../lib/brightdataFeedRun';

@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { remindersSecret, verifyReminderUnsub } from '../../../../lib/studentReminders';
 import { optOutRemindersByUserId } from '../../../../lib/emailFlowStore';
 

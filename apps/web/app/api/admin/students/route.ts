@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, publicBaseUrl, withCookies } from '../../../../lib/adminAuth';
 import { addStudents, inviteStudent, listStudents, removeStudent, sendStudentAccess, setStudentStatus } from '../../../../lib/students';
 import { listOrgApplicationStatuses } from '../../../../lib/applications';

@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { createLoginLimiter, loginIp, tooManyAttempts } from '../../../../lib/loginLimit';
 import { ACCESS_COOKIE, authenticate, clearCookies, localDevOperator, originBlocked, sessionAvailable, sessionCookies, withCookies } from '../../../../lib/adminAuth';
 import { adminRole, normalizeEmail, passwordLogin, signOut } from '../../../../lib/supabaseAuth';

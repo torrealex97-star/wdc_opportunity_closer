@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { noStoreJson, studentGate } from '../../../../lib/studentAuth';
 import { ALERTS_CONSENT_TEXT } from '../../../../lib/legal';
 import { ALERTS_CONSENT_VERSION, ALERT_CAP_PER_DAY } from '../../../../lib/studentAlerts';

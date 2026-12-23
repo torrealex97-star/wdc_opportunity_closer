@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { authenticate, withCookies } from '../../../../lib/adminAuth';
 import { RANGE_DAYS } from '../../../../lib/funnel';
 import { loadQualifiedCost } from '../../../../lib/qualifiedCost';

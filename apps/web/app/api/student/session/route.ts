@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { createLoginLimiter, loginIp, tooManyAttempts } from '../../../../lib/loginLimit';
 import { originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { sendWelcomeEmail } from '../../../../lib/email';
