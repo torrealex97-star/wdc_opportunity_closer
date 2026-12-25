@@ -8,6 +8,8 @@ import { periodDays, readActivity, summarize } from '../../../../lib/studentActi
 import { directReview, idleNudge, sentThisWeek, weeklyGoals } from '../../../../lib/studentRetention';
 import { applicationFunnel, masteryByScenario, xpAndLevel } from '../../../../lib/studentMetrics';
 
+import { bestReviews } from '../../../../lib/trainingProgress';
+
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
@@ -32,6 +34,7 @@ export async function GET(request: NextRequest) {
     journey: apps ? journey(read.rows, apps, Boolean(profile?.consent_at && profile.target_roles.length)) : null,
     progress: summarize(read.rows, days, new Date(), read.truncated),
     metrics: { xp: xpAndLevel(read.rows, statuses), mastery: masteryByScenario(read.rows), applications: statuses ? applicationFunnel(statuses) : null, applications_truncated: appPage?.truncated ?? null },
+    training: bestReviews(read.rows),
     retention: { nudge: idleNudge(read.rows), review: directReview(read.rows), goals: weeklyGoals(read.rows, apps && !appPage?.truncated ? sentThisWeek(apps) : null) },
   });
 }

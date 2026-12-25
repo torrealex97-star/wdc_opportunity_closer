@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BookOpen, Check, ChevronDown, CircleAlert, Clock3, ExternalLink, FileText, GraduationCap, HelpCircle, RotateCcw } from 'lucide-react';
-import { TRAINING_COURSES, TOTAL_LESSONS, TOTAL_RESOURCES } from '../lib/trainingCourses';
+import { ArrowRight, Check, ChevronDown, CircleAlert, ExternalLink, FileText, Play } from 'lucide-react';
+import { TRAINING_COURSES } from '../lib/trainingCourses';
 import type { TrainingCourse } from '../lib/trainingCourses';
-import { QUIZ_TOTAL, quizFor, quizPassMark, quizPassed } from '../lib/trainingQuiz';
+import { quizFor, quizPassMark } from '../lib/trainingQuiz';
+import { approved, currentCourse, mergeBest, roomFor, spoken, type Best } from '../lib/trainingProgress';
+import type { PracticeTrack } from './practiceScenarios';
 import { classLink, classLinkForLesson, courseLink } from '../lib/skoolClass';
 import { logActivity } from './studentActivityClient';
 import AcademyAssistant from './AcademyAssistant';
@@ -30,14 +32,6 @@ function lessonGroups(lessons: TrainingCourse['lessons']) {
 }
 
 const BEST_KEY = 'wdc_training_quiz_best';
-/** Cuántos de los cursos tienen repaso: hoy, los doce. */
-const COURSES_WITH_QUIZ = TRAINING_COURSES.filter(course => quizFor(course.id).length > 0).length;
-
-// El mejor intento de cada curso y las preguntas que falló en él: con eso se sabe si está aprobado y qué
-// ideas conviene repasar. Se guarda también en la actividad de la alumna (no solo aquí).
-type Attempt = { correct: number; total: number; missed: string[] };
-type Best = Record<string, Attempt>;
-
 function readBest(): Best {
   try {
     const value = JSON.parse(window.localStorage.getItem(BEST_KEY) ?? '{}');
@@ -59,7 +53,7 @@ function MissedIdeas({ course, missed }: { course: TrainingCourse; missed: strin
   if (!questions.length) return null;
   return <div className="training-missed">
     <h3 className="training-quiz-title"><CircleAlert size={14} aria-hidden="true" /> Tus ideas flojas</h3>
-    <p className="card-meta">Estas son las preguntas que has fallado. Vuelve a su clase y repite el repaso: el curso cuenta con {quizPassMark(all.length)} de {all.length}.</p>
+    <p className="card-meta">Vuelve a su clase y repite las preguntas. Se aprueba con {quizPassMark(all.length)} de {all.length}.</p>
     <ul className="plain-list">{questions.map(question => {
       const link = classLinkForLesson(question.lesson);
       return <li key={question.id}>
@@ -71,20 +65,29 @@ function MissedIdeas({ course, missed }: { course: TrainingCourse; missed: strin
   </div>;
 }
 
-export default function StudentTraining() {
-  const [best, setBest] = useState<Best>({});
-  const [open, setOpen] = useState<string | null>(TRAINING_COURSES[0]?.id ?? null);
-  useEffect(() => { setBest(readBest()); }, []);
+const PRACTICE_LABEL: Record<PracticeTrack, string> = { closer: 'Practicarlo en una llamada', setter: 'Practicarlo por chat', frio: 'Practicarlo en frío', entrevista: 'Practicarlo en una entrevista' };
 
-  // Un curso cuenta cuando su repaso está aprobado; repasado sin aprobar no suma.
-  const attempted = TRAINING_COURSES.filter(course => best[course.id]);
-  const approved = attempted.filter(course => quizPassed(best[course.id].correct, best[course.id].total)).length;
-  const unapproved = attempted.length - approved;
+export default function StudentTraining({ onPractice }: { onPractice: (track: PracticeTrack) => void }) {
+  const [best, setBest] = useState<Best>({});
+  // `undefined`: todavía no ha tocado nada y se abre el curso por el que va.
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    setBest(readBest());
+    const ctl = new AbortController();
+    fetch('/api/student/progress?days=90', { cache: 'no-store', signal: ctl.signal }).then(r => r.ok ? r.json() : null).then((data: { training?: Best } | null) => { if (data?.training) setBest(local => mergeBest(local, data.training!)); }).catch(() => undefined);
+    return () => ctl.abort();
+  }, []);
+
+  const current = currentCourse(TRAINING_COURSES, best), done = TRAINING_COURSES.filter(course => approved(best, course.id)).length;
+  // Al terminar un repaso el curso sigue abierto, con su resultado delante, aunque ya no sea «por el que va».
+  const shown = open === undefined ? current?.id ?? null : open;
+  const goTo = (id: string, target: 'curso' | 'preguntas') => { setOpen(id); setTimeout(() => document.getElementById(`${target}-${id}`)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 0); };
 
   // El repaso se registra como actividad de formación: acertadas sobre el total de esa sesión, si está
   // aprobado (lo decide el servidor con la misma regla) y qué preguntas ha fallado. Sin sesión iniciada,
   // el cliente descarta el envío y la vista no se rompe.
   const finish = (course: TrainingCourse, correct: number, total: number, missed: string[]) => {
+    setOpen(course.id);
     const previous = best[course.id];
     // Se queda el mejor intento; con los mismos aciertos, el más reciente (y sus falladas).
     if (!previous || correct >= previous.correct) {
@@ -95,45 +98,41 @@ export default function StudentTraining() {
     void logActivity({ kind: 'training_review', ref: course.id, detail: { met: correct, total, missed } });
   };
 
-  return <section className="training">
-    <div className="training-head">
-      <div>
-        <span className="eyebrow">FORMACIÓN · WOMEN DIGITAL CLOSERS</span>
-        <h1>Aprende el método antes de improvisar.</h1>
-        <p>Las clases están en Skool, en el orden de la hoja. Aquí repasas lo que has visto respondiendo preguntas, y tienes a mano los recursos de cada lección para cuando te hagan falta. No hay casillas: el avance es lo que contestas, no lo que marcas.</p>
+  const link = current && courseLink(current);
+  return <section className="training fm" data-testid="training">
+    <header className="fm-now">
+      <p>{done === TRAINING_COURSES.length ? `Has aprobado los ${TRAINING_COURSES.length} cursos` : done ? `Vas por el curso ${current!.order} de ${TRAINING_COURSES.length}` : 'Empieza por aquí'}</p>
+      <h1>{current ? current.title.replace(/\.$/, '') : 'Formación completa.'}</h1>
+      <p>{current ? `${spoken(current.duration)} de clase en Skool y ${quizFor(current.id).length} preguntas para aprobarlo.` : 'Ahora, lo que más te acerca a un trabajo es practicar y aplicar.'}</p>
+      <div className="fm-go">
+        {link ? <a className="primary" href={link.url} target="_blank" rel="noreferrer"><Play size={17} aria-hidden="true" />Ver las clases</a> : !current && <button type="button" className="primary" onClick={() => onPractice('closer')}>Practicar una llamada<ArrowRight size={16} aria-hidden="true" /></button>}
+        {current && <button type="button" onClick={() => goTo(current.id, 'preguntas')}>Ya las he visto, responder</button>}
       </div>
-      <span className="training-icon"><GraduationCap size={26} strokeWidth={1.4} /></span>
-    </div>
+      <div className="fm-steps" role="img" aria-label={`${done} de ${TRAINING_COURSES.length} cursos aprobados`}>{TRAINING_COURSES.map(course => <i key={course.id} data-state={approved(best, course.id) ? 'done' : course.id === current?.id ? 'now' : undefined} />)}</div>
+      <small>{done} de {TRAINING_COURSES.length} cursos aprobados</small>
+    </header>
 
-    <div className="training-summary">
-      <p className="card-meta"><strong>{TRAINING_COURSES.length}</strong> cursos · {TOTAL_LESSONS} lecciones en Skool · {TOTAL_RESOURCES} recursos enlazados · {QUIZ_TOTAL} preguntas de repaso en {COURSES_WITH_QUIZ} cursos · <strong>{approved}</strong> de {TRAINING_COURSES.length} aprobados{unapproved > 0 ? ` · ${unapproved} repasados sin aprobar` : ''}</p>
-      <p className="card-meta">Un curso cuenta cuando apruebas su repaso: {quizPassMark(2)} de 2 respuestas bien. Responder mal no resta, pero no suma: te dice qué volver a ver antes de repetirlo.</p>
-    </div>
-
-    <WhereTaught />
-
-    <div className="training-grid">
+    <div className="training-grid fm-list">
       {TRAINING_COURSES.map(course => {
-        const questions = quizFor(course.id);
-        const moduleLink = courseLink(course);
-        const result = best[course.id];
-        const complete = Boolean(result) && quizPassed(result.correct, result.total);
-        const expanded = open === course.id;
-        return <article className="training-card" key={course.id} data-complete={complete}>
-          <div className="training-card-top">
-            <span className="eyebrow">CURSO {String(course.order).padStart(2, '0')}</span>
-            {result && <span className={complete ? 'status ok' : 'status'}>{complete ? <><Check size={12} /> Aprobado {result.correct}/{result.total}</> : `Repasado ${result.correct}/${result.total} · sin aprobar`}</span>}
+        const questions = quizFor(course.id), moduleLink = courseLink(course), result = best[course.id];
+        const complete = approved(best, course.id), expanded = shown === course.id, room = roomFor(course.id);
+        const following = TRAINING_COURSES.find(item => item.order > course.order && !approved(best, item.id));
+        return <article className="training-card" key={course.id} id={`curso-${course.id}`} data-complete={complete} data-now={course.id === current?.id}>
+          <div className="fm-row">
+            <span className="fm-n" aria-hidden="true">{complete ? <Check size={16} /> : course.order}</span>
+            <h2><button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : course.id)}>{course.title}</button></h2>
+            <span className="fm-meta">{result ? (complete ? `Aprobado ${result.correct}/${result.total}` : `Repasado ${result.correct}/${result.total} · sin aprobar`) : spoken(course.duration)}</span>
+            <ChevronDown size={18} aria-hidden="true" />
           </div>
-          <h2>{course.title}</h2>
-          {course.summary && <p>{course.summary}</p>}
-          <p className="card-meta"><BookOpen size={14} /> {course.lessons.length} lecciones · <Clock3 size={14} /> {course.duration} · <FileText size={14} /> {course.lessons.reduce((n, lesson) => n + lesson.resources.length, 0)} recursos{questions.length > 0 ? <> · <HelpCircle size={14} /> {questions.length} preguntas</> : null}</p>
-          {moduleLink && <a className="skool-link" href={moduleLink.url} target="_blank" rel="noreferrer"><ExternalLink size={13} aria-hidden="true" /> Abrir el módulo en Skool</a>}
-          <button type="button" className="training-open" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : course.id)}>
-            <ChevronDown size={16} aria-hidden="true" style={{ transform: expanded ? 'rotate(180deg)' : undefined }} />
-            {expanded ? 'Cerrar curso' : 'Abrir curso'}
-          </button>
-          {expanded && <>
+          {expanded && <div className="fm-open">
+            {course.summary && <p>{course.summary}</p>}
+            {questions.length > 0 && <div className="training-quiz-block" id={`preguntas-${course.id}`}>
+              <TrainingQuiz questions={questions} onFinish={(correct, total, missed) => finish(course, correct, total, missed)}
+                onPassed={<div className="fm-go"><button type="button" className="primary" onClick={() => onPractice(room)}>{PRACTICE_LABEL[room]}<ArrowRight size={16} aria-hidden="true" /></button>{following && <button type="button" onClick={() => goTo(following.id, 'curso')}>Siguiente curso</button>}</div>} />
+              {result && !complete && <MissedIdeas course={course} missed={result.missed} />}
+            </div>}
             <div className="training-lesson-groups">
+              <h3 className="fm-lessons">Las {course.lessons.length} clases{moduleLink && <a className="skool-link" href={moduleLink.url} target="_blank" rel="noreferrer">Abrir el módulo en Skool<ExternalLink size={13} aria-hidden="true" /></a>}</h3>
               {lessonGroups(course.lessons).map((group, groupIndex) => <div className="training-folder" key={`${group.folder ?? 'sin-carpeta'}-${groupIndex}`}>
                 {group.folder && <h3 className="training-folder-title">{group.folder}<span> · {group.items.length} lecciones</span></h3>}
                 <ol className="training-lessons">
@@ -158,29 +157,12 @@ export default function StudentTraining() {
                 </ol>
               </div>)}
             </div>
-            {questions.length > 0
-              ? <div className="training-quiz-block">
-                <h3 className="training-quiz-title"><HelpCircle size={14} aria-hidden="true" /> Repasa este curso</h3>
-                <p className="card-meta">Sin mirar los apuntes. Si fallas, la explicación te devuelve a la clase.</p>
-                <TrainingQuiz questions={questions} onFinish={(correct, total, missed) => finish(course, correct, total, missed)} />
-                {result && !complete && <MissedIdeas course={course} missed={result.missed} />}
-              </div>
-              : <p className="card-meta">Este curso es de clase grabada: no tiene repaso escrito. Practícalo en la sala de práctica.</p>}
-          </>}
+          </div>}
         </article>;
       })}
     </div>
 
-    <div className="training-close">
-      <div>
-        <span className="eyebrow">CÓMO SE USA</span>
-        <h2>Primero la clase, después las preguntas.</h2>
-        <p>El Classroom es la fuente: los {TRAINING_COURSES.length} cursos y sus {TOTAL_LESSONS} lecciones están en Skool, en el orden de la hoja, y aquí no se duplican. Cada lección se abre desde aquí en su clase, y cada curso en su módulo. Los recursos son los archivos que el Classroom enlaza en cada lección (PDF, documentos, plantillas): están a mano para quien los necesite, no son un requisito. Algunos enlaces llevan a Drive o a Canva y piden permiso con la cuenta con la que se compartieron.</p>
-        <p className="card-meta">Lo que aquí se contesta es repaso, no nota de la academia: lo que se puntúa de verdad es la práctica en la sala. Si una pregunta no te cuadra con la clase, pregúntale al asistente de abajo.</p>
-      </div>
-      <RotateCcw size={26} className="training-close-icon" aria-hidden="true" />
-    </div>
-
-    <AcademyAssistant room="formacion" />
+    <WhereTaught />
+    <details className="rl-help"><summary>Preguntar una duda del método</summary><AcademyAssistant room="formacion" /></details>
   </section>;
 }
