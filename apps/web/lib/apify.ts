@@ -56,7 +56,7 @@ export async function fetchSchema(actor: string, token: string): Promise<{ prope
   return schema?.properties ? { properties: schema.properties, required: schema.required ?? [] } : null;
 }
 
-type Vars = { query: string; location: string; country: string; max_items: number; hours_old: number; sites: string[]; /** Direcciones activas de la fuente (Fuentes → «Direcciones a vigilar»). */ start_urls?: string[]; /** Su nombre corto (canal, grupo): lo que piden algunos actores en vez de una URL. */ target_names?: string[] };
+type Vars = { query: string; location: string; country: string; max_items: number; hours_old: number; sites: string[]; /** Direcciones activas de la fuente (Búsqueda automática → «Direcciones a vigilar»). */ start_urls?: string[]; /** Su nombre corto (canal, grupo): lo que piden algunos actores en vez de una URL. */ target_names?: string[] };
 const SYNONYMS: Record<keyof Vars, string[]> = {
   query: ['searchterm', 'searchterms', 'search', 'searchquery', 'query', 'keyword', 'keywords', 'jobtitle', 'jobtitles', 'position'],
   location: ['location', 'locations', 'city', 'where'],
@@ -70,7 +70,7 @@ const SYNONYMS: Record<keyof Vars, string[]> = {
 /** Campos del esquema de un actor que se rellenan con las direcciones a vigilar. */
 const TARGET_FIELDS = new Set([...SYNONYMS.start_urls, ...SYNONYMS.target_names]);
 export const targetFields = (missing: string[]): string[] => missing.filter(k => TARGET_FIELDS.has(norm(k)));
-export const NO_TARGETS_MESSAGE = 'Esta fuente necesita direcciones: añádelas en Fuentes → «Direcciones a vigilar» y vuelve a probar.';
+export const NO_TARGETS_MESSAGE = 'Esta fuente necesita direcciones: añádelas en Búsqueda automática → «Direcciones a vigilar» y vuelve a probar.';
 /** ISO de dos letras → nombre en inglés (los buscadores con lista cerrada de países piden uno u otro). */
 export const COUNTRY_NAMES: Record<string, string> = { ES: 'Spain', MX: 'Mexico', CO: 'Colombia', AR: 'Argentina', CL: 'Chile', PE: 'Peru', US: 'United States', VE: 'Venezuela', EC: 'Ecuador', PA: 'Panama' };
 const NAME_TO_ISO = Object.fromEntries(Object.entries(COUNTRY_NAMES).map(([iso, name]) => [name.toLowerCase(), iso]));

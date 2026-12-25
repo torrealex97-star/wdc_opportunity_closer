@@ -17,7 +17,7 @@ export type ControlInput = {
   engine: EngineView | null;
   /** Motivos de descarte de lo revisado en la ventana (`auto_review.why`) y borradores que siguen sin juzgar (`null` = no se pudo leer). */
   reasons?: Array<{ why: string; n: number }> | null; drafts7?: number | null;
-  /** Direcciones a vigilar activas de la fuente (Fuentes → «Direcciones a vigilar»); `null` = no se pudieron leer, `undefined` = la fuente no las usa. */
+  /** Direcciones a vigilar activas de la fuente (Búsqueda automática → «Direcciones a vigilar»); `null` = no se pudieron leer, `undefined` = la fuente no las usa. */
   targets?: number | null;
   /** Coste YA registrado de la fuente (USD, acumulado). `null` = no hay importe registrado, no es gratis. */
   cost_usd?: number | null;
@@ -45,9 +45,9 @@ export type ControlSummary = {
 
 /** Fuentes que NO pueden dar ofertas por causas conocidas, con su motivo y de quién es el siguiente paso (así dejan de parecer fallos sin dueño). */
 export const BLOCKED: Record<string, { state: 'necesita_dato' | 'sin_via'; owner: Owner; why: string; next: string; /** Se desbloquea al añadir direcciones a vigilar. */ needsTargets?: boolean }> = {
-  'apify-facebook': { state: 'necesita_dato', owner: 'propietario', needsTargets: true, why: 'El actor exige las direcciones de los grupos de Facebook que hay que mirar.', next: 'Añade los grupos en Fuentes → «Direcciones a vigilar» (puedes quitarlos o cambiarlos cuando quieras).' },
-  'apify-skool': { state: 'necesita_dato', owner: 'propietario', needsTargets: true, why: 'El actor exige las direcciones de las comunidades de Skool.', next: 'Añade las comunidades en Fuentes → «Direcciones a vigilar». El acceso de miembro, si el actor lo pide, se guarda como clave.' },
-  'apify-telegram': { state: 'necesita_dato', owner: 'propietario', needsTargets: true, why: 'El actor exige los canales de Telegram que hay que leer.', next: 'Añade los canales (nombre o enlace) en Fuentes → «Direcciones a vigilar».' },
+  'apify-facebook': { state: 'necesita_dato', owner: 'propietario', needsTargets: true, why: 'No sabe qué grupos de Facebook mirar.', next: 'Añade los grupos en Búsqueda automática → «Direcciones a vigilar» (puedes quitarlos o cambiarlos cuando quieras).' },
+  'apify-skool': { state: 'necesita_dato', owner: 'propietario', needsTargets: true, why: 'No sabe qué comunidades de Skool mirar.', next: 'Añade las comunidades en Búsqueda automática → «Direcciones a vigilar». Si pide acceso de miembro, se guarda como clave.' },
+  'apify-telegram': { state: 'necesita_dato', owner: 'propietario', needsTargets: true, why: 'No sabe qué canales de Telegram leer.', next: 'Añade los canales (nombre o enlace) en Búsqueda automática → «Direcciones a vigilar».' },
   'apify-reddit': { state: 'sin_via', owner: 'claude', why: 'Devuelve publicaciones, no ofertas de empleo.', next: 'Decidir si se retira del catálogo con su motivo o se filtra por subreddit de empleo.' },
 };
 

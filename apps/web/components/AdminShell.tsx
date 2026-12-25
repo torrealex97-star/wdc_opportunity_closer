@@ -1,6 +1,6 @@
 'use client';
-import { dateYear } from '../lib/fmt';
-import { useCallback, useEffect, useState } from 'react';
+import { dateYear, int } from '../lib/fmt';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, BriefcaseBusiness, Building2, CloudCog, Globe2, ChevronRight, FileCheck2, LayoutDashboard, ListChecks, KeyRound, LoaderCircle, LogOut, Mail, Mic, Plug, RefreshCcw, Search, ShieldCheck, SlidersHorizontal, Trash2, UserPlus, Users, GraduationCap, Target } from 'lucide-react';
 import CloudAdminPanel from './CloudAdminPanel';
 import EngineAlertBanner from './EngineAlertBanner';
@@ -15,14 +15,13 @@ import StudentsTab from './StudentsTab';
 import EmailsTab from './EmailsTab';
 import SourceScorecard from './SourceScorecard';
 import SummaryTab from './SummaryTab';
+import SourceFaults from './SourceFaults';
 import SourcesCenter from './SourcesCenter';
 import ReprocessSources from './ReprocessSources';
 import SourcesDigest from './SourcesDigest';
 import CommandCenter from './CommandCenter';
 import MissionPanel from './MissionPanel';
-import SourceControl from './SourceControl';
 import QualificationPanel from './QualificationPanel';
-import MasterSourcesTable from './MasterSourcesTable';
 import SourcesEngine from './SourcesEngine';
 import CompanyPages from './CompanyPages';
 import PracticeSettings from './PracticeSettings';
@@ -104,34 +103,39 @@ function SourcesTab({ onSessionLost, onOpenApis, owner, go }: { onSessionLost: (
       .catch(err => { if ((err as Error).message.includes('Sesión')) onSessionLost(); setError((err as Error).message); })
       .finally(() => setBusy(false));
   }, [onSessionLost]);
-  useEffect(load, [load]);
-  return <section aria-label="Fuentes y conexiones">
-    {error && <div className="alert error" role="alert"><span>{error}</span></div>}
-    <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
-      {data?.engine ? <div className="stat-strip" style={{ margin: 0 }}><span><strong>{data.engine.catalog_active}</strong>ofertas activas</span><span><strong>{data.engine.raw_items_by_route?.collection ?? '—'}</strong>anuncios recogidos</span><span><strong>{data.engine.raw_items_by_route?.verification ?? '—'}</strong>evidencias de verificación</span>
-        {data.engine.last_run && <span>Última recogida <strong>{data.engine.last_run.day}</strong>{RUN[data.engine.last_run.status] ?? data.engine.last_run.status}</span>}</div> : <span />}
-      <button disabled={busy} onClick={load}>{busy ? <LoaderCircle size={15} className="spin" /> : <RefreshCcw size={15} />} Actualizar</button>
+  const asked = useRef(false);
+  const need = () => { if (!asked.current) { asked.current = true; load(); } };
+  // Lo demás se lee solo al abrirlo: antes se pedían nueve bloques de golpe para mirar una avería.
+  const wait = busy && !data ? <p className="muted"><LoaderCircle size={14} className="spin" /> Comprobando…</p> : null;
+  return <>
+    <SourceFaults owner={owner} onSessionLost={onSessionLost} go={go} />
+    <div className="sf-extra" data-testid="sources-more">
+      {error && <div className="alert error" role="alert"><span>{error}</span><button type="button" onClick={load}>Reintentar</button></div>}
+      <Fold title="Conectar y probar fuentes" sub="Vías, claves y guía de cada fuente" onOpen={need}>{wait ?? (data && <>
+        {data.engine && <div className="stat-strip" style={{ margin: 0 }}><span><strong>{int(data.engine.catalog_active)}</strong>ofertas activas</span><span><strong>{int(data.engine.raw_items_by_route?.collection)}</strong>anuncios recogidos</span><span><strong>{int(data.engine.raw_items_by_route?.verification)}</strong>evidencias de verificación</span>
+          {data.engine.last_run && <span>Última recogida <strong>{data.engine.last_run.day}</strong>{RUN[data.engine.last_run.status] ?? data.engine.last_run.status}</span>}</div>}
+        <SourcesCenter sources={data.sources} external={data.external?.sources} paused={data.external?.paused} engineDown={data.engine === null}
+          connections={data.connections} paid={data.paid} engine={data.engine} owner={owner} onOpenApis={onOpenApis} /></>)}</Fold>
+      <Fold title="Embudo, motivos y gasto" sub="Qué se recoge, qué se descarta y cuánto cuesta" onOpen={need}>
+        <MissionPanel onSessionLost={onSessionLost} go={tab => go(tab)} />
+        <CommandCenter onResolve={() => go('inbox')} onSessionLost={onSessionLost} />
+        <QualificationPanel onSessionLost={onSessionLost} />
+        {wait ?? (data && <SourcesDigest overview={data} onSessionLost={onSessionLost} />)}</Fold>
+      <Fold title="Mantenimiento" sub="Recalcular ofertas guardadas y revisar enlaces" onOpen={need}>
+        <ReprocessSources owner={owner} onSessionLost={onSessionLost} />
+        {wait ?? (data && <><h3>Enlaces de JobToday{data.audit ? ` · ${data.audit.day}` : ''}</h3>
+          {!data.audit ? <p className="muted">Hoy no se han revisado.</p> : <div className="table-wrap"><table className="data-table">
+            <thead><tr><th>Fuente</th><th>Enlace</th><th>Estado</th><th className="num">Respuesta</th></tr></thead>
+            <tbody>{data.audit.slugs.map(a => <tr key={a.source}><td className="primary-cell"><strong>{a.source}</strong></td><td>{a.slug}{a.canonical_url && <span className="sub">→ {a.canonical_url}</span>}</td>
+              <td><span className={a.status === 'ok' ? 'status ok' : 'status bad'}>{a.status === 'ok' ? 'Bien' : 'Con fallo'}</span></td><td className="num">{a.http_status ?? '—'}</td></tr>)}</tbody></table></div>}</>)}</Fold>
     </div>
-    <ReprocessSources owner={owner} onSessionLost={onSessionLost} />
-    <MasterSourcesTable owner={owner} onSessionLost={onSessionLost} go={go} />
-    {busy && !data ? <p className="muted"><LoaderCircle size={14} className="spin" /> Comprobando…</p> : data && <>
-      <SourcesCenter sources={data.sources} external={data.external?.sources} paused={data.external?.paused} engineDown={data.engine === null}
-        connections={data.connections} paid={data.paid} engine={data.engine} owner={owner} onOpenApis={onOpenApis} />
-      <QualificationPanel onSessionLost={onSessionLost} />
-      {/* Lo que antes ocupaba el medio del Resumen: son tablas por fuente y decisiones de suministro, no la
-          decisión del día. Vivir aquí permite leerlas con su periodo al lado (incremento 2 del panel). */}
-      <h2 className="section-title">Qué hacer ahora</h2>
-      <MissionPanel onSessionLost={onSessionLost} go={tab => go(tab)} />
-      <SourceControl onSessionLost={onSessionLost} goEngine={() => go('engine')} />
-      <CommandCenter onResolve={() => go('inbox')} onSessionLost={onSessionLost} />
-      <SourcesDigest overview={data} onSessionLost={onSessionLost} />
-      <h2 className="section-title">Auditoría de enlaces JobToday{data.audit ? ` · ${data.audit.day}` : ''}</h2>
-      {!data.audit ? <p className="muted">Sin auditoría disponible hoy.</p> : <div className="table-wrap"><table className="data-table">
-        <thead><tr><th>Fuente</th><th>Enlace</th><th>Estado</th><th className="num">HTTP</th></tr></thead>
-        <tbody>{data.audit.slugs.map(a => <tr key={a.source}><td className="primary-cell"><strong>{a.source}</strong></td><td>{a.slug}{a.canonical_url && <span className="sub">→ {a.canonical_url}</span>}</td>
-          <td><span className={a.status === 'ok' ? 'status ok' : 'status bad'}>{a.status}</span></td><td className="num">{a.http_status ?? '—'}</td></tr>)}</tbody></table></div>}
-    </>}
-  </section>;
+  </>;
+}
+
+/** Bloque plegado que no carga nada hasta que se abre por primera vez. */
+function Fold({ title, sub, onOpen, children }: { title: string; sub: string; onOpen: () => void; children: React.ReactNode }) {
+  const [seen, setSeen] = useState(false);
+  return <details onToggle={e => { if (e.currentTarget.open && !seen) { setSeen(true); onOpen(); } }}><summary>{title}<small>{sub}</small></summary>{seen && <div>{children}</div>}</details>;
 }
 
 type Row = { email: string; role: 'owner' | 'admin'; invited_by: string | null; created_at: string };
@@ -301,7 +305,7 @@ export default function AdminShell() {
   if (state === 'unconfigured') return <div className="auth-wrap"><div className="auth-card"><Brand /><h1>Acceso sin configurar</h1><p>Faltan las variables de Supabase (URL, clave pública y service role) en el servidor de este despliegue.</p></div></div>;
   if (state === 'out' || !me) return <Login onLogin={m => { setMe(m); setState('in'); }} />;
   const current = TABS.find(t => t.id === tab)!;
-  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify';
+  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies';
   return <div className="shell" data-surface="admin" data-tab={tab}>
     <aside className="sidebar">
       <Brand />

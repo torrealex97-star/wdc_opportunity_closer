@@ -29,7 +29,13 @@ page.on('response', response => {
 const results = [];
 // Navegación por sección: el panel tiene cuatro módulos con pestañas y cada sección conserva su enlace (#quick, #sources…).
 // Primero el menú: cambiar el hash antes de que el panel arranque lo pisa el router (rojo intermitente tras `reload`).
-const openTab = async (page, id) => { await page.locator('nav button').first().waitFor({ state: 'attached' }); return page.evaluate(h => { if (location.hash !== `#${h}`) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); }, id); };
+const gotoTab = async (page, id) => { await page.locator('nav button').first().waitFor({ state: 'attached' }); return page.evaluate(h => { if (location.hash !== `#${h}`) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); }, id); };
+// Fuentes empieza por las averías; el resto está plegado y se carga al abrirlo: aquí se abre todo.
+const openTab = async (page, id) => {
+  await gotoTab(page, id); if (id !== 'sources') return;
+  await page.getByTestId('sources-more').waitFor();
+  for (const fold of await page.locator('[data-testid="sources-more"] > details:not([open]) > summary').elementHandles()) await fold.click();
+};
 const step = async (name, fn) => {
   try { await fn(); results.push(['PASS', name]); }
   catch (error) { results.push(['FAIL', name, String(error.message).split('\n').slice(0, 5).join(' | ')]); }
@@ -46,7 +52,7 @@ try {
 
   await step('Fuentes: sin clave, «Probar ruta» está desactivado y lo dice', async () => {
     await openTab(page, 'sources');
-    await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+    await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
     const card = page.locator('article.source-route-card', { hasText: 'InfoJobs' }).first();
     await card.waitFor();
     assert.equal(await card.getByRole('button', { name: 'Probar ruta' }).isEnabled(), false, 'sin clave no debe poder probarse');
@@ -185,7 +191,7 @@ try {
   await step('Fuentes: «Probar ruta» ejecuta Bright Data, muestra ofertas y coste, y actualiza el gasto', async () => {
     await page.reload();
     await openTab(page, 'sources');
-    await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+    await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
     const card = page.locator('article.source-route-card', { hasText: 'InfoJobs' }).first();
     await card.waitFor();
     const button = card.getByRole('button', { name: 'Probar ruta' });
@@ -237,7 +243,7 @@ try {
     const saved = await page.evaluate(async () => (await fetch('/api/admin/connections', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'apify', secret: 'good-key-1234' }) })).status);
     assert.equal(saved, 200, 'clave de Apify guardada');
     state.apifyItems = [{ id: 'u1', title: 'Appointment setter para infoproducto', url: 'https://www.upwork.com/jobs/~u1', company: 'Cliente A', projectid: 'u1' }, { id: 'u2', title: 'Closer high ticket (comisión)', url: 'https://www.upwork.com/jobs/~u2', company: 'Cliente B', projectid: 'u2' }];
-    await page.reload(); await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+    await page.reload(); await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
     // Las tarjetas viven en grupos plegados: se abre el que contiene Upwork.
     const card = page.locator('article.source-route-card', { hasText: 'Upwork' }).first();
     await page.locator('button.source-group-head').first().waitFor(); // los grupos llegan con el catálogo
@@ -273,7 +279,7 @@ try {
     try {
       await page.reload();
       await openTab(page, 'sources');
-      await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+      await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
       const group = page.getByRole('button', { name: /Google Jobs/ });
       await group.waitFor();
       if (await group.getAttribute('aria-expanded') !== 'true') await group.click();
@@ -325,7 +331,7 @@ try {
     assert.deepEqual(summary.orders.infojobs, custom);
     await page.reload();
     await openTab(page, 'sources');
-    await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+    await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
     const card = page.locator('article.source-route-card', { hasText: 'InfoJobs' }).first();
     await card.waitFor();
     // El orden guardado llega con el resumen, que se pide después de pintar la tarjeta: se espera a verlo en vez de leer a ciegas
@@ -368,43 +374,33 @@ try {
     await dialog.waitFor({ state: 'hidden' });
   });
 
-  await step('Empresas: «Revisar ahora» extrae el JobPosting y enseña el resultado', async () => {
-    await openTab(page, 'companies');
-    await page.getByRole('heading', { name: 'Empresas, una a una.' }).waitFor();
-    const row = page.locator('tr', { hasText: 'Bastida Farina' }).first();
-    await row.waitFor();
-    await row.getByRole('button', { name: 'Revisar ahora' }).click();
-    await row.getByText(/1 guardada\(s\)/).waitFor({ timeout: 15000 });
-    await page.waitForFunction(() => {
-      const cell = document.querySelector('[data-testid="company-review-bastida-farina"]');
-      return Boolean(cell && cell.textContent && cell.textContent.trim() !== '—');
-    }, null, { timeout: 15000 });
-    const review = await row.locator('[data-testid="company-review-bastida-farina"]').innerText();
-    assert.notEqual(review.trim(), '—', 'la última revisión debe salir de la ejecución ya guardada');
-    const text = await row.innerText();
-    assert.match(text, /1 en la página/);
-    assert.match(text, /1 nueva\(s\)/);
-    assert.match(text, /fixture local/);
-    const offers = await page.evaluate(async () => (await fetch('/api/admin/external?source=company&page_size=10')).json());
-    assert.equal(offers.total, 1);
-    assert.match(offers.offers[0].title, /Closer de ventas \(Bastida\)/);
-    assert.equal(offers.offers[0].editorial_status, 'draft');
-  });
-
-  await step('Empresas: segunda revisión es idempotente (0 nuevas, no duplica)', async () => {
-    const row = page.locator('tr', { hasText: 'Bastida Farina' }).first();
-    await row.getByRole('button', { name: 'Revisar ahora' }).click();
-    await row.getByText(/0 guardada\(s\)/).waitFor({ timeout: 15000 });
-    assert.match(await row.innerText(), /0 nueva\(s\)/);
-    const offers = await page.evaluate(async () => (await fetch('/api/admin/external?source=company&page_size=10')).json());
-    assert.equal(offers.total, 1, 'la huella impide duplicar la misma oferta');
+  await step('Empresas: ordena por puestos buenos, y «Revisar ahora» guarda la oferta sin duplicarla', async () => {
+    const at = days => new Date(Date.now() - days * 864e5).toISOString();
+    const add = (id, company, title, source, extra = {}) => state.external.set(id, { id, org_id: 'cloud-wdc', source, external_id: id, title, company, url: `https://empresa.test/${id}`, role: 'closer', market: 'ES', editorial_status: 'approved', first_seen_at: at(2), last_seen_at: at(0), expires_at: at(-9), ...extra });
+    add('emp-1', 'Ventas Norte S.L.', 'Closer remoto', 'linkedin'); add('emp-2', 'Ventas Norte', 'closer remoto', 'infojobs'); add('emp-3', 'Ventas Norte', 'Setter remoto', 'linkedin', { role: 'setter' }); add('emp-4', 'Confidential', 'Closer', 'linkedin');
+    await openTab(page, 'companies'); await page.getByRole('heading', { name: 'Empresas', exact: true }).waitFor();
+    await page.getByLabel('Actualizar empresas').click(); await page.getByLabel('Buscar empresa').fill('ventas norte');
+    const row = page.locator('[data-company="ventas norte"]'); await row.waitFor();
+    assert.deepEqual((await row.locator('td').allInnerTexts()).slice(0, 2), ['2', '2'], 'el mismo puesto en dos portales cuenta una vez');
+    await row.click(); assert.match(await page.getByTestId('company-detail').innerText(), /2 puestos buenos en 30 días[\s\S]*Closer remoto/i);
+    await page.getByLabel('Buscar empresa').fill('confidential'); await page.getByText('Ninguna empresa con estos filtros').waitFor(); await page.getByLabel('Buscar empresa').fill('');
+    await page.getByRole('button', { name: /^Vigiladas/ }).click();
+    const watched = page.locator('[data-company="bastida farina"]'); await watched.click();
+    const detail = page.getByTestId('company-detail'), result = detail.getByTestId('company-result');
+    await detail.getByRole('button', { name: 'Revisar ahora' }).click(); await result.filter({ hasText: '1 guardada(s)' }).waitFor({ timeout: 15000 });
+    assert.match(await result.innerText(), /1 en la página · 1 nueva\(s\)[\s\S]*fixture local/); assert.doesNotMatch(await detail.getByTestId('company-review-bastida-farina').innerText(), /Todavía no|No se pudo leer/);
+    const saved = () => page.evaluate(async () => (await fetch('/api/admin/external?source=company&page_size=10')).json());
+    const offers = await saved(); assert.equal(offers.total, 1); assert.match(offers.offers[0].title, /Closer de ventas \(Bastida\)/); assert.equal(offers.offers[0].editorial_status, 'draft');
+    await detail.getByRole('button', { name: 'Revisar ahora' }).click(); await result.filter({ hasText: '0 guardada(s)' }).waitFor({ timeout: 15000 });
+    assert.equal((await saved()).total, 1, 'la huella impide duplicar la misma oferta');
+    for (const id of ['emp-1', 'emp-2', 'emp-3', 'emp-4']) state.external.delete(id);
   });
 
   await step('Fuentes: «Probar ruta» con 0 resultados en la primera vía no se da por buena: lo dice y no finge que recogió', async () => {
     state.brightEmpty = 'infojobs';
     try {
       await openTab(page, 'sources');
-      await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+      await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
       const card = page.locator('article.source-route-card', { hasText: 'InfoJobs' }).first();
       await card.waitFor();
       const button = card.getByRole('button', { name: 'Probar ruta' });

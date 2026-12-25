@@ -1,6 +1,6 @@
 // Direcciones a vigilar por fuente (grupos y páginas de Facebook, comunidades de Skool, canales públicos de Telegram).
 // Solo las fuentes cuyos actores esperan direcciones de verdad: Reddit devuelve publicaciones y las empresas se buscan por título, no por URL.
-// Módulo PURO (sin red ni base de datos): valida y normaliza lo que el propietario escribe en Fuentes → «Direcciones a vigilar».
+// Módulo PURO (sin red ni base de datos): valida y normaliza lo que el propietario escribe en Búsqueda automática → «Direcciones a vigilar».
 // Estas direcciones son destinos de los actores de Apify (`startUrls`/`profiles`), no verificaciones de enlaces: por eso no usan el
 // allowlist de `urlGuard`, pero siguen sus reglas de fondo (https, sin credenciales, solo el dominio de la red social de cada fuente).
 
