@@ -2,6 +2,52 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-25 · ciclo diario automático (run-9c97426f-3b2c-440f-9cd8-7fbe2e761156)
+
+- **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).
+- **% de fuentes gratuitas dando ofertas: 90,0 % (27/30)** · N=30 activas · 30/30 medidas · `cumple: true` · ventana 7 días 29/30 = 96,7 %.
+- **Pasada:** `run-9c97426f-3b2c-440f-9cd8-7fbe2e761156` · 2026-12-25T13:30:49.658+00:00 · completa: sí · recogida: no lanzada (pasada reciente (1.4 h ≤ 6 h)).
+- **Gratuitas que antes no daban y ahora sí:** **3** (freelancer-closer 0→7, remotojob 0→6, jobicy-marketing 0→5). Frente a la línea base `run-363d9b37` (27/30): **2** (freelancer-closer, remotojob) recuperadas.
+- **Fuentes a cero:** `workable-latam`, `remoteok`, `ats-ashby-pennylane`.
+  - `workable-latam`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `remoteok`: Cero real verificado: `tags=sales` da 99 fichas y 0 cualificadas; probados `spanish`, `latam`, `spain`, `europe`, `bilingual`, `customer-support`, `support`, `marketing` sin resultado útil. Acción: se mantiene medida en el denominador y no se retira; no hay filtro útil que aplicar (NO_DEMAND documentado en REGISTRO_FUENTES.md).
+  - `ats-ashby-pennylane`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+- **Sin medir:** ninguna.
+- **Dictamen:** cumple.
+
+| Fuente | Cualificadas | Revisadas |
+|---|---|---|
+| freehire | 150 | 283 |
+| freehire-latam-closer | 91 | 211 |
+| jobtoday-asesor-de-ventas | 45 | 48 |
+| jobtoday-comercial | 44 | 48 |
+| freehire-closer | 40 | 165 |
+| jobtoday-ventas | 38 | 48 |
+| jobtoday-vendedor | 34 | 87 |
+| jobtoday-remoto | 33 | 62 |
+| jobtoday-presencial-ciudades | 31 | 81 |
+| jobtoday-agente-comercial | 28 | 48 |
+| jobtoday-inmediato-ventas | 25 | 48 |
+| jobtoday-comercial-telefonico | 23 | 48 |
+| freehire-latam | 19 | 100 |
+| jobtoday-ventas-presencial | 18 | 48 |
+| jobtoday-telemarketing | 17 | 38 |
+| getonbrd | 14 | 77 |
+| smartrecruiters | 8 | 20 |
+| freelancer-closer | 7 | 12 |
+| remotojob | 6 | 11 |
+| jobgether | 5 | 188 |
+| jobicy-marketing | 5 | 6 |
+| himalayas-closer | 4 | 21 |
+| jobtoday | 4 | 6 |
+| jobtoday-closer-ciudades | 4 | 9 |
+| ats-greenhouse-cabify | 2 | 24 |
+| workable-es | 2 | 13 |
+| weworkremotely | 1 | 100 |
+| ats-ashby-pennylane | 0 | 200 |
+| remoteok | 0 | 98 |
+| workable-latam | 0 | 10 |
+
 ## 2026-12-24 · ciclo diario automático (run-2232b3cc-668e-4de9-a515-d268910cfd2e)
 
 - **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).
