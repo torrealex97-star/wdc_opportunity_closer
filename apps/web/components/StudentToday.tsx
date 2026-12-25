@@ -43,7 +43,7 @@ function Steps({ today, onPractice }: { today: Journey['today']; onPractice: () 
 
 export function WeekDots({ week }: { week: Journey['week'] }) {
   const words = { done: 'con actividad', rest: 'descanso', today: 'hoy', ahead: 'por llegar' } as const;
-  return <div className="td-week" data-testid="today-week"><p><strong>{week.sent} de {week.target} candidaturas esta semana</strong>{week.days.some(day => day.state === 'rest') && <span><Moon size={13} aria-hidden="true" /> descansar no resta</span>}</p>
+  return <div className="td-week" data-testid="today-week"><p><strong>{week.sent} de {week.target} candidaturas esta semana</strong><strong>{week.practiced} de {week.practice_target} prácticas</strong>{week.days.some(day => day.state === 'rest') && <span><Moon size={13} aria-hidden="true" /> descansar no resta</span>}</p>
     <ol>{week.days.map(day => <li key={day.day} className={`is-${day.state}`}><i>{day.state === 'done' ? <Check size={15} aria-hidden="true" /> : day.state === 'rest' ? <Moon size={14} aria-hidden="true" /> : null}</i>{day.letter}<span className="sr-only">: {words[day.state]}</span></li>)}</ol></div>;
 }
 

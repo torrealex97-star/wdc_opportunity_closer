@@ -14,6 +14,8 @@ import { useVoiceInput } from './useVoiceInput';
 import { useVoiceCall, type CallEnd } from './useVoiceCall';
 import CallRoom from './CallRoom';
 import { PersonaFace } from './PersonaFace';
+import PracticeReward, { Cast, type PracticeStats } from './PracticeReward';
+import { nextMove } from '../lib/practiceStars';
 import { fitTranscript } from '../lib/callTranscript';
 import { isEcho } from '../lib/voiceEcho';
 import { analyzeSignals } from '../lib/practiceSignals';
@@ -21,6 +23,9 @@ import { MIN_AXIS_SAMPLES, nextPractice, type NextPracticeChoice } from '../lib/
 import { AXIS_LABELS } from '../lib/practiceAxes';
 import { BANT_LABELS, DECISION_LABELS, type PracticeBant } from '../lib/practiceRubrics';
 import type { Progress } from '../lib/studentActivity';
+import type { AppStatus } from '../lib/applicationStages';
+import type { Journey } from '../lib/studentJourney';
+import type { Mastery } from '../lib/studentMetrics';
 
 // Por qué esa práctica y no otra: los tres criterios salen de sus datos (eje flojo, categoría menos
 // practicada y días sin practicar), sin azar y sin IA.
@@ -66,7 +71,7 @@ const KIND_TEXT: Record<PracticeScenario['kind'], string> = { venta: 'VENTA', se
 const HISTORY_KEY = 'wdc_practice_history';
 // Una candidatura de su tablero: el id es lo único que se manda al servidor; el anuncio y el
 // formulario los resuelve él (la página no ve el contexto que va al modelo).
-type Prepared = { id: string; offer_title: string; offer_company: string | null };
+type Prepared = { id: string; status: AppStatus; offer_title: string; offer_company: string | null };
 // Reto asignado por la coordinadora: el estado llega calculado del servidor con la actividad real.
 type AssignedChallenge = {
   id: string; scenario_id: string; min_score: number | null; due_on: string; coach_note: string;
@@ -153,6 +158,9 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   const [useProfile, setUseProfile] = useState(false);
   const [offerSession, setOfferSession] = useState<OfferSession | null>(null);
   const [next, setNext] = useState<NextPracticeChoice<PracticeScenario> | null>(null);
+  // Lo que llevaba al entrar y tras guardar esta práctica: la recompensa es la diferencia, no una promesa.
+  const [stats, setStats] = useState<PracticeStats | null>(null);
+  const [reward, setReward] = useState<{ before: PracticeStats | null; after: PracticeStats | null } | null>(null);
   const [challenges, setChallenges] = useState<AssignedChallenge[]>([]);
   const [labels, setLabels] = useState<Record<string, string>>(AXIS_LABELS);
   const [speaking, setSpeaking] = useState(false);
@@ -197,6 +205,18 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     fetch('/api/student/voice', { cache: 'no-store', signal: voiceCtl.signal }).then(r => r.ok ? r.json() : null).then(d => { setCallAvailable(Boolean(d?.enabled)); setNeedsConsent(d?.reason === 'no_consent'); }).catch(() => setCallAvailable(false));
     return () => voiceCtl.abort();
   }, []);
+  async function loadStats(): Promise<PracticeStats | null> {
+    try {
+      const response = await fetch('/api/student/progress?days=90', { cache: 'no-store' });
+      const data = response.ok ? await response.json() as { progress?: Progress; metrics?: { mastery?: Mastery[]; xp?: { xp: number } } | null; journey?: Journey | null } : null;
+      if (!data?.progress) return null;
+      const mastery = data.metrics?.mastery ?? [], week = data.journey?.week;
+      setNext(nextPractice(PRACTICE_SCENARIOS, { axes: data.progress.axes ?? [], mastery, lastPracticeAt: data.progress.last_practice_at ?? null }));
+      const read: PracticeStats = { best: Object.fromEntries(mastery.map(item => [item.ref, item.best])), xp: data.metrics?.xp?.xp ?? null, week: week ? { done: week.practiced, target: week.practice_target } : null };
+      setStats(read);
+      return read;
+    } catch { return null; }
+  }
   // Candidaturas del tablero para practicar una oferta concreta. Sin sesión no hay panel: la sala
   // genérica sigue funcionando igual. El permiso del formulario base lo decide el servidor también.
   useEffect(() => {
@@ -210,17 +230,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       .catch(() => undefined);
     // «Tu siguiente práctica»: se calcula con su progreso real. Sin sesión o sin lectura no se muestra;
     // nunca se rellena con una recomendación inventada.
-    fetch('/api/student/progress?days=90', { cache: 'no-store' })
-      .then(response => response.ok ? response.json() : null)
-      .then((data: { progress?: Progress; metrics?: { mastery?: { ref: string; count: number }[] } } | null) => {
-        if (!data?.progress) return;
-        setNext(nextPractice(PRACTICE_SCENARIOS, {
-          axes: data.progress.axes ?? [],
-          mastery: data.metrics?.mastery ?? [],
-          lastPracticeAt: data.progress.last_practice_at ?? null,
-        }));
-      })
-      .catch(() => undefined);
+    void loadStats();
     // Retos de su coach. Si la tabla aún no está migrada el servidor lo declara (`available:false`) y no
     // se pinta la tarjeta: nunca se enseña «ningún reto» cuando en realidad no se pudo leer.
     // El panel puede renombrar un eje: el mismo nombre que usa la nota, también en «tu siguiente práctica».
@@ -329,10 +339,11 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       const data = await post({ scenario: scenario.id, messages: fitTranscript(turns), mode: 'debrief' });
       if (!data.debrief) throw new Error('No se ha recibido feedback. Vuelve a intentarlo.');
       setDebrief(data.debrief);
+      setReward({ before: stats, after: null });
       setView('debrief');
       // Alimenta «Mi progreso» (solo con sesión; sin ella la práctica sigue igual). Se guarda la nota y la de cada eje, no el texto.
       if (typeof data.debrief.score === 'number') void logActivity({ kind: 'practice', ref: scenario.id, score: Math.max(0, Math.min(100, Math.round(data.debrief.score))), detail: { mode: usedVoice.current ? 'voz' : 'texto', duration_s: Math.min(7200, Math.max(1, Math.round((Date.now() - startedAt) / 1000))), axes: Object.fromEntries((data.debrief.axes ?? []).map(axis => [axis.id, Math.max(0, Math.min(100, Math.round(axis.score)))])) } })
-        .then(log => { if (!log.saved && ![401, 403].includes(log.status)) setError('Tu nota está aquí, pero no se pudo guardar en «Mi progreso».'); });
+        .then(async log => { if (log.saved) { const after = await loadStats(); setReward(old => old && { ...old, after }); } else if (![401, 403].includes(log.status)) setError('Tu nota está aquí, pero no se pudo guardar en «Mi progreso».'); });
       saveHistory([{ id: crypto.randomUUID?.() ?? String(Date.now()), scenarioId: scenario.id, title: scenario.title, startedAt, turns: studentTurns, debrief: data.debrief }, ...history]);
     } catch (exception) {
       setError((exception as Error).message);
@@ -424,6 +435,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       <span className="eyebrow">FEEDBACK DE PRÁCTICA</span>
       <h1>Qué ha funcionado y qué pulir.</h1>
       <p className="practice-summary">{debrief.summary}</p>
+      {reward && scenario && <PracticeReward scenario={scenario} score={debrief.score ?? null} before={reward.before} after={reward.after} move={nextMove(debrief.score ?? null, prepared, offerSession?.applicationId)} onRepeat={() => begin(scenario, offerSession)} />}
       {error && <p className="practice-error" role="alert"><CircleAlert size={15} />{error}</p>}
       {offerSession && <p className="card-meta">Práctica de tu candidatura: {offerSession.title}{offerSession.company ? ` · ${offerSession.company}` : ''}.</p>}
       {typeof debrief.score === 'number' && debrief.axes?.length ? <div className="practice-score">
@@ -535,6 +547,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
         <p className="vr-why">{firstTime ? 'Es la más fácil para empezar. No la oye nadie y puedes repetirla las veces que quieras.' : recommended ? nextReason(recommended, labels) : `Unos ${pick.minutes} minutos.`}</p></div>
       <button type="button" className="primary vr-main" onClick={() => begin(pick)}>{talk ? <Phone size={19} /> : <MessageSquare size={19} />}Empezar · {pick.minutes} min</button>
     </section>
+    <Cast scenarios={pool} stats={stats} onPick={item => begin(item)} />
     {prepared.length > 0 && (track === 'entrevista' || track === 'closer') && <section className="vr-offers" aria-label="Practica una candidatura tuya">
       <h2>{track === 'entrevista' ? 'Ensaya la entrevista de una oferta tuya' : 'Ensaya la llamada con una oferta tuya'}</h2>
       <ul>{(allOffers ? prepared : prepared.slice(0, 3)).map(item => <li key={item.id}><p><b>{item.offer_title}</b>{item.offer_company && <span>{item.offer_company}</span>}</p>
@@ -573,7 +586,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       <ul>{history.map(entry => <li key={entry.id}>
         <div><strong>{entry.title}</strong><small>{when(entry.startedAt)} · {entry.turns} respuestas</small><p>{entry.debrief.summary}</p></div>
         {typeof entry.debrief.score === 'number' && <span className="practice-history-score" data-band={band(entry.debrief.score)}>{entry.debrief.score}<small>/100</small></span>}
-        <button type="button" onClick={() => { setScenario(scenarioById(entry.scenarioId)); setDebrief(entry.debrief); setView('debrief'); }}>Ver feedback</button>
+        <button type="button" onClick={() => { setScenario(scenarioById(entry.scenarioId)); setReward(null); setDebrief(entry.debrief); setView('debrief'); }}>Ver feedback</button>
       </li>)}</ul>
     </div>}
     <AcademyAssistant room="practica" />

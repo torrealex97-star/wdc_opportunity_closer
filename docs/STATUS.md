@@ -1,3 +1,8 @@
+## Practicar engancha y lleva a aplicar — 2026-12-25
+
+- Personajes con estrellas, recompensa real al terminar y un paso hacia la candidatura; ficha en `docs/diseno/cambios/lote-5-enganche.md`.
+- **Aprendizaje**: `tests/browser` (`npm run test:e2e`) va aparte de `tests/admin-auth`. Si se cambia Práctica, Entrevistas, Formación o Mi progreso, se pasan las dos antes de subir. Un desborde puede no verse en `scrollWidth`: se mide el botón principal.
+
 ## Aplicar, paso a paso — 2026-12-25
 
 - Espacio de la alumna ordenado por el siguiente paso, datos de uno en uno y pregunta al volver del anuncio; ficha en `docs/diseno/cambios/lote-5-aplicar.md`.

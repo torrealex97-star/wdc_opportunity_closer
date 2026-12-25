@@ -1719,7 +1719,7 @@ main.is-screen .engine-alert,main.is-screen>.card-meta,.pn>.alert{margin:14px 24
 .td-steps b{display:grid;place-items:center;width:46px;height:46px;margin:0 auto 6px;border-radius:50%;background:var(--sheet);border:1.5px solid var(--gold);font:400 22px/1 var(--font-display);font-variant-numeric:lining-nums;color:var(--secondary)}
 .td-steps .is-done b{background:var(--sage);border-color:var(--sage);color:var(--sheet)}.td-steps .is-current b{width:60px;height:60px;background:var(--accent);border:4px solid var(--accent-soft);color:var(--sheet);font-size:28px}.td-steps .is-current{color:var(--accent);font-weight:600}
 .td-steps button{display:block;width:100%;border:0;background:none;padding:0;min-height:0;font:inherit;color:inherit}.td-steps button span{text-decoration:underline;text-decoration-color:var(--gold);text-underline-offset:4px}
-.td-week p{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:13px;margin:0 0 10px;max-width:430px}.td-week p>span{display:inline-flex;align-items:center;gap:5px;color:var(--secondary)}
+.td-week p{flex-wrap:wrap;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:13px;margin:0 0 10px;max-width:430px}.td-week p>span{display:inline-flex;align-items:center;gap:5px;color:var(--secondary)}
 .td-week ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,1fr);max-width:430px}.td-week li{text-align:center;font-size:12px;color:var(--secondary)}
 .td-week i{display:grid;place-items:center;width:34px;height:34px;margin:0 auto 4px;border-radius:50%;border:1.5px solid var(--gold)}.td-week .is-done i{background:var(--sage);border-color:var(--sage);color:var(--sheet)}.td-week .is-rest i{background:var(--inset);border-color:var(--inset)}.td-week .is-today i{border:3px solid var(--accent)}.td-week .is-today{color:var(--accent);font-weight:600}
 .td-deck{position:relative;z-index:0}.td-deck::before,.td-deck::after{content:"";position:absolute;inset:8px 2px -4px;border-radius:16px;background:var(--accent-soft);transform:rotate(1.6deg);z-index:-1}.td-deck::after{background:var(--inset);transform:rotate(.7deg)}
@@ -1906,3 +1906,18 @@ main.is-screen .engine-alert,main.is-screen>.card-meta,.pn>.alert{margin:14px 24
 .follow h2{font:400 36px/1.1 var(--font-display)}.follow .primary{min-height:52px;font-size:var(--text-base);display:inline-flex;justify-content:center;align-items:center;gap:8px}.follow>div>a{display:inline-flex;gap:6px;align-items:center;justify-content:center;min-height:44px;color:var(--accent)}
 .follow-more{display:flex;flex-wrap:wrap;gap:4px 18px;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px}
 @media(max-width:700px){.sp-top{align-items:flex-start;flex-direction:column;gap:8px}.sp-main{padding-top:24px;gap:26px}.sp-main>h1{font-size:36px}.kit{padding:22px 18px}.kit-actions .primary{width:100%;justify-content:center}}
+
+/* Personajes con estrellas y recompensa al terminar una práctica */
+.stars{display:inline-flex;gap:2px;color:var(--line)}.stars .is-on{color:var(--gold);fill:currentColor}
+.cast header{display:flex;justify-content:space-between;align-items:baseline;gap:6px 20px;flex-wrap:wrap;margin-bottom:12px}.cast h2{font-size:22px}.cast header p{color:var(--sage);font-weight:600;font-size:var(--text-sm)}
+.cast ul{list-style:none;margin:0;padding:4px 2px 12px;display:flex;gap:10px;overflow-x:auto}
+.cast li{flex:0 0 auto}.cast li button{display:grid;justify-items:center;gap:7px;width:104px;padding:12px 6px;border:0;background:none;border-radius:14px}
+.cast li button:hover{background:var(--accent-soft)}.cast li b{font-size:var(--text-sm);font-weight:600}
+.cast .is-met .persona-face{box-shadow:0 0 0 3px var(--sheet),0 0 0 5px var(--sage)}
+.reward{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:22px;padding:24px 28px;background:var(--sage-soft);border-radius:var(--radius)}
+.reward h2{font:400 30px/1.12 var(--font-display);margin-bottom:6px}.reward p{color:var(--secondary);font-size:var(--text-sm);margin-top:4px}
+.reward-next{display:grid;gap:8px;justify-items:center}.reward-next .primary{min-height:50px;padding:0 22px;display:inline-flex;gap:8px;align-items:center;justify-content:center}.reward-next>a:not(.primary){color:var(--accent);padding:8px}
+@media(max-width:700px){.reward{grid-template-columns:auto 1fr;padding:20px 18px}.reward-next{grid-column:1/-1;justify-items:stretch;text-align:center}}
+.practice{grid-template-columns:minmax(0,1fr)}
+.vr-next h2,.cast h2,.vr-offers h2{font-family:var(--font-display);font-weight:400}.cast h2,.vr-offers h2{font-size:28px}
+@media(max-width:700px){.practice-rooms{display:flex;flex-direction:row;flex-wrap:nowrap;overflow-x:auto}.practice-room-tab{flex:0 0 auto;width:auto}}
