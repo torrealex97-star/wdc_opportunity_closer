@@ -160,3 +160,4 @@ Cada línea nació de una medida real. Si una regla cambia, se cambia aquí en l
 9. **Una cifra rara en una captura se investiga antes de arreglar la app:** el error 500 de Panel de fuentes salía de los datos inventados, no del código.
 - **Un descarte por un dato que cambia no es definitivo.** Las fuentes vuelven a guardar la oferta y su puntuación sube; si la regla solo mira borradores, lo retirado se queda fuera para siempre. Al añadir una regla sobre un dato variable hay que decidir quién la vuelve a juzgar.
 - **«Descarta mucho» no es «descarta de más».** Para saberlo se vuelve a juzgar lo descartado sin esa regla y con todas las demás; solo cuenta lo que entraría.
+- **No ofrezcas una acción que no tendría efecto.** Antes de poner «Aprobar», comprueba con las mismas reglas de la alumna si alguien la vería; si no, dilo y ofrece lo que sí sirve. Y distingue lo perdido de lo que aún puede arreglarse solo (una descripción que falta).

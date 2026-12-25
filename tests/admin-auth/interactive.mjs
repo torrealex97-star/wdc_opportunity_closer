@@ -388,7 +388,7 @@ try {
     const watched = page.locator('[data-company="bastida farina"]'); await watched.click();
     const detail = page.getByTestId('company-detail'), result = detail.getByTestId('company-result');
     await detail.getByRole('button', { name: 'Revisar ahora' }).click(); await result.filter({ hasText: '1 guardada(s)' }).waitFor({ timeout: 15000 });
-    assert.match(await result.innerText(), /1 en la página · 1 nueva\(s\)[\s\S]*fixture local/); assert.doesNotMatch(await detail.getByTestId('company-review-bastida-farina').innerText(), /Todavía no|No se pudo leer/);
+    assert.match(await result.innerText(), /1 en la página · 1 nueva\(s\)[\s\S]*fixture local/); await detail.getByTestId('company-review-bastida-farina').filter({ hasNotText: /Todavía no|No se pudo leer/ }).waitFor();
     const saved = () => page.evaluate(async () => (await fetch('/api/admin/external?source=company&page_size=10')).json());
     const offers = await saved(); assert.equal(offers.total, 1); assert.match(offers.offers[0].title, /Closer de ventas \(Bastida\)/); assert.equal(offers.offers[0].editorial_status, 'draft');
     await detail.getByRole('button', { name: 'Revisar ahora' }).click(); await result.filter({ hasText: '0 guardada(s)' }).waitFor({ timeout: 15000 });

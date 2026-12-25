@@ -1,3 +1,8 @@
+## Rediseño: Bandeja — 2026-12-25
+
+- Lista de dudas por alumnas que encajan, ficha para decidir, «Falta el texto» y «Ya no sirven»; ficha en `docs/diseno/cambios/lote-4-bandeja.md`.
+- **Pruebas** (*tested*, servicios simulados): `inbox.mjs` 5/5, `ui.mjs` 36/36, `interactive.mjs` 18/18, `flow.mjs` 71/71, sueltas, tipos, build y diseño; sin desbordes a 1440, 1024 y 390. Sin mirar con la sesión real.
+
 ## Accesos de alumnas según Scalix — 2026-12-25
 
 - Vista «Accesos» en Alumnas, en simulación; ficha en `docs/diseno/cambios/accesos-scalix.md`.

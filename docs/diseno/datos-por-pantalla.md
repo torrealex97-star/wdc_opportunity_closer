@@ -34,7 +34,8 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Fuentes | Hecho (lote 3) |
 | Empresas | Hecho (lote 3) |
 | Recogida y reglas | Hecho (lote 3) |
-| Bandeja, Probar ofertas, APIs, Voz, Correos, Criterios de práctica, Usuarios | Pendiente (lote 4) |
+| Bandeja | Hecho (lote 4) |
+| Probar ofertas, APIs, Voz, Correos, Criterios de práctica, Usuarios | Pendiente (lote 4) |
 | «Oportunidades» de la alumna | No se toca |
 
 ## Resto de pantallas: contenido propuesto
@@ -78,7 +79,7 @@ Diseño: `propuestas/v4/panel.html`. Sustituye a v3. Datos inventados que se rec
 | Pantalla | Indicadores | Gráficos | Filtros |
 | --- | --- | --- | --- |
 | Resumen | Vivas, buenas nuevas, alumnas que aplican, candidaturas, entrevistas, contratadas | Buenas por día (gratis y pago), meta de closer en España, de alta a contrato, vivas por mercado, cobro y puesto, candidaturas por semana | Periodo, mercado, puesto, cobro, modalidad |
-| Bandeja | Por decidir, aprobadas y descartadas hoy, la que más espera | Motivo de la duda, forma de cobro | Mercado, cobro, modalidad y motivo |
+| Bandeja | Por decidir, aprobadas y descartadas hoy, la que más espera; por oferta, con cuántas alumnas encaja | Motivo de la duda, forma de cobro | Mercado, cobro, modalidad y motivo |
 | Panel de fuentes | Buenas, aciertos, coste por buena, búsquedas que fallan, fuentes dando ofertas | Mapa de coste y rendimiento, gasto acumulado frente al tope, motivos de descarte, tendencia por fuente, aciertos por búsqueda | Periodo, gratis o pago, mercado, puesto, decisión |
 | Resultados por fuente | Candidaturas, respuestas, entrevistas, contratadas, coste por entrevista | Candidaturas por semana, dónde se quedan, reparto por fila | Periodo, mercado, puesto, cobro, modalidad; comparar por cualquiera de ellos |
 | Alumnas | Han entrado, aplican esta semana, candidaturas, media por alumna, paradas | Candidaturas y alumnas por semana, qué las frena, última entrada, meta de 5, de alta a contrato | Última entrada, qué le pasa, búsqueda; vista tablero o gráficos |

@@ -98,7 +98,7 @@ await step('Centro de mando: embudo, mercados, reparto y gasto con su propio est
   await page.getByTestId('command-center').getByRole('alert').first().waitFor(); assert.match(await page.getByTestId('command-center').innerText(), /No se pudo leer el embudo ahora/);
   await page.getByTestId('cc-spend').waitFor();
   await page.unroute('**/api/admin/funnel*'); await page.reload(); await openTab(page, 'sources');
-  await page.getByRole('button', { name: /Resolver excepciones ahora/ }).click(); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
+  await page.getByRole('button', { name: /Resolver excepciones ahora/ }).click(); await page.getByRole('heading', { name: 'Bandeja', exact: true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   await openTab(page, 'summary');
 });
@@ -218,11 +218,11 @@ await step('Menú en cuatro módulos: un botón por módulo, sus pantallas como 
   const tabs = page.getByRole('tablist', { name: 'Pantallas de Bandeja de revisión' });
   // Una sola Bandeja: sus tres vistas viven dentro, no como pantallas del módulo.
   assert.deepEqual((await tabs.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['Bandeja', 'Probar ofertas']);
-  await tabs.getByRole('tab', { name: 'Bandeja' }).click(); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
+  await tabs.getByRole('tab', { name: 'Bandeja' }).click(); await page.getByRole('heading', { name: 'Bandeja', exact: true }).waitFor();
   assert.equal(await nav.getByRole('button', { name: 'Bandeja de revisión', exact: true }).getAttribute('aria-current'), 'page', 'el módulo queda marcado mientras estás en una de sus pantallas');
   // Volver al módulo devuelve a la última pantalla que usaste dentro de él.
   await nav.getByRole('button', { name: 'Motor de fuentes', exact: true }).click(); await page.getByRole('tablist', { name: 'Pantallas de Motor de fuentes' }).waitFor();
-  await nav.getByRole('button', { name: 'Bandeja de revisión', exact: true }).click(); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
+  await nav.getByRole('button', { name: 'Bandeja de revisión', exact: true }).click(); await page.getByRole('heading', { name: 'Bandeja', exact: true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   await openTab(page, 'summary');
 });
@@ -300,8 +300,8 @@ await step('Fuentes: catálogo completo (todas las del backend + las del motor) 
   await page.getByLabel('Buscar', { exact: true }).fill('infojobs'); assert.equal(await page.getByTestId('sources-catalog').locator('tbody tr').count(), 1);
 });
 await step('Revisión rápida: filtra closers, carga ubicación, oculta no-España, verifica y aprueba en bloque', async () => {
-  await openTab(page, 'quick'); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
-  assert.equal(await page.getByRole('tablist', { name: 'Vistas de la Bandeja' }).getByRole('tab', { name: 'En bloque' }).getAttribute('aria-selected'), 'true', 'el enlace viejo abre la vista «En bloque»');
+  await openTab(page, 'quick'); await page.getByRole('heading', { name: 'Bandeja', exact: true }).waitFor();
+  assert.match(await page.locator('[data-testid="inbox-more"] > details[open] > summary').innerText(), /en bloque/, 'el enlace viejo abre su apartado');
   await page.getByText('Closer de ventas B2B (remoto)').waitFor();
   assert.equal(await page.locator('tbody tr').count(), 2); // Backend Developer queda fuera por perfil
   await page.getByRole('button', { name: 'Cargar ubicación' }).click(); await page.getByText('Austin, Texas').waitFor();
@@ -320,27 +320,27 @@ await step('Revisión rápida: filtra closers, carga ubicación, oculta no-Espa�
 });
 await step('Revisión una a una: guardar una oferta con payload raw ya no da 422', async () => {
   state.opps[2].editorial_status = 'draft';
-  await openTab(page, 'review'); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
-  assert.equal(await page.getByRole('tablist', { name: 'Vistas de la Bandeja' }).getByRole('tab', { name: 'Motor' }).getAttribute('aria-selected'), 'true', 'el enlace viejo abre la vista «Motor»');
+  await openTab(page, 'review'); await page.getByRole('heading', { name: 'Bandeja', exact: true }).waitFor();
+  assert.match(await page.locator('[data-testid="inbox-more"] > details[open] > summary').innerText(), /una a una/, 'el enlace viejo abre su apartado');
   // La cola humana abre por defecto en excepciones; este caso es un borrador que se edita a mano.
   await page.getByLabel('Filtrar por estado editorial').selectOption('draft');
   await page.getByRole('button', { name: /Desarrollador Backend/ }).click(); await page.getByLabel('Título (headline)').waitFor();
   await page.getByRole('button', { name: 'Guardar borrador' }).click(); await page.getByText(/Guardado: Sin clasificar/).waitFor();
 });
-await step('Bandeja: tres estados, cada duda con su motivo exacto y lo que debe mirar la persona; auto-aprobadas de las últimas 24 h', async () => {
+await step('Bandeja, todas las externas: tres estados, cada duda con su motivo exacto y lo que debe mirar la persona; auto-aprobadas de las últimas 24 h', async () => {
   const mk = (id, over) => state.external.set(id, { id: crypto.randomUUID(), source: 'indeed', external_id: id, title: 'Closer de ventas', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, role: 'closer', score: 70, spain: true, editorial_status: 'draft', first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString(), ...over });
   mk('b-dudas', { title: 'Closer sin descripción en la bandeja', editorial_status: 'needs_review', auto_review: { why: 'sin_descripcion', decision: 'human' } });
   mk('b-auto', { title: 'Closer aprobada sola reciente', editorial_status: 'approved', reviewed_by: 'auto-reglas', reviewed_at: new Date().toISOString(), auto_review: { why: 'cumple_reglas', decision: 'approve' } });
   mk('b-vieja', { title: 'Closer aprobada sola hace una semana', editorial_status: 'approved', reviewed_by: 'auto-reglas', reviewed_at: new Date(Date.now() - 7 * 864e5).toISOString(), auto_review: { why: 'cumple_reglas', decision: 'approve' } });
   mk('b-persona', { title: 'Closer aprobada por una persona', editorial_status: 'approved', reviewed_by: 'ana@test.dev', reviewed_at: new Date().toISOString() });
   mk('b-fuera', { title: 'Closer descartada por puntuación', editorial_status: 'withdrawn', score: 30, auto_review: { why: 'score_bajo', decision: 'withdraw' } });
-  await openTab(page, 'inbox'); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
-  const states = page.getByRole('tablist', { name: 'Estado de las ofertas' });
+  await openTab(page, 'inbox'); await page.getByTestId('inbox-more').locator('summary').filter({ hasText: 'Todas las de fuentes externas' }).click();
+  const states = page.getByRole('tablist', { name: 'Estado de las ofertas' }); await states.getByRole('tab').first().waitFor();
   assert.deepEqual((await states.getByRole('tab').allInnerTexts()).map(t => t.replace(/\s+\d[\d.]*$/, '').trim()), ['Necesita criterio humano', 'Auto-aprobadas (24 h)', 'Retirada']);
   // Requieren atención: la duda con su motivo y qué mirar.
-  await page.getByText('Closer sin descripción en la bandeja').waitFor();
-  assert.match(await page.locator('[data-why="sin_descripcion"]').first().innerText(), /Sin descripción/);
-  await page.getByText(/No trae descripción: no se puede juzgar el idioma/).first().waitFor();
+  await page.locator('.data-table').getByText('Closer sin descripción en la bandeja').waitFor();
+  assert.match(await page.locator('.data-table [data-why="sin_descripcion"]').first().innerText(), /Sin descripción/);
+  await page.locator('.data-table').getByText(/No trae descripción: no se puede juzgar el idioma/).first().waitFor();
   // Sin los bloques de métricas, embudo y tabla de fuentes (viven en otros módulos) ni el filtro de estado.
   assert.equal(await page.getByTestId('metrics').count(), 0); assert.equal(await page.locator('#ex-status').count(), 0);
   // Auto-aprobadas: solo lo que aprobó una regla en las últimas 24 h; ni la de hace una semana ni la de una persona.
@@ -352,35 +352,57 @@ await step('Bandeja: tres estados, cada duda con su motivo exacto y lo que debe 
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   for (const id of ['b-dudas', 'b-auto', 'b-vieja', 'b-persona', 'b-fuera']) state.external.delete(id);
 });
-await step('Bandeja: una sola pantalla con tres vistas y el origen visible en cada fila', async () => {
-  state.external.set('u-externa', { id: crypto.randomUUID(), source: 'indeed', external_id: 'u-externa', title: 'Closer con origen externo', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, role: 'closer', score: 80, spain: true, editorial_status: 'needs_review', first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString() });
-  await openTab(page, 'inbox'); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
-  // Las tres vistas de la Bandeja, en la misma pantalla.
-  const views = page.getByRole('tablist', { name: 'Vistas de la Bandeja' });
-  assert.deepEqual((await views.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['Externas', 'Motor', 'En bloque']);
+await step('Bandeja: ordena por alumnas, decide con un toque o una tecla, pasa a la siguiente y deshace', async () => {
+  const kept = [...state.external]; state.external.clear(); const people = state.profiles; state.profiles = new Map();
+  const ago = d => new Date(Date.now() - d * 864e5).toISOString();
+  const mk = (id, over) => { const row = { id: crypto.randomUUID(), org_id: 'cloud-wdc', source: 'indeed', external_id: id, title: 'Closer de ventas', company: 'Taller Brisa', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, role: 'closer', score: 70, spain: true, market: 'ES', editorial_status: 'needs_review', posted_at: ago(1), first_seen_at: ago(3), expires_at: ago(-5), auto_review: { why: 'mercado_dudoso' }, description: 'Buscamos una persona con experiencia en ventas para el equipo comercial. Sueldo fijo y comisiones.', ...over }; state.external.set(id, row); return row; };
   try {
-  // Externas: se entra desde otra vista para que la cola se lea de nuevo (la pantalla es la misma y
-  // `#inbox` ya era la sección: sin cambiar de vista no habría remonte ni lectura fresca).
-  await views.getByRole('tab', { name: 'Motor' }).click();
-  await views.getByRole('tab', { name: 'Externas' }).click();
-  assert.equal(await views.getByRole('tab', { name: 'Externas' }).getAttribute('aria-selected'), 'true');
-  await page.getByText('Closer con origen externo').waitFor();
-  assert.equal(await page.locator('[data-origin="externa"]').count(), await page.locator('.data-table tbody tr').count(), 'una marca de origen por fila');
-  // Motor: el catálogo del motor, oferta a oferta, con su origen en cada fila.
-  await views.getByRole('tab', { name: 'Motor' }).click();
-  await page.getByLabel('Filtrar por estado editorial').selectOption('');
-  await page.locator('article.job-row').first().waitFor();
-  assert.equal(await page.locator('article.job-row [data-origin="motor"]').count(), await page.locator('article.job-row').count(), 'cada oferta del motor dice que es del motor');
-  assert.equal(await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).count(), 1, 'sigue siendo la misma pantalla');
-  // En bloque: las mismas ofertas del motor con acciones sobre lo seleccionado, y la vista va en el enlace.
-  await views.getByRole('tab', { name: 'En bloque' }).click();
-  await page.locator('[data-origin="motor"]').first().waitFor();
-  assert.ok(await page.getByRole('button', { name: /^Aprobar/ }).isVisible(), 'las acciones son sobre las seleccionadas');
-  assert.equal(await page.evaluate(() => location.hash), '#quick', 'la vista queda en la dirección, como antes');
-  await views.getByRole('tab', { name: 'Externas' }).click();
-  assert.equal(await page.evaluate(() => location.hash), '#inbox');
-  assert.deepEqual((await page.getByRole('tablist', { name: 'Pantallas de Bandeja de revisión' }).getByRole('tab').allInnerTexts()).map(t => t.trim()), ['Bandeja', 'Probar ofertas'], 'las vistas no se anuncian como pantallas del módulo');
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
+    for (const [id, roles] of [['p1', ['closer']], ['p2', ['closer', 'setter']]]) state.profiles.set(id, { user_id: id, org_id: 'cloud-wdc', consent_at: ago(9), city: null, target_roles: roles, languages: ['es'] });
+    const setter = mk('i-setter', { title: 'Setter de agenda', role: 'setter', score: 95 }), closer = mk('i-closer', { title: 'Closer de formación' }), old = mk('i-vieja', { title: 'Closer publicada hace tiempo', posted_at: ago(14), first_seen_at: ago(8) });
+    const bare = mk('i-sin', { title: 'Vendedor de ventas', description: null, score: 40, auto_review: { why: 'sin_descripcion' } });
+    await openTab(page, 'summary'); await openTab(page, 'inbox');
+    const list = page.getByTestId('inbox-list'), detail = page.getByTestId('inbox-detail'), n = id => page.getByTestId(`inbox-${id}`).locator('b').innerText();
+    await list.locator(`[data-offer="${closer.id}"]`).waitFor();
+    const ids = await list.locator('[data-offer]').evaluateAll(all => all.map(el => el.dataset.offer));
+    assert.deepEqual([ids[0], ids[1], ids.at(-1)], [closer.id, setter.id, old.id], 'primero la que sirve a más alumnas, no la de más puntos; la vieja, al final');
+    assert.match(await list.locator(`[data-offer="${closer.id}"]`).innerText(), /2 alumnas/); assert.match(await list.locator(`[data-offer="${setter.id}"]`).innerText(), /1 alumna$/);
+    assert.equal(await n('pending'), '3'); assert.equal(await n('oldest'), '8 días'); assert.equal(await n('approved'), '0');
+    await detail.getByRole('heading', { name: 'Closer de formación' }).waitFor(); assert.match(squash(await detail.innerText()), /Sin confirmar: Es para España o Latinoamérica/);
+    // Decidir se ve sin bajar: el pie de la ficha quedaba fuera de la pantalla.
+    await page.evaluate(() => scrollTo(0, 0)); const box = await detail.getByRole('button', { name: 'Aprobar' }).boundingBox(); assert.ok(box.y + box.height <= page.viewportSize().height, `Aprobar queda fuera de la pantalla: ${Math.round(box.y + box.height)}`);
+    // La vieja no se puede aprobar: ninguna alumna la vería.
+    await list.locator(`[data-offer="${old.id}"]`).click(); assert.ok(await detail.getByRole('button', { name: 'Aprobar' }).isDisabled()); await detail.getByText(/No se puede aprobar: se publicó hace 10 días/).waitFor();
+    await page.keyboard.press('a'); assert.equal(old.editorial_status, 'needs_review', 'la tecla tampoco');
+    // Tocar una duda filtra la lista y volver a tocarla la deja como estaba.
+    const doubt = page.locator('.bx-side button').filter({ hasText: 'Sin descripción' }); await doubt.click(); assert.equal(await list.locator('[data-offer]').count(), 1); await doubt.click(); assert.equal(await list.locator('[data-offer]').count(), 4);
+    await list.locator(`[data-offer="${closer.id}"]`).click(); await detail.getByRole('button', { name: '¿Sigue abierto?' }).click(); await detail.getByRole('status').waitFor();
+    // Aprobar con el botón: se guarda, cuenta hoy y enseña la siguiente.
+    await detail.getByRole('button', { name: 'Aprobar' }).click(); await page.getByText('Aprobada: Closer de formación.').waitFor();
+    assert.equal(closer.editorial_status, 'approved'); await detail.getByRole('heading', { name: 'Setter de agenda' }).waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-testid=inbox-approved] b').textContent === '1');
+    await page.getByRole('button', { name: 'Deshacer' }).click(); await page.getByText('Deshecho: vuelve a tu Bandeja.').waitFor(); assert.equal(closer.editorial_status, 'needs_review');
+    await detail.getByRole('heading', { name: 'Closer de formación' }).waitFor(); await page.waitForFunction(() => !document.querySelector('.pn-refresh').disabled);
+    // Con el teclado: escribir en un campo no decide nada; fuera de él, D descarta la que se está viendo.
+    await page.getByLabel('Mercado', { exact: true }).focus(); await page.keyboard.press('d'); assert.equal(closer.editorial_status, 'needs_review', 'en un filtro la tecla no decide');
+    await list.locator(`[data-offer="${bare.id}"]`).click(); await page.keyboard.press('d'); await page.getByText('Descartada: Vendedor de ventas.').waitFor(); assert.equal(bare.editorial_status, 'withdrawn');
+    // Las que ya no sirven se van juntas, y las demás no se tocan.
+    await list.getByRole('button', { name: 'Descartarla' }).click(); await page.getByText('1 oferta descartada.').waitFor(); assert.deepEqual([old.editorial_status, setter.editorial_status], ['withdrawn', 'needs_review']);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
+  } finally { state.external.clear(); for (const [id, row] of kept) state.external.set(id, row); state.profiles = people; }
+});
+await step('Bandeja: el origen se ve en cada fila y el catálogo del motor sigue en su apartado y en su enlace', async () => {
+  state.external.set('u-externa', { id: crypto.randomUUID(), source: 'indeed', external_id: 'u-externa', title: 'Closer con origen externo', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, role: 'closer', score: 80, spain: true, editorial_status: 'needs_review', first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString() });
+  try {
+    await openTab(page, 'summary'); await openTab(page, 'inbox');
+    const more = page.getByTestId('inbox-more'); await more.waitFor();
+    assert.equal(await more.locator(':scope > details[open]').count(), 0, 'lo secundario empieza plegado');
+    await more.locator('summary').filter({ hasText: 'Todas las de fuentes externas' }).click(); await page.locator('.data-table').getByText('Closer con origen externo').waitFor();
+    assert.equal(await page.locator('[data-origin="externa"]').count(), await page.locator('.data-table tbody tr').count(), 'una marca de origen por fila');
+    await openTab(page, 'review'); await page.getByLabel('Filtrar por estado editorial').selectOption(''); await page.locator('article.job-row').first().waitFor();
+    assert.equal(await page.locator('article.job-row [data-origin="motor"]').count(), await page.locator('article.job-row').count(), 'cada oferta del motor dice que es del motor');
+    await openTab(page, 'quick'); await page.locator('[data-origin="motor"]').first().waitFor(); assert.equal(await page.evaluate(() => location.hash), '#quick', 'el enlace se conserva');
+    await openTab(page, 'inbox'); assert.deepEqual((await page.getByRole('tablist', { name: 'Pantallas de Bandeja de revisión' }).getByRole('tab').allInnerTexts()).map(x => x.trim()), ['Bandeja', 'Probar ofertas']);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   } finally { state.external.delete('u-externa'); }
 });
 await step('Fuentes externas: filtra closers de España, verifica y aprueba; el catálogo marca la fuente como externa', async () => {
@@ -873,7 +895,7 @@ await step('Resumen: la cola humana suma el motor y las fuentes externas, y llev
   assert.equal(await page.getByTestId('kpi-drafts').count(), 0, 'los borradores son trabajo automático: viven en Fuentes');
   // La tarjeta abre la Bandeja, donde está la excepción externa (la cola que tiene trabajo).
   await exceptionsCard.click();
-  await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
+  await page.getByRole('heading', { name: 'Bandeja', exact: true }).waitFor();
   await page.getByText('Closer sin condiciones claras').first().waitFor();
 });
 
