@@ -374,36 +374,26 @@ try {
     await dialog.waitFor({ state: 'hidden' });
   });
 
-  await step('Empresas: «Revisar ahora» extrae el JobPosting y enseña el resultado', async () => {
-    await openTab(page, 'companies');
-    await page.getByRole('heading', { name: 'Empresas, una a una.' }).waitFor();
-    const row = page.locator('tr', { hasText: 'Bastida Farina' }).first();
-    await row.waitFor();
-    await row.getByRole('button', { name: 'Revisar ahora' }).click();
-    await row.getByText(/1 guardada\(s\)/).waitFor({ timeout: 15000 });
-    await page.waitForFunction(() => {
-      const cell = document.querySelector('[data-testid="company-review-bastida-farina"]');
-      return Boolean(cell && cell.textContent && cell.textContent.trim() !== '—');
-    }, null, { timeout: 15000 });
-    const review = await row.locator('[data-testid="company-review-bastida-farina"]').innerText();
-    assert.notEqual(review.trim(), '—', 'la última revisión debe salir de la ejecución ya guardada');
-    const text = await row.innerText();
-    assert.match(text, /1 en la página/);
-    assert.match(text, /1 nueva\(s\)/);
-    assert.match(text, /fixture local/);
-    const offers = await page.evaluate(async () => (await fetch('/api/admin/external?source=company&page_size=10')).json());
-    assert.equal(offers.total, 1);
-    assert.match(offers.offers[0].title, /Closer de ventas \(Bastida\)/);
-    assert.equal(offers.offers[0].editorial_status, 'draft');
-  });
-
-  await step('Empresas: segunda revisión es idempotente (0 nuevas, no duplica)', async () => {
-    const row = page.locator('tr', { hasText: 'Bastida Farina' }).first();
-    await row.getByRole('button', { name: 'Revisar ahora' }).click();
-    await row.getByText(/0 guardada\(s\)/).waitFor({ timeout: 15000 });
-    assert.match(await row.innerText(), /0 nueva\(s\)/);
-    const offers = await page.evaluate(async () => (await fetch('/api/admin/external?source=company&page_size=10')).json());
-    assert.equal(offers.total, 1, 'la huella impide duplicar la misma oferta');
+  await step('Empresas: ordena por puestos buenos, y «Revisar ahora» guarda la oferta sin duplicarla', async () => {
+    const at = days => new Date(Date.now() - days * 864e5).toISOString();
+    const add = (id, company, title, source, extra = {}) => state.external.set(id, { id, org_id: 'cloud-wdc', source, external_id: id, title, company, url: `https://empresa.test/${id}`, role: 'closer', market: 'ES', editorial_status: 'approved', first_seen_at: at(2), last_seen_at: at(0), expires_at: at(-9), ...extra });
+    add('emp-1', 'Ventas Norte S.L.', 'Closer remoto', 'linkedin'); add('emp-2', 'Ventas Norte', 'closer remoto', 'infojobs'); add('emp-3', 'Ventas Norte', 'Setter remoto', 'linkedin', { role: 'setter' }); add('emp-4', 'Confidential', 'Closer', 'linkedin');
+    await openTab(page, 'companies'); await page.getByRole('heading', { name: 'Empresas', exact: true }).waitFor();
+    await page.getByLabel('Actualizar empresas').click(); await page.getByLabel('Buscar empresa').fill('ventas norte');
+    const row = page.locator('[data-company="ventas norte"]'); await row.waitFor();
+    assert.deepEqual((await row.locator('td').allInnerTexts()).slice(0, 2), ['2', '2'], 'el mismo puesto en dos portales cuenta una vez');
+    await row.click(); assert.match(await page.getByTestId('company-detail').innerText(), /2 puestos buenos en 30 días[\s\S]*Closer remoto/i);
+    await page.getByLabel('Buscar empresa').fill('confidential'); await page.getByText('Ninguna empresa con estos filtros').waitFor(); await page.getByLabel('Buscar empresa').fill('');
+    await page.getByRole('button', { name: /^Vigiladas/ }).click();
+    const watched = page.locator('[data-company="bastida farina"]'); await watched.click();
+    const detail = page.getByTestId('company-detail'), result = detail.getByTestId('company-result');
+    await detail.getByRole('button', { name: 'Revisar ahora' }).click(); await result.filter({ hasText: '1 guardada(s)' }).waitFor({ timeout: 15000 });
+    assert.match(await result.innerText(), /1 en la página · 1 nueva\(s\)[\s\S]*fixture local/); assert.doesNotMatch(await detail.getByTestId('company-review-bastida-farina').innerText(), /Todavía no|No se pudo leer/);
+    const saved = () => page.evaluate(async () => (await fetch('/api/admin/external?source=company&page_size=10')).json());
+    const offers = await saved(); assert.equal(offers.total, 1); assert.match(offers.offers[0].title, /Closer de ventas \(Bastida\)/); assert.equal(offers.offers[0].editorial_status, 'draft');
+    await detail.getByRole('button', { name: 'Revisar ahora' }).click(); await result.filter({ hasText: '0 guardada(s)' }).waitFor({ timeout: 15000 });
+    assert.equal((await saved()).total, 1, 'la huella impide duplicar la misma oferta');
+    for (const id of ['emp-1', 'emp-2', 'emp-3', 'emp-4']) state.external.delete(id);
   });
 
   await step('Fuentes: «Probar ruta» con 0 resultados en la primera vía no se da por buena: lo dice y no finge que recogió', async () => {

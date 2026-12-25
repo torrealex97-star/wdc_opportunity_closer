@@ -4,7 +4,9 @@ import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { jsonObject } from '../../../../lib/jsonBody';
 import { COMPANY_WATCHLIST, companySourceCodes } from '../../../../lib/companyWatchlist';
-import { companyReviewHistory, ingest, listOffers, statsBySource } from '../../../../lib/external';
+import { COMPANY_DAYS, hiringCompanies, type CompanyApp, type CompanyOffer } from '../../../../lib/companyBoard';
+import { companyReviewHistory, ingest, listOffers, ORG, statsBySource } from '../../../../lib/external';
+import { pagedRest } from '../../../../lib/supabaseAuth';
 import { diffDetected, extractJobPostings } from '../../../../lib/jobPosting';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +37,11 @@ const publicHttps = (value: string) => {
 export async function GET(request: NextRequest) {
   const { auth, error } = await gate(request);
   if (error) return error;
-  const [stats, history] = await Promise.all([statsBySource(), companyReviewHistory(companySourceCodes())]);
+  const now = new Date(), since = encodeURIComponent(new Date(now.getTime() - (COMPANY_DAYS + 1) * 864e5).toISOString());
+  const [stats, history, offers, apps] = await Promise.all([statsBySource(), companyReviewHistory(companySourceCodes()),
+    pagedRest<CompanyOffer>(`external_offers?org_id=eq.${ORG}&editorial_status=in.(approved,published)&or=(first_seen_at.gte.${since},expires_at.gt.${encodeURIComponent(now.toISOString())})&select=title,company,source,url,role,market,editorial_status,first_seen_at,expires_at`, 'id.asc').catch(() => null),
+    // De las candidaturas solo se lee empresa y estado: nada que identifique a una alumna.
+    pagedRest<CompanyApp>(`student_applications?org_id=eq.${ORG}&select=offer_company,status,applied_at`, 'id.asc').catch(() => null)]);
   const hostOf = (value: string) => { try { return new URL(value).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
   const companies = COMPANY_WATCHLIST.map(company => {
     const row = stats?.find(item => item.source === company.source);
@@ -43,13 +49,17 @@ export async function GET(request: NextRequest) {
     // real aunque la bolsa esté vacía; `last_seen` solo existe si además quedó una oferta viva.
     const atsReview = company.kind === 'ats' ? history.bySource[company.source] ?? row?.last_seen ?? null : null;
     const last_review = history.byCode[company.code] ?? (company.url ? history.byHost[hostOf(company.url)] : undefined) ?? atsReview;
-    return { ...company, live: row?.live ?? null, approved: row?.approved ?? null, last_review, review_unknown: !last_review && history.unknown };
+    // Solo un ATS tiene fuente propia; las demás comparten «company» y ese total no es de ninguna en concreto.
+    const own = company.kind === 'ats' ? row : undefined;
+    return { ...company, live: own?.live ?? null, approved: own?.approved ?? null, last_review, review_unknown: !last_review && history.unknown };
   });
   const detail = [
     stats ? '' : 'No se pudo leer el motor: los anuncios vivos de las empresas ATS salen en «—».',
+    offers?.truncated ? 'Hay más ofertas de las que se pueden leer de una vez: las cifras son un mínimo.' : '',
     history.unknown ? 'No se pudo leer todo el historial de revisión: «—» puede significar que falta el dato, no que nunca se revisó.' : '',
   ].filter(Boolean).join(' ') || undefined;
-  return reply(auth!, { companies, detail });
+  const sent = apps && !apps.truncated ? apps.rows : null;
+  return reply(auth!, { companies, detail, hiring: offers ? hiringCompanies(offers.rows, sent, companies, now) : null, truncated: Boolean(offers?.truncated), apps_error: !sent });
 }
 
 export async function POST(request: NextRequest) {

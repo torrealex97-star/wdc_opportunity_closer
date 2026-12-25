@@ -19,6 +19,8 @@ Aprobadas sobre las propuestas de `docs/diseno/propuestas/v4/`. Valen para toda 
 - **Menos cajas y menos botones.** Listas con filete fino en vez de tarjeta por elemento; una acción principal por pantalla; lo avanzado, plegado. Si un ajuste se repite en más de cinco filas (27 desplegables, por ejemplo), se da la vuelta: se muestra lo elegido y un solo control para añadir.
 - **Lenguaje de la persona,** sin nombres de variables, identificadores ni mensajes internos en pantalla.
 - **Una pantalla que era un cajón se ordena por la pregunta, no por bloques.** Arriba, la lista que responde; el resto, plegado en dos o tres apartados que no cargan datos hasta abrirse.
+- **Lo mismo cuenta una vez.** Un puesto repetido en tres portales o una empresa escrita de tres formas es uno: si no, el orden premia la repetición.
+- **En móvil, los filtros van de dos en dos** (`pn-filters is-pairs`) cuando hay cuatro: en una fila se cortan los nombres.
 - **Ningún botón muerto.** Cada aviso lleva a la pantalla donde se arregla; si no hay ninguna, no se pinta botón. Las instrucciones nombran la pantalla real: al mover una sección se buscan los textos que la citan.
 - **La marca no se toca:** menú, nombres, logo, paleta y tipografías. No es estilo Vercel (negro técnico, Geist, bordes grises). «Para mujeres» no significa rosa, corazones ni adornos.
 - **La pestaña «Oportunidades» de la alumna no se rediseña:** el propietario la dio por buena.

@@ -31,7 +31,8 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Panel de fuentes | Publicado (lote 3) |
 | Búsqueda automática y cuentas de Apify | Hecho (lote 3) |
 | Fuentes | Hecho (lote 3) |
-| Empresas, Recogida y reglas | Pendiente (lote 3) |
+| Empresas | Hecho (lote 3) |
+| Recogida y reglas | Pendiente (lote 3) |
 | Bandeja, Probar ofertas, APIs, Voz, Correos, Criterios de práctica, Usuarios | Pendiente (lote 4) |
 | «Oportunidades» de la alumna | No se toca |
 

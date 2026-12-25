@@ -1,3 +1,9 @@
+## Rediseño: Empresas — 2026-12-25
+
+- Todas las empresas que contratan, con puestos distintos, abiertos y respuestas; ficha en `docs/diseno/cambios/lote-3-empresas.md`.
+- **Pruebas** (*tested*, servicios simulados): `flow.mjs` 70/70, `ui.mjs` 34/34, `interactive.mjs` 17/17 (los dos pasos de Empresas son ahora uno), `companyboard.mjs` 3/3, sueltas, tipos, build y diseño; sin desbordes a 1440, 1024 y 390. Sin mirar con la sesión real.
+- **Acceso según Scalix**: propuesta sin aprobar en `docs/decisions/PROPUESTA-acceso-segun-scalix.md`; no hay nada construido.
+
 ## Rediseño: Fuentes — 2026-12-25
 
 - Averías primero, con causa, siguiente paso y botón que lleva a donde se arregla; ficha en `docs/diseno/cambios/lote-3-fuentes.md`.
