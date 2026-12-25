@@ -8,6 +8,7 @@ import { PAY_LABELS, type PayModel } from '../lib/offerTags';
 import { Fold, Kpi, Note, Rows } from './charts';
 import CloudAdminPanel from './CloudAdminPanel';
 import ExternalTab from './ExternalTab';
+import OfferBrief from './OfferBrief';
 import QuickReview from './QuickReview';
 
 // Bandeja: ¿apruebo esta oferta? Una lista ordenada por alumnas a las que sirve y una ficha para decidir con un toque.
@@ -105,9 +106,7 @@ export default function InboxTab({ view, owner, onSessionLost }: { view: InboxVi
   useEffect(() => { if (view !== 'externas' && ready) below.current?.querySelector('details[open]')?.scrollIntoView({ block: 'start' }); }, [view, ready]);
 
   const row = (item: InboxOffer) => <li key={item.id}><button type="button" data-offer={item.id} aria-pressed={offer?.id === item.id} onClick={() => { setPicked(item.id); setOpen(true); }}>
-    <span className="bx-letter" aria-hidden="true">{(item.company ?? item.title).trim().slice(0, 1).toUpperCase()}</span>
-    <span className="bx-name">{item.title}<small>{item.blocked ?? item.reason}</small></span>
-    {!item.blocked && <b>{item.waiting ? 'Falta el texto' : item.fits === null ? '—' : item.fits ? plural(item.fits, 'alumna', 'alumnas') : 'Ninguna aún'}</b>}</button></li>;
+    <OfferBrief title={item.title} company={item.company} location={item.location} modality={item.modality} pay={item.salary ?? (item.pay === 'no_indicado' ? null : PAY[item.pay])} when={ago(item.posted_at)} text={item.text} aside={!item.blocked && <b>{item.waiting ? 'Falta el texto' : item.fits === null ? '—' : item.fits ? plural(item.fits, 'alumna', 'alumnas') : 'Ninguna aún'}</b>}><span className="ob-why">{item.blocked ?? item.reason}</span></OfferBrief></button></li>;
   const select = (label: string, value: string, set: (value: string) => void, options: Array<{ key: string; label: string }>) => <select aria-label={label} className={value ? 'is-on' : undefined} value={value} onChange={e => set(e.target.value)}>
     <option value="">{label}</option>{options.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select>;
   const all = data?.offers ?? [];

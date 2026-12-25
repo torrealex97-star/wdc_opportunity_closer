@@ -16,6 +16,7 @@ Aprobadas sobre las propuestas de `docs/diseno/propuestas/v4/`. Valen para toda 
 - **Se entiende en 5 segundos y dice qué hacer después.** Cada pantalla responde a una sola pregunta (la de su fila en `docs/diseno/datos-por-pantalla.md`) y empieza por la respuesta.
 - **Se elige el dato antes que el gráfico.** Primero el objetivo de la pantalla, luego el dato que ayuda a decidir y al final su forma. Un dato que no cambia ninguna decisión no entra.
 - **Indicadores, gráficos y filtros visibles.** Un diseño limpio pero sin cifras, comparación ni filtros se rechazó por incompleto.
+- **Las ofertas van siempre en tarjeta, nunca solo el título** (propietario, 2026-12-25). Con el título no se sabe qué tal es la oferta: se enseñan empresa, cobro, lugar, modalidad, fecha y un trozo del anuncio. Donde se ve lo que ve la alumna, `OfferCard` (la suya, sin copia); en listas para decidir, `OfferBrief`. «Menos cajas» vale para datos y ajustes, no para ofertas.
 - **Menos cajas y menos botones.** Listas con filete fino en vez de tarjeta por elemento; una acción principal por pantalla; lo avanzado, plegado. Si un ajuste se repite en más de cinco filas (27 desplegables, por ejemplo), se da la vuelta: se muestra lo elegido y un solo control para añadir.
 - **Lenguaje de la persona,** sin nombres de variables, identificadores ni mensajes internos en pantalla.
 - **Una pantalla que era un cajón se ordena por la pregunta, no por bloques.** Arriba, la lista que responde; el resto, plegado en dos o tres apartados que no cargan datos hasta abrirse.

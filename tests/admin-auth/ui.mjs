@@ -365,7 +365,7 @@ await step('Bandeja: ordena por alumnas, decide con un toque o una tecla, pasa a
     await list.locator(`[data-offer="${closer.id}"]`).waitFor();
     const ids = await list.locator('[data-offer]').evaluateAll(all => all.map(el => el.dataset.offer));
     assert.deepEqual([ids[0], ids[1], ids.at(-1)], [closer.id, setter.id, old.id], 'primero la que sirve a más alumnas, no la de más puntos; la vieja, al final');
-    assert.match(await list.locator(`[data-offer="${closer.id}"]`).innerText(), /2 alumnas/); assert.match(await list.locator(`[data-offer="${setter.id}"]`).innerText(), /1 alumna$/);
+    assert.match(await list.locator(`[data-offer="${closer.id}"]`).innerText(), /2 alumnas[\s\S]*Madrid, España[\s\S]*Buscamos una persona[\s\S]*Mercado dudoso/, 'cada fila cuenta la oferta, no solo el título'); assert.match(await list.locator(`[data-offer="${setter.id}"]`).innerText(), /1 alumna\b/);
     assert.equal(await n('pending'), '3'); assert.equal(await n('oldest'), '8 días'); assert.equal(await n('approved'), '0');
     await detail.getByRole('heading', { name: 'Closer de formación' }).waitFor(); assert.match(squash(await detail.innerText()), /Sin confirmar: Es para España o Latinoamérica/);
     // Decidir se ve sin bajar: el pie de la ficha quedaba fuera de la pantalla.
@@ -404,6 +404,27 @@ await step('Bandeja: el origen se ve en cada fila y el catálogo del motor sigue
     await openTab(page, 'inbox'); assert.deepEqual((await page.getByRole('tablist', { name: 'Pantallas de Bandeja de revisión' }).getByRole('tab').allInnerTexts()).map(x => x.trim()), ['Bandeja', 'Probar ofertas']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   } finally { state.external.delete('u-externa'); }
+});
+await step('Probar ofertas: el perfil cambia lo que vería, cada oculta tiene su motivo y todo suma', async () => {
+  const kept = [...state.external]; state.external.clear(); const ago = d => new Date(Date.now() - d * 864e5).toISOString();
+  const mk = (id, over) => state.external.set(id, { id: crypto.randomUUID(), org_id: 'cloud-wdc', source: 'indeed', external_id: id, title: 'Closer de prueba', company: `Empresa ${id}`, location: 'Madrid, España', url: `http://127.0.0.1:8792/page/${id}`, salary: null, role: 'closer', score: 70, spain: true, market: 'ES', editorial_status: 'approved', posted_at: ago(1), first_seen_at: ago(1), expires_at: ago(-5), description: 'Buscamos una persona con experiencia en ventas para el equipo comercial y sus clientes.', ...over });
+  try {
+    mk('p-uno', {}); mk('p-setter', { title: 'Setter de prueba', role: 'setter' }); mk('p-vieja', { title: 'Closer antiguo', posted_at: ago(11) }); mk('p-duda', { title: 'Closer en duda', editorial_status: 'needs_review' });
+    await openTab(page, 'summary'); await openTab(page, 'catalog'); await page.getByRole('heading', { name: 'Probar ofertas', exact: true }).waitFor();
+    const n = async id => { await page.waitForFunction(() => !document.querySelector('.pv .pn-refresh').disabled); return squash(await page.getByTestId(`pv-${id}`).locator('b').innerText()); };
+    const list = page.getByTestId('pv-list'), why = page.getByLabel('Por qué no ve el resto');
+    // Salen de 12 en 12: la última se alcanza con «Ver más».
+    const seen = async text => { await page.waitForFunction(t => document.querySelector('[data-testid="pv-seen"] b')?.textContent.replace(/\s+/g, ' ').trim() === t, text); const more = list.getByRole('button', { name: /^Ver \d+ más$/ }); if (await more.count()) await more.click(); };
+    await seen('13 de 15'); await list.getByText('Closer de prueba').waitFor(); assert.equal(await list.locator('.opportunity-card').count(), 13, '12 del motor y una de fuera'); assert.equal(await n('hidden'), '2');
+    assert.equal(await list.getByText('Closer en duda').count(), 0, 'lo que está en la Bandeja no está publicado');
+    await why.getByRole('button', { name: /Publicada hace demasiado/ }).click(); await list.getByText('Closer antiguo').waitFor(); await list.getByRole('button', { name: 'Volver a lo que vería' }).click();
+    // La misma tarjeta que ve la alumna: cobro, lugar y texto, no solo el título.
+    const card = list.locator('.opportunity-card').filter({ hasText: 'Closer de prueba' }); assert.match(squash(await card.innerText()), /Empresa p-uno.*Madrid, España.*no publica importe.*Buscamos una persona/i); await card.getByRole('button', { name: 'Leer más' }).click(); await card.getByRole('button', { name: 'Recoger' }).waitFor();
+    await page.getByRole('button', { name: 'Setter', exact: true }).click(); await seen('14 de 15'); await list.getByText('Setter de prueba').waitFor();
+    await page.getByRole('button', { name: 'Closer', exact: true }).click(); await list.getByText('Closer de prueba').waitFor({ state: 'detached' }); assert.equal(await n('seen'), '1 de 15', 'las de closer pasan a ocultas, no desaparecen');
+    await page.getByTestId('preview').locator('xpath=following-sibling::div').locator('summary').filter({ hasText: 'Catálogo completo del motor' }).click(); await page.locator('#catalog-status').waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
+  } finally { state.external.clear(); for (const [id, row] of kept) state.external.set(id, row); }
 });
 await step('Fuentes externas: filtra closers de España, verifica y aprueba; el catálogo marca la fuente como externa', async () => {
   const mk = (id, over) => state.external.set(id, { id: crypto.randomUUID(), source: 'indeed', external_id: id, title: 'Closer de ventas', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, description: 'Buscamos closer con experiencia en ventas para el equipo comercial de la empresa', posted_at: new Date().toISOString(), editorial_status: 'draft', role: 'closer', spain: true, score: 80, also_seen: [], verified_result: null, first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString(), ...over });

@@ -1,3 +1,10 @@
+## Rediseño: Probar ofertas — 2026-12-25
+
+- Simulador de perfil con lo que vería y por qué no ve el resto; ficha en `docs/diseno/cambios/lote-4-probar-ofertas.md`.
+- Las ofertas vuelven a verse en tarjetas, aquí y en la Bandeja (corrección del propietario; regla en `docs/DESIGN.md`).
+- **Fallo corregido** (*tested*): una copia vieja tapaba la oferta fresca en la app de alumnas (3 casos en la base real, *inspected*).
+- **Pruebas** (*tested*, servicios simulados): `preview.mjs` 6/6, `ui.mjs` 37/37, `interactive.mjs` 18/18, `flow.mjs` 71/71. Sin mirar con la sesión real.
+
 ## Rediseño: Bandeja — 2026-12-25
 
 - Lista de dudas por alumnas que encajan, ficha para decidir, «Falta el texto» y «Ya no sirven»; ficha en `docs/diseno/cambios/lote-4-bandeja.md`.
