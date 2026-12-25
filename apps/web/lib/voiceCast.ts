@@ -16,6 +16,19 @@ const V = {
   hugo: { id: 'MW0LBphjVXELkIY7lnfu', name: 'Hugo', gender: 'hombre' }, alvaro: { id: '3xATW5paiEuC6JI5e3fg', name: 'Álvaro', gender: 'hombre' },
 } satisfies Record<string, CastVoice>;
 
+/** Si la voz de un personaje deja de estar disponible, sigue otra también de España: nunca una con acento de fuera. */
+const RESERVE = { mujer: [V.gabriela, V.susana], hombre: [V.martin, V.hugo] };
+export const reserveVoice = (scenarioId: string): CastVoice => {
+  const cast = CAST[scenarioId], [first, second] = RESERVE[cast?.gender ?? 'mujer'];
+  return first.id === cast?.id ? second : first;
+};
+// Una cuenta gratuita de ElevenLabs no puede usar por API las voces de su biblioteca, y las de España lo son. Le quedan las «Default»,
+// con acento de fuera, y ElevenLabs las retira el 31-12-2026. Desde entonces, sin plan de pago no hay voz.
+export const DEFAULT_VOICES_END = Date.UTC(2027, 0, 1);
+const DEFAULT_VOICE = { mujer: '21m00Tcm4TlvDq8ikWAM', hombre: 'cjVigY5qzO86Huf0OWal' } as const;
+/** Voz para una cuenta gratuita; `null` cuando ya no le queda ninguna. */
+export const freePlanVoice = (scenarioId: string, now = Date.now()) => now < DEFAULT_VOICES_END ? DEFAULT_VOICE[CAST[scenarioId]?.gender ?? 'mujer'] : null;
+
 export const CAST: Record<string, CastVoice> = {
   'venta-fria': V.itziar, 'closer-descubrimiento': V.hugo, 'objeciones-precio': V.martin, 'venta-pensarlo': V.carolina, 'venta-pareja': V.ernesto, 'venta-cerrada': V.susana,
   'entrevista-closer': V.gabriela, 'entrevista-setter': V.javi, 'entrevista-experiencia': V.gloria, 'entrevista-rrhh': V.ines, 'entrevista-head-sales': V.oscar,

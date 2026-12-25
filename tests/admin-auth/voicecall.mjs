@@ -1,5 +1,5 @@
 // Una llamada de práctica de principio a fin en el navegador, con ElevenLabs simulado por dentro del WebSocket: descuelga, se habla,
-// cuelga el personaje y llega el feedback; si la voz del personaje no abre, se usa la de serie; si se corta, se retoma.
+// cuelga el personaje y llega el feedback; si la voz del personaje no abre, se usa otra de España; si se corta, se retoma.
 // Contra la app real (BASE). SHOTS=carpeta guarda capturas.
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -33,7 +33,8 @@ async function room({ viewport = { width: 1280, height: 860 }, script, enabled =
 const openRoom = async (page, name = 'Entrevistas') => { await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name }).click(); };
 const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(250); await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); } };
 const step = async (name, fn) => { try { await fn(); passed++; console.log(`PASS  ${name}`); } catch (err) { failed++; console.log(`FAIL  ${name}\n      ${String(err.message).split('\n').slice(0, 6).join(' | ')}`); } };
-const talk = ({ agent, user, close }) => { agent('[sighs] Hola, gracias por venir.'); setTimeout(() => user('Hola, vengo de hostelería.'), 300); setTimeout(() => agent('¿Y un ejemplo?'), 600); setTimeout(() => user('Subí el ticket medio un doce por ciento.'), 900); setTimeout(() => close(1000, 'fin'), 2600); };
+// La sala enseña solo la última frase: la primera tiene que durar lo bastante para poder verla.
+const talk = ({ agent, user, close }) => { agent('[sighs] Hola, gracias por venir.'); setTimeout(() => user('Hola, vengo de hostelería.'), 2000); setTimeout(() => agent('¿Y un ejemplo?'), 2600); setTimeout(() => user('Subí el ticket medio un doce por ciento.'), 3200); setTimeout(() => close(1000, 'fin'), 4900); };
 
 await step('la llamada se oye, cuelga el personaje y el feedback llega solo, con lo que dijo y sin marcas de voz', async () => {
   const { page, context, sent, ended, debriefs, errors } = await room({ script: talk });

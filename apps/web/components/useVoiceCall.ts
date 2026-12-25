@@ -72,7 +72,7 @@ export function useVoiceCall(handlers: { onLine: (line: CallLine) => void; onEnd
     if (ended.current) return;
     ring.current = startRing();
 
-    // Dos intentos: con la voz del personaje y, si esa voz no llega a hablar, con una de serie. La alumna solo oye que tarda un poco más.
+    // Dos intentos: con la voz del personaje y, si esa voz no llega a hablar, con otra de España. La alumna solo oye que tarda un poco más.
     const connect = async (stock: boolean): Promise<void> => {
       const mine = ++attempt.current, current = () => mine === attempt.current && !ended.current;
       let heard = false, retrying = false;

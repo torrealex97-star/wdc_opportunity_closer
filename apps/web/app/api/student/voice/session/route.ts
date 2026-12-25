@@ -8,10 +8,10 @@ import { voiceGate } from '../../../../../lib/voiceQuota';
 import { monthSummary, usedSecondsToday } from '../../../../../lib/voiceUsage';
 import { effectiveVoiceSettings, readVoiceSettings, voiceEnv } from '../../../../../lib/voiceSettings';
 import { currentCascade, recordVoiceEvent, secretFor } from '../../../../../lib/voiceEvents';
-import { signedUrl } from '../../../../../lib/voiceElevenlabs';
+import { signedUrl, voicePlan } from '../../../../../lib/voiceElevenlabs';
 import { elevenOverrides, signTicket } from '../../../../../lib/voiceSession';
-import { ensureAgent, STOCK_VOICE } from '../../../../../lib/voiceAgent';
-import { CAST } from '../../../../../lib/voiceCast';
+import { ensureAgent } from '../../../../../lib/voiceAgent';
+import { CAST, freePlanVoice, reserveVoice } from '../../../../../lib/voiceCast';
 import { loadPracticeContext, type PracticeContext } from '../../../../../lib/practiceContext';
 import { loadPracticeConfig } from '../../../../../lib/practiceRubricStore';
 import { estimateUsd } from '../../../../../lib/voiceProvider';
@@ -83,11 +83,13 @@ export async function POST(request: NextRequest) {
   const key = await secretFor('elevenlabs_agents');
   if (!key) return reply({ detail: 'No se pudo leer la clave de ElevenLabs.', fallback: 'browser' }, 503);
 
-  const agent = await ensureAgent(key, agentId);
+  const [agent, plan] = await Promise.all([ensureAgent(key, agentId), voicePlan(key)]);
   if (!agent.ok) {
     await recordVoiceEvent('elevenlabs_agents', agent.kind, `Al preparar el agente: ${agent.detail}`);
     return reply({ detail: 'El proveedor de voz no ha respondido.', reason: agent.kind, fallback: 'browser' }, 502);
   }
+  const onlyFree = plan === 'gratis' ? freePlanVoice(scenario.id) : undefined;
+  if (onlyFree === null) return reply({ detail: 'La llamada de voz no está disponible ahora.', reason: 'plan_gratis', fallback: 'browser' }, 503);
   const url = await signedUrl(key, agentId);
   if (!url.ok) {
     await recordVoiceEvent('elevenlabs_agents', url.kind, url.detail);
@@ -98,8 +100,8 @@ export async function POST(request: NextRequest) {
   const prompt = buildVoicePrompt(scenario, context, { rubrics: criteria.rubrics, history });
   const firstMessage = voiceOpening(scenario, context, history.length > 0);
   // Manda la voz que eligió el propietario; si no, la del reparto. `stock_voice` es el segundo intento, cuando esa voz no abre la llamada.
-  const cast = CAST[scenario.id];
-  const voiceId = body.stock_voice === true ? STOCK_VOICE[cast?.gender ?? 'mujer'] : settings.voiceIds[scenario.id] ?? settings.defaultVoiceId ?? cast?.id;
+  // Con la cuenta gratuita solo suena una voz «Default»: se usa directamente, sin perder un intento.
+  const voiceId = onlyFree ?? (body.stock_voice === true ? reserveVoice(scenario.id).id : settings.voiceIds[scenario.id] ?? settings.defaultVoiceId ?? CAST[scenario.id]?.id);
   const maxSeconds = Math.min(gate.remainingSeconds, settings.dailySeconds);
   const sessionId = await openSession(row.id, 'elevenlabs_agents', maxSeconds);
   if (!sessionId) return reply({ detail: 'No se pudo abrir la llamada.', fallback: 'browser' }, 503);

@@ -33,7 +33,7 @@ export default function VoicePanel({ owner, onSessionLost, goApis }: { owner: bo
   useEffect(() => { void load(); }, [load]);
   const b = data?.board, month = data ? pace(b!.month?.cost_usd ?? null, data.monthly_cap_usd ?? 0) : null, wait = busy ? '…' : '—';
   // Cada falta lleva a donde se arregla: la clave está en APIs; lo demás, en los ajustes de al lado.
-  const fix = (id: NeedId) => id === 'key' ? goApis() : document.getElementById(id === 'switch' ? 'vz-on' : id === 'agent' ? 'vz-agent' : 'vz-cap')?.focus();
+  const fix = (id: NeedId) => id === 'plan' ? void window.open('https://elevenlabs.io/app/subscription', '_blank', 'noopener') : id === 'key' ? goApis() : document.getElementById(id === 'switch' ? 'vz-on' : id === 'agent' ? 'vz-agent' : 'vz-cap')?.focus();
 
   return <><section className="pn sa vz" aria-label="Voz" data-testid="voice-limits">
     <div className="pn-bar"><h1>Voz</h1><button type="button" className="pn-refresh" disabled={busy} aria-label="Actualizar voz" title="Actualizar voz" onClick={() => { setVersion(v => v + 1); void load(); }}>{busy ? <LoaderCircle size={17} className="spin" /> : <RefreshCcw size={17} />}</button></div>
@@ -41,7 +41,7 @@ export default function VoicePanel({ owner, onSessionLost, goApis }: { owner: bo
     <div className="vz-now" data-testid="voice-status" data-status={b?.status}>
       <div><h2>{b ? TITLE[b.status][0] : busy ? 'Leyendo…' : 'Sin leer'}</h2><p className="so-text">{b && TITLE[b.status][1]}</p></div>
       {b && <ul>{b.needs.map(n => <li key={n.id} className={n.ok === false ? 'is-off' : undefined}>{n.ok ? <Check size={18} aria-label="Bien" /> : n.ok === null ? <CircleHelp size={18} aria-label="Sin leer" /> : <X size={18} aria-label="Falta" />}
-        <span><b>{n.label}</b> {n.text}</span>{n.ok === false && owner && <button type="button" className="link-button" onClick={() => fix(n.id)}>{n.id === 'key' ? 'Ir a APIs' : 'Arreglar'}</button>}</li>)}</ul>}
+        <span><b>{n.label}</b> {n.text}</span>{n.ok === false && owner && <button type="button" className="link-button" onClick={() => fix(n.id)}>{n.id === 'plan' ? 'Ver planes' : n.id === 'key' ? 'Ir a APIs' : 'Arreglar'}</button>}</li>)}</ul>}
     </div>
     <div className="pn-kpis is-four">
       <Kpi testId="vz-spent" label="Gastado este mes" value={month ? usd(month.spent === null ? null : Math.round(month.spent * 100) / 100) : wait} of={data?.monthly_cap_usd ? `de ${usd(data.monthly_cap_usd)}` : undefined} sub={!month || month.spent === null ? 'Sin leer' : !data?.monthly_cap_usd ? 'tope sin leer' : month.empty ? 'Tope agotado' : month.ends ? `a este ritmo se agota el ${date(month.ends)}` : month.spent ? 'llega a fin de mes' : 'aún no ha gastado'} />
