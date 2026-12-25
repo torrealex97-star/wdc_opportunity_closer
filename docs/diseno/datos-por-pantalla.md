@@ -33,7 +33,7 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Búsqueda automática y cuentas de Apify | Hecho (lote 3) |
 | Fuentes | Hecho (lote 3) |
 | Empresas | Hecho (lote 3) |
-| Recogida y reglas | Pendiente (lote 3) |
+| Recogida y reglas | Hecho (lote 3) |
 | Bandeja, Probar ofertas, APIs, Voz, Correos, Criterios de práctica, Usuarios | Pendiente (lote 4) |
 | «Oportunidades» de la alumna | No se toca |
 
@@ -42,7 +42,7 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Pantalla | Decisión | Datos principales | Forma |
 | --- | --- | --- | --- |
 | Probar ofertas | ¿Qué ve una alumna con este perfil? | Ofertas visibles y motivo de las ocultas | Simulador: perfil a un lado, lista al otro |
-| Recogida y reglas | ¿Qué regla descarta demasiado? | Recogidas, descartadas por regla, buenas perdidas | Recorrido con pérdidas y ejemplos |
+| Recogida y reglas | ¿Qué regla descarta demasiado? | Recogidas, descartadas por regla y, de esas, las que cumplen todo lo demás | Recorrido con pérdidas y ejemplos; publicar o ajustar la búsqueda |
 | Búsqueda automática | ¿Qué búsqueda cambio? | Aciertos, coste y fallos por búsqueda; próxima ejecución | Lista editable |
 | Fuentes | ¿Qué está roto? | Última recogida correcta, causa del fallo, siguiente paso | Lista de averías primero |
 | Empresas | ¿A qué empresa vigilo? | Vacantes vivas, última vacante, respuestas a alumnas | Lista ordenable |

@@ -158,3 +158,5 @@ Cada línea nació de una medida real. Si una regla cambia, se cambia aquí en l
 7. **Antes de repetir pruebas, comprueba que no queda vivo tu servidor anterior:** servía la versión vieja y daba fallos falsos.
 8. **Una prueba que mira «el primero de la lista» se rompe si la app añade otro por delante** (un repuesto, un reintento). Guarda la referencia al objeto.
 9. **Una cifra rara en una captura se investiga antes de arreglar la app:** el error 500 de Panel de fuentes salía de los datos inventados, no del código.
+- **Un descarte por un dato que cambia no es definitivo.** Las fuentes vuelven a guardar la oferta y su puntuación sube; si la regla solo mira borradores, lo retirado se queda fuera para siempre. Al añadir una regla sobre un dato variable hay que decidir quién la vuelve a juzgar.
+- **«Descarta mucho» no es «descarta de más».** Para saberlo se vuelve a juzgar lo descartado sin esa regla y con todas las demás; solo cuenta lo que entraría.

@@ -8,6 +8,7 @@ import http from 'node:http';
 // PostgREST simulado: external_offers con las guardas que usa el código (in., eq.draft, count=exact).
 const rows = new Map();
 const patches = [];   // cada PATCH, para comprobar la guarda de estado
+const reopened = [];
 let failWrites = false;
 let beforePatch = null;   // simula a una persona moviendo una fila entre la lectura y la escritura
 const server = http.createServer((req, res) => {
@@ -21,6 +22,13 @@ const server = http.createServer((req, res) => {
     const all = [...rows.values()];
     const ids = q.id?.startsWith('in.(') ? q.id.slice(4, -1).split(',') : null;
 
+    // Lo retirado por pocos puntos que ya llega al mínimo vuelve a borrador: se aplica con TODOS sus filtros, como PostgREST.
+    if (req.method === 'PATCH' && q.editorial_status === 'eq.withdrawn') {
+      reopened.push(url.search);
+      if (failWrites) return send(500, { message: 'escritura rechazada' });
+      all.filter(r => r.editorial_status === 'withdrawn' && `eq.${r.reviewed_by}` === q.reviewed_by && `eq.${r.auto_review?.why}` === q['auto_review->>why'] && r.score >= Number(q.score.slice(4)) && r.expires_at > q.expires_at.slice(3)).forEach(r => Object.assign(r, JSON.parse(body)));
+      return send(200, []);
+    }
     if (req.method === 'PATCH') {
       patches.push({ query: url.search, body });
       if (failWrites) return send(500, { message: 'escritura rechazada' });
@@ -354,5 +362,15 @@ assert.equal(wide.approved, 5, 'el tope de aprobaciones sigue mandando');
 assert.equal(wide.withdrawn, 250, 'las flojas salen de la cola aunque no haya cupo de aprobación');
 assert.ok(REVIEW_WINDOW >= 260 && REVIEW_WINDOW <= 500, `ventana acotada (${REVIEW_WINDOW})`);
 console.log('PASS  la ventana de revisión no depende del cupo de aprobaciones: la cola se vacía de lo que no vale');
+
+// La puntuación sube cuando una fuente vuelve a ver el anuncio con más datos: lo que las reglas retiraron por pocos puntos se vuelve a juzgar.
+rows.clear(); patches.length = 0; seed();
+const good = structuredClone([...rows.values()].find(r => judgeOffer(r).decision === 'approve'));
+rows.clear();
+const later = new Date(Date.now() + 864e5).toISOString(), back = (label, extra) => rows.set(label, { ...good, label, id: uuid(rows.size + 1), editorial_status: 'withdrawn', reviewed_by: 'auto-retira', auto_review: { why: 'score_bajo' }, score: 80, expires_at: later, ...extra });
+back('sube', {}); back('sigue-baja', { score: 54 }); back('a-mano', { reviewed_by: 'persona@ejemplo.test' }); back('otra-regla', { auto_review: { why: 'sin_mercado' } }); back('caducada', { expires_at: '2020-01-01T00:00:00Z' });
+await run();
+assert.deepEqual([...rows.values()].map(r => [r.label, r.editorial_status]), [['sube', 'approved'], ['sigue-baja', 'withdrawn'], ['a-mano', 'withdrawn'], ['otra-regla', 'withdrawn'], ['caducada', 'withdrawn']]);
+console.log('PASS  una oferta retirada por puntos que ya llega al mínimo se vuelve a juzgar; lo retirado a mano no se toca');
 
 server.close();

@@ -1,8 +1,15 @@
 ## Accesos de alumnas según Scalix — 2026-12-25
 
 - Vista «Accesos» en Alumnas, en simulación; ficha en `docs/diseno/cambios/accesos-scalix.md`.
-- **Migración** `20261226_access_sync.sql` (*tested* en un Postgres local, con `tests/db/access_sync.sql`): **sin aplicar**. Sin ella la pantalla lo dice y todo sigue a mano.
+- **Migración** `20261226_access_sync.sql` (*tested* en un Postgres local, con `tests/db/access_sync.sql`): **aplicada en producción el 2026-12-25** con el sí del propietario (*verified*: RLS activada, sin acceso para `anon`/`authenticated`, 0 conexiones). La conexión sigue en simulación: conectar y encender es cosa suya.
 - **Pruebas** (*tested*, servicios simulados): `flow.mjs` 71/71, `ui.mjs` 34/34, `interactive.mjs` 18/18, `access.mjs` 5/5, sueltas, tipos, build y diseño; sin desbordes a 1440, 1024 y 390. Sin probar contra Scalix real.
+
+## Recogida y reglas (2026-12-25)
+
+- **Pantalla nueva** (*tested*): recorrido de lo recogido con lo que se pierde en cada regla, ejemplos que solo frena esa regla y botón para publicarlos o ajustar la búsqueda. Detalle en `docs/diseno/cambios/lote-3-recogida-y-reglas.md`.
+- **Medido en la base real, solo lectura** (30 días): la regla que más quita es «Sin perfil comercial» (1.973), después «Publicada hace 10 días o más» (1.220; 1.166 ya llegaron viejas), «Comercial sin sueldo o ubicación» (985) y «Puntuación baja» (919).
+- **Fallo corregido** (*tested*): una oferta retirada por pocos puntos no se volvía a juzgar aunque su puntuación subiera al verla otra vez. Había 22 así, 8 aún abiertas; vuelven a la revisión en la próxima pasada diaria.
+- *limits*: la pantalla no se ha abierto con una sesión real del propietario.
 
 ## Rediseño: Empresas — 2026-12-25
 

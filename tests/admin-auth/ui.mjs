@@ -389,12 +389,15 @@ await step('Fuentes externas: filtra closers de España, verifica y aprueba; el 
   // Una excepción de verdad: con ella la pestaña abre en «Necesita criterio humano» (sin excepciones, en sin clasificar).
   mk('x0', { title: 'Closer sin condiciones claras', editorial_status: 'needs_review', score: 55 });
   await page.setViewportSize({ width: 1280, height: 900 });
-  await openTab(page, 'external'); await page.getByRole('heading', { name: 'Ofertas de España y del mercado en dólares.' }).waitFor();
+  await openTab(page, 'external'); await page.getByRole('heading', { name: 'Recogida y reglas', exact: true }).waitFor();
+  const unfold = title => page.getByTestId('rules-more').locator('summary').filter({ hasText: title }).first().click();
+  await unfold('Todas las ofertas recogidas');
   // La cola externa abre en las excepciones (needs_review): los borradores los cierra la pasada automática.
   await page.locator('#ex-status').inputValue().then(v => assert.equal(v, 'needs_review', 'con excepciones, abre en A revisar y no en borradores'));
   // La cola entera se ve aunque los filtros de perfil/España dejen menos: si no, «cumplen los filtros» la esconde.
   await page.getByText(/en tu cola de excepciones \(sin filtros\)/).waitFor();
   await page.locator('#ex-status').selectOption('draft'); // el resto del paso trabaja sobre borradores
+  await unfold('Revisión automática');
   await page.getByTestId('metrics').waitFor(); assert.match(await page.getByTestId('metrics').innerText(), /Últimos 14 días: \d+ ofertas buenas/);
   // Contraste: el texto pequeño gris usa --secondary (≥ 4,5:1), no --muted (3,4:1)
   // El valor sale del token (`--secondary`) y no de un número fijo: el branding del 2026-11-27 cambió la paleta (#746b6b → #6d5f5b) y dejó `main` en rojo
@@ -413,24 +416,26 @@ await step('Fuentes externas: filtra closers de España, verifica y aprueba; el 
   assert.ok(await page.getByTestId('metrics-tiers').isVisible());
   // Error ≠ vacío: si falla la carga se dice y se puede reintentar; después vuelve el panel
   await page.route('**/api/admin/metrics', r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudieron calcular las métricas.' }) }));
-  await page.reload(); await openTab(page, 'external');
+  await page.reload(); await openTab(page, 'external'); await unfold('Todas las ofertas recogidas'); await unfold('Revisión automática'); await page.locator('#ex-status option[value=draft]').waitFor({ state: 'attached' });
   // Tras recargar vuelve a abrir en excepciones; este paso sigue sobre borradores.
   assert.equal(await page.locator('#ex-status').inputValue(), 'needs_review');
   await page.locator('#ex-status').selectOption('draft');
   await page.getByTestId('metrics-error').waitFor(); assert.match(await page.getByTestId('metrics-error').innerText(), /No se pudieron calcular las métricas/);
   await page.unroute('**/api/admin/metrics'); await page.getByRole('button', { name: 'Reintentar' }).click(); await page.getByTestId('metrics').waitFor();
   // Embudo por fuente y mercado: panel con datos, error ≠ vacío con reintento, tabla accesible
+  await unfold('Embudo por fuente y mercado');
   await page.getByTestId('funnel').waitFor(); assert.match(await page.getByTestId('funnel').locator('summary').innerText(), /Embudo por fuente y mercado: \d+ nuevas en 24 h/);
   assert.ok(await page.getByTestId('funnel-table').locator('th[scope="col"]').count() >= 8, 'tabla con cabeceras');
   await page.route('**/api/admin/funnel*', r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudo calcular el embudo.' }) }));
-  await page.reload(); await openTab(page, 'external');
+  await page.reload(); await openTab(page, 'external'); await unfold('Todas las ofertas recogidas'); await unfold('Embudo por fuente y mercado');
   await page.getByTestId('funnel-error').waitFor(); assert.match(await page.getByTestId('funnel-error').innerText(), /No se pudo calcular el embudo/);
   await page.unroute('**/api/admin/funnel*'); await page.getByTestId('funnel-error').getByRole('button', { name: 'Reintentar' }).click(); await page.getByTestId('funnel').waitFor();
   await page.locator('#ex-status').selectOption('draft'); // tras recargar abre en excepciones; el resto del paso trabaja sobre borradores
   await page.setViewportSize({ width: 390, height: 844 }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'métricas sin scroll horizontal en móvil'); await page.setViewportSize({ width: 1280, height: 900 });
-  if (process.env.SHOT) { await page.getByTestId('metrics').getByText('Ver tabla por día').click(); await page.getByTestId('metrics').screenshot({ path: process.env.SHOT }); }
   await page.getByRole('cell', { name: /Closer de ventas/ }).first().waitFor(); // por rol: la frase también está en elementos ocultos (ideas de fuentes, búsquedas de Google Jobs)
-  assert.equal(await page.locator('table').last().locator('tbody tr').count(), 1); // closer + España; el de Texas y el setter quedan fuera
+  assert.equal(await page.locator('table', { has: page.getByRole('columnheader', { name: 'Revisor IA' }) }).locator('tbody tr').count(), 1);
+  // Cada dato bajo su cabecera: «Origen» y «Motivo» estaban cruzadas.
+  assert.ok(await page.locator('table', { has: page.getByRole('columnheader', { name: 'Revisor IA' }) }).evaluate(t => { const at = [...t.tHead.rows[0].cells].findIndex(c => c.textContent === 'Origen'); return !!t.tBodies[0].rows[0].cells[at].querySelector('[data-testid=origin]'); }), 'el origen va en su columna'); // closer + España; el de Texas y el setter quedan fuera
   assert.equal(await page.locator('table', { has: page.getByRole('columnheader', { name: 'Vía' }) }).locator('tbody tr').count(), 7); // fuentes conocidas: 3 APIs + 4 de JobSpy
   await page.getByRole('button', { name: 'Pausar InfoJobs' }).click(); await page.getByText(/infojobs: pausada/).waitFor();
   await page.getByRole('button', { name: 'Reanudar InfoJobs' }).waitFor(); // espera a que la tabla recargue con el nuevo estado
@@ -442,14 +447,15 @@ await step('Fuentes externas: filtra closers de España, verifica y aprueba; el 
   assert.equal([...state.external.values()].filter(o => o.editorial_status === 'approved').length, 1);
   // «Aprobar las mejores»: con otro borrador de puntuación alta pendiente, se aprueba por filtros
   mk('x4', { title: 'Closer high ticket', score: 95 });
-  await page.getByRole('button', { name: 'Actualizar' }).click(); await page.getByText('Closer high ticket').waitFor();
+  await page.getByRole('button', { name: 'Actualizar', exact: true }).click(); await page.getByText('Closer high ticket').waitFor();
   await page.getByRole('button', { name: 'Aprobar las mejores' }).click(); await page.getByText(/Aprobadas 1 de 1 que cumplían los filtros/).waitFor();
   assert.equal([...state.external.values()].filter(o => o.editorial_status === 'approved').length, 2);
   // Auditoría del catálogo: un listado de portal YA aprobado antes del arreglo aparece con su motivo y SIGUE
   // aprobado (la lista informa, no retira). Sin este panel, lo aprobado por una versión anterior de la regla
   // quedaba publicado delante de las alumnas y nadie lo veía: la pasada automática solo mira borradores.
   const listing = mk('old-index', { title: 'Ofertas de trabajo de Closer', company: null, url: 'https://www.infojobs.net/ofertas-trabajo/closer', editorial_status: 'approved', score: 90 });
-  const auditPanel = page.getByTestId('rule-audit');
+  await unfold('Publicadas que hoy no pasarían');
+  const auditPanel = page.getByTestId('rule-audit'); await auditPanel.waitFor();
   if (!(await auditPanel.evaluate(el => el.open))) await auditPanel.locator('summary').click();
   await auditPanel.getByRole('button', { name: /Comprobar de nuevo/ }).click();
   await page.getByTestId('rule-audit').getByText('Ofertas de trabajo de Closer').waitFor();
@@ -460,6 +466,27 @@ await step('Fuentes externas: filtra closers de España, verifica y aprueba; el 
   await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
   // 5 activas: las cuatro de siempre más la excepción 'x0' que crea este paso.
   await page.getByLabel('Buscar', { exact: true }).fill('indeed'); await page.getByText(/Externa · 5 activas/).waitFor();
+});
+await step('Recogida y reglas: el recorrido cuadra, abre por la regla que más retiene, se publica y se deshace, y un fallo no es un cero', async () => {
+  const mine = [], mk = (key, over) => { const id = `rg-${key}`; mine.push(id); state.external.set(id, { id: crypto.randomUUID(), source: 'indeed', external_id: id, title: 'Closer de ventas', company: 'Acme', location: 'Madrid, España', url: `https://ejemplo.test/${key}`, salary: null, description: 'Buscamos closer con experiencia en ventas para el equipo comercial de la empresa', posted_at: new Date().toISOString(), first_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864e5).toISOString(), editorial_status: 'withdrawn', reviewed_by: 'auto-retira', role: 'closer', spain: true, market: 'ES', market_basis: 'ubicacion_espana', score: 50, ...over }); };
+  mk('puntos', { title: 'Closer casi dentro', auto_review: { why: 'score_bajo' } }); mk('lejos', { title: 'Closer lejos', score: 12, auto_review: { why: 'score_bajo' } });
+  for (const k of ['a', 'b', 'c']) mk(k, { title: 'Enfermera de noche', role: null, score: 5, auto_review: { why: 'sin_perfil' } });
+  await page.reload(); await openTab(page, 'external');
+  const rules = page.getByTestId('rules'), detail = page.getByTestId('rules-detail'), num = async id => Number((await rules.getByTestId(id).locator('b').first().innerText()).replace(/\D.*$/s, ''));
+  await rules.locator('[data-rule=sin_perfil]').waitFor();
+  assert.equal(await num('rules-lost'), 5); assert.equal(await num('rules-good'), 1);
+  assert.deepEqual(await rules.locator('[data-rule]').evaluateAll(els => els.map(el => el.dataset.rule)), ['sin_perfil', 'score_bajo'], 'en el orden en que juzgan');
+  await detail.getByRole('heading', { name: 'Puntuación baja' }).waitFor(); // abre por la que retiene una buena, no por la que más quita
+  await detail.getByRole('link', { name: 'Closer casi dentro' }).waitFor(); assert.equal(await detail.getByRole('link', { name: 'Closer lejos' }).count(), 0);
+  await detail.getByRole('button', { name: 'Publicar esta oferta' }).click(); await rules.getByText('1 oferta publicada.').waitFor();
+  assert.equal(state.external.get('rg-puntos').editorial_status, 'approved'); assert.equal(state.external.get('rg-lejos').editorial_status, 'withdrawn', 'solo la que se enseñó');
+  await rules.getByRole('button', { name: 'Deshacer' }).click(); await rules.getByText(/Deshecho/).waitFor(); assert.equal(state.external.get('rg-puntos').editorial_status, 'withdrawn');
+  await rules.locator('[data-rule=sin_perfil]').click(); await detail.getByRole('button', { name: 'Ajustar búsquedas' }).waitFor(); assert.equal(await detail.getByRole('button', { name: /Publicar/ }).count(), 0, 'sin puesto la alumna no la vería: no se ofrece publicarla');
+  await page.route('**/api/admin/rules*', r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudo leer lo que han descartado las reglas.' }) }));
+  await rules.getByRole('button', { name: '7 días' }).click(); await rules.getByRole('alert').waitFor(); assert.match(await rules.getByTestId('rules-lost').innerText(), /—/, 'un fallo no es 0');
+  await page.unroute('**/api/admin/rules*'); await rules.getByRole('button', { name: 'Reintentar' }).click(); await rules.locator('[data-rule=sin_perfil]').waitFor();
+  await page.setViewportSize({ width: 390, height: 844 }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal en móvil'); await page.setViewportSize({ width: 1280, height: 900 });
+  mine.forEach(id => state.external.delete(id));
 });
 await step('Fuentes: cualificación por fuente con ventana, motivos y tendencia', async () => {
   await openTab(page, 'sources');
