@@ -39,18 +39,3 @@ export const elevenOverrides = (input: { prompt: string; firstMessage?: string; 
 /** Cómo contó el proveedor el fallo: lo que la cascada guarda como incidencia. */
 export const classifyProviderStatus = (status: number): 'auth' | 'payment' | 'error' =>
   status === 401 || status === 403 ? 'auth' : status === 402 || status === 429 ? 'payment' : 'error';
-
-/** Añadido al prompt del personaje cuando habla por voz: tono de llamada real y respeto a las interrupciones. */
-export const voiceSuffix = (role: 'cliente' | 'entrevistador') => `
-
-ESTÁS HABLANDO POR VOZ, no escribiendo:
-- Habla como en una llamada real: frases cortas, ritmo natural, alguna muletilla ("mm", "a ver", "vale") sin exagerar. Nada de listas, viñetas ni emojis.
-- Si la alumna te interrumpe, para y reacciona a lo que ha dicho; no retomes la frase cortada salvo que tenga sentido.
-- Deja silencios cuando un ${role === 'cliente' ? 'cliente real dudaría' : 'entrevistador real escucharía'}; no rellenes cada pausa.
-- ${role === 'cliente' ? 'Tus dudas y miedos salen poco a poco, no de golpe.' : 'En esta entrevista haces una pregunta cada vez y repreguntas si la respuesta es vaga.'}
-- Responde en español de España. No digas que eres una IA salvo que te lo pregunten directamente (entonces: es una simulación de práctica).`;
-
-/** Cuerpo para crear el agente de ElevenLabs desde la app: con los cambios por sesión permitidos (prompt, primera frase, idioma). */
-export const AGENT_OVERRIDES_BODY = {
-  platform_settings: { overrides: { conversation_config_override: { agent: { prompt: { prompt: true }, first_message: true, language: true }, tts: { voice_id: true } } } },
-};

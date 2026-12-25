@@ -11,9 +11,10 @@ import CallReview from './CallReview';
 import JarvisOrb from './JarvisOrb';
 import type { OrbState } from './JarvisOrb';
 import { useVoiceInput } from './useVoiceInput';
-import { useVoiceCall } from './useVoiceCall';
-import VoiceCallPanel from './VoiceCallPanel';
-import VoiceConsentBox from './VoiceConsentBox';
+import { useVoiceCall, type CallEnd } from './useVoiceCall';
+import CallRoom from './CallRoom';
+import { PersonaFace } from './PersonaFace';
+import { fitTranscript } from '../lib/callTranscript';
 import { isEcho } from '../lib/voiceEcho';
 import { analyzeSignals } from '../lib/practiceSignals';
 import { MIN_AXIS_SAMPLES, nextPractice, type NextPracticeChoice } from '../lib/nextPractice';
@@ -85,8 +86,6 @@ type OfferSession = { applicationId: string; title: string; company: string | nu
 // siempre quepa: sin este tope, una conversación larga acababa en 422 y no había
 // forma de cerrarla ni de recibir nota.
 const TURN_LIMIT = 20;
-// El servidor rechaza conversaciones de más de 24 turnos (app/api/practice/route.ts MAX_TURNS): una llamada larga se recorta por el principio.
-const SERVER_MAX_TURNS = 24;
 const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 const when = (value: number) => new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 
@@ -108,7 +107,7 @@ const TRACK_TEXT: Record<PracticeTrack, { nav: string; eyebrow: string; title: s
     nav: 'Closer · voz',
     eyebrow: 'SALA DE VOZ · CLOSER',
     title: 'Ensaya la llamada de cierre.',
-    lead: 'Un cliente simulado al otro lado. Habla en voz alta: el dictado escribe lo que dices y tú decides cuándo enviarlo. Recibes feedback sobre lo que has dicho.',
+    lead: 'Hablas con un cliente simulado como en una llamada de verdad. Al terminar te digo qué ha funcionado y qué pulir.',
     categoriesLabel: 'Momento de la llamada',
   },
   setter: {
@@ -122,23 +121,18 @@ const TRACK_TEXT: Record<PracticeTrack, { nav: string; eyebrow: string; title: s
     nav: 'Frío · voz',
     eyebrow: 'SALA DE VOZ · LLAMADA EN FRÍO',
     title: 'Aguanta los primeros treinta segundos.',
-    lead: 'Una llamada que nadie espera. Habla en voz alta: practicas el motivo en una frase, la pregunta que abre la conversación y la cita con día y hora. Aquí el objetivo es la reunión, no la venta.',
+    lead: 'Una llamada que nadie espera. Practicas el motivo en una frase, la pregunta que abre la conversación y la cita con día y hora.',
     categoriesLabel: 'Lo que cuesta la llamada',
   },
   entrevista: {
     nav: 'Entrevista · voz',
     eyebrow: 'SALA DE VOZ · ENTREVISTA',
     title: 'Practica con cada tipo de entrevistador.',
-    lead: 'Un entrevistador simulado, del dueño directo a dirección o Recursos Humanos. Elige su estilo y ensaya tus respuestas hablando: el dictado las escribe para que las corrijas.',
+    lead: 'Ensaya la entrevista hablando, con una oferta tuya o con un tipo de entrevistador. Al terminar te digo qué ha funcionado y qué pulir.',
     categoriesLabel: 'Tipo de entrevistador',
   },
 };
 const TRACK_ICONS: Record<PracticeTrack, typeof Phone> = { closer: Phone, setter: MessageSquare, frio: Phone, entrevista: Users };
-
-// «Carita» del personaje con las iniciales, en un solo sitio para la tarjeta y la sala.
-export function PersonaFace({ persona, size = 'md' }: { persona: PracticePersona; size?: 'sm' | 'md' | 'lg' }) {
-  return <span className={`persona-face is-${persona.tone} size-${size}`} aria-hidden="true">{persona.initials}</span>;
-}
 
 export default function StudentPractice({ track, mode = 'roleplay', onTrackChange }: { track: PracticeTrack; mode?: 'roleplay' | 'entrevista' | 'review'; onTrackChange: (track: PracticeTrack) => void }) {
   const [category, setCategory] = useState<string>('todas');
@@ -154,7 +148,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   const [history, setHistory] = useState<Stored[]>([]);
   const [canSpeak, setCanSpeak] = useState(false);
   const [prepared, setPrepared] = useState<Prepared[]>([]);
-  const [preparedId, setPreparedId] = useState('');
+  const [allOffers, setAllOffers] = useState(false);
   const [canUseProfile, setCanUseProfile] = useState(false);
   const [useProfile, setUseProfile] = useState(false);
   const [offerSession, setOfferSession] = useState<OfferSession | null>(null);
@@ -181,8 +175,11 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   const [caption, setCaption] = useState('');
   const call = useVoiceCall({
     onLine: line => { usedVoice.current = true; setCaption(line.content); setTurns(current => line.role === 'coach' && current[current.length - 1]?.role === 'coach' && current[current.length - 1].content.trim() === line.content ? current : [...current, line]); },
-    onEnded: () => setCaption(''),
+    onEnded: ({ by }) => { setCaption(''); setCallEnd(by); },
   });
+  // «Prefiero escribir» vale para esta práctica; al abrir otra se vuelve a ofrecer la llamada.
+  const [typing, setTyping] = useState(false);
+  const [callEnd, setCallEnd] = useState<CallEnd['by'] | null>(null);
   const voice = useVoiceInput(text => { usedVoice.current = true; setDraft(current => current.trim() ? `${current.trimEnd()} ${text}` : text); }, {
     onHeard: heard => { if (spoken.current && !isEcho(heard, spoken.current)) stopSpeaking(); },
     accept: heard => !isEcho(heard, spoken.current),
@@ -247,6 +244,16 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     chat.current?.scrollTo({ top: chat.current.scrollHeight, behavior: 'smooth' });
   }, [turns, busy]);
 
+  // Al colgar, el feedback llega solo. Si se cortó, primero se ofrece seguir.
+  const wantsFeedback = useRef(false);
+  useEffect(() => { if (callEnd && callEnd !== 'cut' && wantsFeedback.current) { wantsFeedback.current = false; if (turns.filter(turn => turn.role === 'user').length >= 2) void finish(); } });
+  function startCall(resume: boolean) {
+    if (!scenario) return;
+    stopSpeaking(); setError(''); setCallEnd(null); usedVoice.current = true; wantsFeedback.current = true;
+    if (!resume) { setTurns([]); setStartedAt(Date.now()); }
+    void call.start({ scenarioId: scenario.id, applicationId: offerSession?.applicationId, includeProfile: offerSession?.includeProfile, history: resume ? turns.slice(-16) : [] });
+  }
+
   const studentTurns = useMemo(() => turns.filter(turn => turn.role === 'user').length, [turns]);
   // Señales «en vivo»: las MISMAS reglas deterministas del feedback final (analyzeSignals), calculadas en el navegador sobre lo
   // dicho hasta ahora. Sin IA, sin red y sin guardar nada; no sustituyen al feedback ni puntúan.
@@ -284,6 +291,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     setDebrief(null);
     setDraft('');
     usedVoice.current = false;
+    setTyping(false); setCallEnd(null);
     setStartedAt(Date.now());
     setNow(Date.now());
     setView('room');
@@ -318,7 +326,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     void call.end();
     setBusy(true); setError('');
     try {
-      const data = await post({ scenario: scenario.id, messages: turns.slice(-SERVER_MAX_TURNS), mode: 'debrief' });
+      const data = await post({ scenario: scenario.id, messages: fitTranscript(turns), mode: 'debrief' });
       if (!data.debrief) throw new Error('No se ha recibido feedback. Vuelve a intentarlo.');
       setDebrief(data.debrief);
       setView('debrief');
@@ -333,12 +341,9 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     }
   }
 
-  function startPrepared(kind: 'entrevista' | 'closer') {
-    const application = prepared.find(item => item.id === preparedId);
+  function startPrepared(application: Prepared, kind: 'entrevista' | 'closer') {
     const item = scenarioById(kind === 'entrevista' ? 'entrevista-closer' : 'llamada-completa');
-    if (!application || !item) return;
-    onTrackChange(kind);
-    begin(item, { applicationId: application.id, title: application.offer_title, company: application.offer_company, includeProfile: useProfile && canUseProfile });
+    if (item) begin(item, { applicationId: application.id, title: application.offer_title, company: application.offer_company, includeProfile: useProfile && canUseProfile });
   }
 
   if (view === 'formulario') return <div className="practice"><StudentQualificationForm onBack={() => setView('scenarios')} /></div>;
@@ -348,9 +353,13 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
 
   if (view === 'room' && scenario) {
     const voiceRoom = TRACK_CHANNEL[scenario.track] === 'voz';
+    const leave = () => { wantsFeedback.current = false; void call.end(); setView('scenarios'); setScenario(null); setOfferSession(null); setTurns([]); };
+    if (voiceRoom && !typing && (callAvailable || needsConsent)) return <CallRoom scenario={scenario} offer={offerSession} call={call} caption={caption} ended={callEnd} answers={studentTurns} busy={busy} error={error} needsConsent={needsConsent && !callAvailable}
+      onConsent={accepted => { if (accepted) { setNeedsConsent(false); setCallAvailable(true); } }} onCall={startCall} onFeedback={() => void finish()} onExit={leave}
+      onType={() => { usedVoice.current = false; setTurns(current => current.length ? current : [{ role: 'coach', content: scenario.opening }]); setTyping(true); }} />;
     return <section className="practice practice-room">
       <div className="practice-room-head">
-        <button className="practice-back" type="button" onClick={() => { void call.end(); setView('scenarios'); setScenario(null); setOfferSession(null); setTurns([]); }}><ArrowLeft size={16} />Salir</button>
+        <button className="practice-back" type="button" onClick={leave}><ArrowLeft size={16} />Salir</button>
         <div>
           <span className="eyebrow">{offerSession ? 'SIMULACRO · TU CANDIDATURA' : `SIMULACRO · ${KIND_TEXT[scenario.kind]} · ${INTENSITY_LABELS[scenario.intensity].toUpperCase()}`}</span>
           <h1>{offerSession ? offerSession.title : scenario.title}</h1>
@@ -363,11 +372,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
           <div className="practice-chat-head"><PersonaFace persona={scenario.persona} /><div><strong>{scenario.persona.name}</strong><small>{scenario.persona.role} · simulación</small></div>{voiceRoom
             ? <div className="practice-voice"><JarvisOrb state={orb} /><small>{orb === 'listening' ? 'Te escucho' : orb === 'thinking' ? 'Pensando' : orb === 'speaking' ? 'Hablando' : 'Voz en espera'}</small></div>
             : <div className="practice-voice is-chat"><MessageSquare size={17} /><small>Chat simulado</small></div>}</div>
-          {voiceRoom && needsConsent && <VoiceConsentBox onChange={accepted => { if (accepted) { setNeedsConsent(false); setCallAvailable(true); } }} />}
-          {voiceRoom && callAvailable && (call.active
-            ? <VoiceCallPanel name={scenario.persona.name} phase={call.phase} mode={call.mode} muted={call.muted} level={call.level} remaining={call.remaining} caption={caption} onMute={call.toggleMute} onHangup={() => void call.end()} />
-            : <button type="button" className="practice-call-start" data-testid="start-call" onClick={() => { stopSpeaking(); void call.start(scenario.id); }} disabled={busy || atLimit}><Mic size={17} />{turns.length > 1 ? 'Reanudar la llamada' : `Llamar a ${scenario.persona.name}`}</button>)}
-          {call.error && <p className="practice-error" role="alert"><CircleAlert size={15} />{call.error}</p>}
+          {voiceRoom && callAvailable && <button type="button" className="practice-call-start" onClick={() => setTyping(false)}><Phone size={17} />Mejor, llamar a {scenario.persona.name}</button>}
           <div className="practice-body" ref={chat} aria-live="polite">
             {turns.map((turn, index) => <Bubble key={`${index}-${turn.role}`} turn={turn} onSpeak={canSpeak && turn.role === 'coach' ? speak : undefined} />)}
             {busy && <div className="practice-turn is-them"><div className="practice-bubble is-typing" role="status" aria-label="El interlocutor está escribiendo"><i /><i /><i /></div></div>}
@@ -477,6 +482,10 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   const pool = PRACTICE_SCENARIOS.filter(item => item.track === track);
   // Cambiar de sala (o de Práctica a Entrevistas) no arrastra un filtro de categoría que ya no existe ahí.
   const activeCategory = categories.some(item => item.id === category) ? category : 'todas';
+  // Una sola recomendación, en grande. Quien no ha practicado nunca empieza por la más amable de la sala.
+  const firstTime = next !== null && next.days === null, recommended = !firstTime && next?.track === track ? next : null;
+  const pick = recommended?.scenario ?? pool.find(item => item.intensity === 'suave') ?? pool[0];
+  const talk = TRACK_CHANNEL[track] === 'voz';
   const shown = activeCategory === 'todas' ? pool : pool.filter(item => item.category === activeCategory);
   return <section className="practice">
     <div className="practice-head">
@@ -510,23 +519,23 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
         </div>; })}
       </div>
     </section>}
-    {next && <section className="practice-prepared practice-next-card" aria-label="Tu siguiente práctica">
-      <div className="practice-prepared-head"><Sparkles size={18} /><div><span className="eyebrow">TU SIGUIENTE PRÁCTICA</span><h2>{next.scenario.title}</h2>      <p>{nextReason(next, labels)}</p></div></div>
-      <div className="practice-prepared-actions"><button type="button" className="primary" onClick={() => { onTrackChange(next.track); begin(next.scenario); }}><Play size={15} />Practicar esta</button></div>
-    </section>}
-    {prepared.length > 0 && <section className="practice-prepared" aria-label="Practica una candidatura tuya">
-      <div className="practice-prepared-head"><BriefcaseBusiness size={18} /><div><span className="eyebrow">CON UNA CANDIDATURA TUYA</span><h2>Ensaya la conversación de una oferta real</h2><p>Elige una candidatura de tu tablero y practica con el anuncio que estás trabajando, no con un caso genérico.</p></div></div>
-      <div className="practice-prepared-form">
-        <label htmlFor="practice-application">Candidatura<select id="practice-application" value={preparedId} onChange={event => { setPreparedId(event.target.value); setUseProfile(false); }}><option value="">Elige una oferta preparada</option>{prepared.map(item => <option key={item.id} value={item.id}>{item.offer_title}{item.offer_company ? ` · ${item.offer_company}` : ''}</option>)}</select></label>
-        <label className="check-label"><input type="checkbox" checked={useProfile} disabled={!canUseProfile} onChange={event => setUseProfile(event.target.checked)} />Usar mi formulario base en esta práctica{canUseProfile ? '' : ' (marca antes el permiso en «Mi formulario base»)'}</label>
-        <div className="practice-prepared-actions">
-          <button type="button" className="primary" disabled={!preparedId} onClick={() => startPrepared('entrevista')}><Users size={15} />Entrevista de esta oferta</button>
-          <button type="button" disabled={!preparedId} onClick={() => startPrepared('closer')}><Phone size={15} />Llamada de cierre</button>
-        </div>
-      </div>
-      <p className="practice-note">Al proveedor de IA solo viajan el anuncio público y la conversación. Si marcas el formulario, también tu experiencia, herramientas, presentación y motivación; nunca tu email, teléfono, LinkedIn, CV, vídeo ni expectativa salarial.</p>
+    <section className="vr-next" aria-label="Tu siguiente práctica" data-testid="next-call">
+      <PersonaFace persona={pick.persona} size="xl" />
+      <div><span className="eyebrow">{firstTime ? 'TU PRIMERA PRÁCTICA' : 'TU SIGUIENTE PRÁCTICA'}</span><h2>{talk ? `Habla con ${pick.persona.name}` : `Escríbete con ${pick.persona.name}`}</h2>
+        <p>{pick.persona.role}. {pick.title}.</p>
+        <p className="vr-why">{firstTime ? 'Es la más fácil para empezar. No la oye nadie y puedes repetirla las veces que quieras.' : recommended ? nextReason(recommended, labels) : `Unos ${pick.minutes} minutos.`}</p></div>
+      <button type="button" className="primary vr-main" onClick={() => begin(pick)}>{talk ? <Phone size={19} /> : <MessageSquare size={19} />}Empezar · {pick.minutes} min</button>
+    </section>
+    {prepared.length > 0 && (track === 'entrevista' || track === 'closer') && <section className="vr-offers" aria-label="Practica una candidatura tuya">
+      <h2>{track === 'entrevista' ? 'Ensaya la entrevista de una oferta tuya' : 'Ensaya la llamada con una oferta tuya'}</h2>
+      <ul>{(allOffers ? prepared : prepared.slice(0, 3)).map(item => <li key={item.id}><p><b>{item.offer_title}</b>{item.offer_company && <span>{item.offer_company}</span>}</p>
+        <button type="button" onClick={() => startPrepared(item, track === 'entrevista' ? 'entrevista' : 'closer')}><Phone size={16} />{track === 'entrevista' ? 'Ensayar entrevista' : 'Ensayar llamada'}</button></li>)}</ul>
+      {prepared.length > 3 && !allOffers && <button type="button" className="link-button" onClick={() => setAllOffers(true)}>Ver las {prepared.length}</button>}
+      {canUseProfile && <label className="check-label"><input type="checkbox" checked={useProfile} onChange={event => setUseProfile(event.target.checked)} />Que también conozca mi experiencia, de mi formulario base</label>}
+      <p className="practice-note">Solo viajan el anuncio público y la conversación{canUseProfile ? '; si lo marcas, también tu experiencia, herramientas, presentación y motivación. Nunca tu email, teléfono, CV ni expectativa salarial' : ''}.</p>
     </section>}
     {error && <p className="practice-error" role="alert"><CircleAlert size={15} />{error}</p>}
+    <details className="vr-all" data-testid="all-scenarios"><summary>Elegir otra situación <small>{pool.length} para practicar</small></summary>
     <div className="practice-categories">
       <span className="practice-categories-label">{text.categoriesLabel}</span>
       <div role="group" aria-label={text.categoriesLabel}>
@@ -549,6 +558,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       </article>)}
     </div>
     {!shown.length && <p className="card-meta">— Todavía no hay situaciones en esta categoría.</p>}
+    </details>
     {history.length > 0 && <div className="practice-history">
       <h2>Tus últimas prácticas</h2>
       <ul>{history.map(entry => <li key={entry.id}>

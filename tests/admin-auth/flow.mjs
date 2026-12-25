@@ -1036,7 +1036,7 @@ await step('Apify: buscadores de repuesto desde la tienda — se validan con met
 await step('privacidad: página pública con borrador visible, sin inventar datos del responsable', async () => {
   const res = await fetch(BASE + '/privacidad'); assert.equal(res.status, 200);
   const html = await res.text();
-  for (const t of ['Borrador pendiente de revisión legal', 'No enviamos tu perfil, tu CV ni tus datos de contacto a modelos de inteligencia artificial', 'No subimos ni guardamos tu vídeo', 'No guardamos el texto de tus conversaciones', 'Groq', 'Práctica por voz (cuando se active)', 'v3-borrador', '[pendiente de completar]']) assert.ok(html.includes(t), t);
+  for (const t of ['Borrador pendiente de revisión legal', 'No enviamos tu perfil, tu CV ni tus datos de contacto a modelos de inteligencia artificial', 'No subimos ni guardamos tu vídeo', 'No guardamos el texto de tus conversaciones', 'Groq', '7. Práctica por voz', 'v3-borrador', '[pendiente de completar]']) assert.ok(html.includes(t), t);
   assert.ok(!html.includes('No enviamos tus datos personales a modelos de inteligencia artificial'), 'ya no afirma algo falso: el texto de la sala sí va al proveedor de IA');
   assert.ok(!/undefined|null/.test(html.replace(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>/gi, '')), 'sin valores vacíos visibles');
   assert.equal(res.headers.get('x-frame-options'), 'DENY');
@@ -1057,7 +1057,9 @@ await step('voz: cookies (borrador, sin banner), términos y privacidad con el l
   assert.ok(!/undefined|null/.test(html.replace(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>/gi, '')), 'sin valores vacíos visibles');
   assert.equal(cookies.headers.get('x-frame-options'), 'DENY');
   for (const page of ['/terminos', '/privacidad']) { const text = await (await fetch(BASE + page)).text(); assert.ok(text.includes('10 minutos'), `${page}: dice el límite de voz`); assert.ok(text.includes('href="/cookies"'), `${page}: enlaza cookies`); }
-  assert.ok((await (await fetch(BASE + '/privacidad')).text()).includes('ElevenLabs, OpenAI y Deepgram'), 'la privacidad nombra los candidatos sin darlos por elegidos');
+  const voicePolicy = await (await fetch(BASE + '/privacidad')).text();
+  for (const t of ['ElevenLabs, que convierte tu voz en texto', 'no grabe el audio', 'El contrato de encargado y dónde se tratan los datos: pendientes']) assert.ok(voicePolicy.includes(t), `privacidad por voz: ${t}`);
+  assert.ok(!voicePolicy.includes('todavía no está activa'), 'no dice que la voz está apagada cuando se puede encender desde el panel');
   assert.equal((await fetch(BASE + '/api/admin/voice-limits')).status, 401, 'sin sesión no se ven los topes');
   const limits = await call('/api/admin/voice-limits'); assert.equal(limits.status, 200);
   assert.equal(limits.json.daily_minutes_per_student, 10); assert.equal(limits.json.monthly_cap_usd, 10); assert.equal(limits.json.switch_on, false);

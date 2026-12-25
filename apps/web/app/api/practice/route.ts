@@ -5,6 +5,7 @@ import { loadPracticeContext, type PracticeContext } from '../../../lib/practice
 import { scenarioById } from '../../../components/practiceScenarios';
 import { buildPersonaPrompt, debriefInstructions, debriefSchema } from './prompts';
 import { cleanDebrief } from './debrief';
+import { DEBRIEF_LIMITS } from '../../../lib/callTranscript';
 import { analyzeSignals } from '../../../lib/practiceSignals';
 import type { PracticeTurn } from '../../../lib/practiceSignals';
 import { clientIp, createTurnBudget } from '../../../lib/practiceBudget';
@@ -46,8 +47,9 @@ type Body = { scenario?: unknown; messages?: unknown; mode?: unknown; transcript
 const budget = createTurnBudget();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function readTurns(value: unknown): PracticeTurn[] | null {
-  if (!Array.isArray(value) || !value.length || value.length > MAX_TURNS) return null;
+const CHAT_LIMITS = { turns: MAX_TURNS, turnChars: MAX_TURN_CHARS, totalChars: MAX_TOTAL_CHARS };
+function readTurns(value: unknown, limits: { turns: number; turnChars: number; totalChars: number } = CHAT_LIMITS): PracticeTurn[] | null {
+  if (!Array.isArray(value) || !value.length || value.length > limits.turns) return null;
   const turns: PracticeTurn[] = [];
   let total = 0;
   for (const item of value) {
@@ -55,9 +57,9 @@ function readTurns(value: unknown): PracticeTurn[] | null {
     const { role, content } = item as { role?: unknown; content?: unknown };
     if ((role !== 'user' && role !== 'coach') || typeof content !== 'string') return null;
     const text = content.trim();
-    if (!text || text.length > MAX_TURN_CHARS) return null;
+    if (!text || text.length > limits.turnChars) return null;
     total += text.length;
-    if (total > MAX_TOTAL_CHARS) return null;
+    if (total > limits.totalChars) return null;
     turns.push({ role, content: text });
   }
   return turns;
@@ -109,9 +111,10 @@ export async function POST(request: NextRequest) {
   }
   const scenario = typeof body.scenario === 'string' ? scenarioById(body.scenario) : null;
   if (!scenario) return Response.json({ detail: 'Situación desconocida' }, { status: 422 });
-  const turns = readTurns(body.messages);
-  if (!turns) return Response.json({ detail: 'La conversación no es válida o es demasiado larga.' }, { status: 422 });
   const mode = body.mode === 'debrief' ? 'debrief' : 'reply';
+  // El feedback admite llamadas de voz enteras (más largas que un chat); la réplica escrita conserva su tope.
+  const turns = readTurns(body.messages, mode === 'debrief' ? DEBRIEF_LIMITS : CHAT_LIMITS);
+  if (!turns) return Response.json({ detail: 'La conversación no es válida o es demasiado larga.' }, { status: 422 });
 
   // Práctica de una candidatura: la sesión y la propiedad se comprueban ANTES de llamar al
   // proveedor o gastar cupo. El formulario base solo se lee si lo pide y dio el permiso.

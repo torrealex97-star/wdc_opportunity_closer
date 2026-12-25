@@ -38,6 +38,7 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Probar ofertas | Hecho (lote 4) |
 | APIs | Hecho (lote 4) |
 | Voz | Hecho (lote 4) |
+| Práctica y Entrevistas (alumna) | Hecho (lote 5): una recomendación y un botón |
 | Correos | Hecho (lote 4) |
 | Criterios de práctica, Usuarios | Pendiente: el propietario prioriza voz, candidaturas y juego de las alumnas (2026-12-25) |
 | «Oportunidades» de la alumna | No se toca |

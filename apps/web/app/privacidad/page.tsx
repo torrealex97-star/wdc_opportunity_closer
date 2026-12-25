@@ -52,11 +52,11 @@ export default function Page() {
     <h2>6. Tus derechos</h2>
     <p>Puedes pedir acceso, rectificación, supresión, limitación, oposición y portabilidad, y retirar tu consentimiento en cualquier momento (sin que afecte a lo anterior), escribiendo a {e.email}. Parte de esto lo haces tú misma desde tu espacio (editar y borrar). Si crees que no tratamos bien tus datos, puedes reclamar ante la Agencia Española de Protección de Datos (aepd.es).</p>
 
-    <h2>7. Práctica por voz (cuando se active)</h2>
-    <p>La voz continua con inteligencia artificial <strong>todavía no está activa</strong>. Cuando lo esté, antes de la primera sesión te pediremos un <strong>consentimiento propio, separado y retirable</strong> que explica lo siguiente:</p>
+    <h2>7. Práctica por voz</h2>
+    <p>Puedes practicar hablando con una voz de inteligencia artificial cuando el equipo la tiene activada. Antes de la primera llamada te pedimos un <strong>consentimiento propio, separado y retirable</strong> que explica lo siguiente:</p>
     <ul>
-      <li><strong>Qué se trata:</strong> tu voz, en directo, y el texto de la conversación. <strong>No guardamos el audio.</strong> Se conserva el texto y la nota para que los repases; puedes borrarlos desde tu perfil.</li>
-      <li><strong>Quién lo recibe:</strong> un proveedor de voz como encargado del tratamiento. Está en estudio entre ElevenLabs, OpenAI y Deepgram; <em>pendiente de decidir por el responsable, con contrato de encargado y retención cero firmada antes de tratar audio de alumnas</em>. Se indicará aquí cuál es y dónde trata los datos.</li>
+      <li><strong>Qué se trata:</strong> tu voz, en directo, y el texto de la conversación. <strong>No guardamos el audio.</strong> Guardamos la nota y la nota por criterio; el texto de la conversación queda en tu navegador para que lo repases.</li>
+      <li><strong>Quién lo recibe:</strong> ElevenLabs, que convierte tu voz en texto y genera la respuesta hablada. La app configura el servicio para que no grabe el audio ni conserve la conversación, y lo comprueba antes de llamar. Si ensayas una oferta tuya, recibe también el anuncio; y tu experiencia, solo si marcas esa casilla. Nunca tu email, teléfono ni CV. <em>El contrato de encargado y dónde se tratan los datos: pendientes de completar por el responsable.</em></li>
       <li><strong>Límite:</strong> 10 minutos al día por persona, y un tope global de gasto.</li>
       <li><strong>Base y retirada:</strong> tu consentimiento; puedes retirarlo en cualquier momento y seguir practicando por escrito.</li>
     </ul>

@@ -4,7 +4,7 @@ import { classifyProviderStatus } from './voiceSession';
 const base = () => (process.env.ELEVENLABS_API_BASE ?? 'https://api.elevenlabs.io').replace(/\/$/, '');
 export type ElevenResult<T> = { ok: true; value: T } | { ok: false; kind: 'auth' | 'payment' | 'error'; status: number; detail: string };
 
-async function call<T>(key: string, path: string, init: RequestInit, pick: (data: Record<string, unknown>) => T | null): Promise<ElevenResult<T>> {
+export async function call<T>(key: string, path: string, init: RequestInit, pick: (data: Record<string, unknown>) => T | null): Promise<ElevenResult<T>> {
   try {
     const response = await fetch(`${base()}${path}`, { ...init, headers: { 'xi-api-key': key, 'Content-Type': 'application/json', ...(init.headers ?? {}) }, signal: AbortSignal.timeout(15000), cache: 'no-store' });
     const data = await response.json().catch(() => ({})) as Record<string, unknown>;
@@ -23,14 +23,5 @@ async function call<T>(key: string, path: string, init: RequestInit, pick: (data
 export const signedUrl = (key: string, agentId: string) =>
   call(key, `/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}`, { method: 'GET' }, d => typeof d.signed_url === 'string' ? d.signed_url : null);
 
-/** Voz por defecto de ElevenLabs («Rachel», multilingüe); se cambia después desde el panel de ElevenLabs sin tocar el código. */
-const DEFAULT_VOICE = '21m00Tcm4TlvDq8ikWAM';
-export const createAgent = (key: string, name: string, overridesBody: object) =>
-  call(key, '/v1/convai/agents/create', {
-    method: 'POST',
-    body: JSON.stringify({
-      name,
-      conversation_config: { agent: { language: 'es', first_message: '', prompt: { prompt: 'Eres un interlocutor de práctica comercial. El guion real se envía en cada sesión.', llm: 'gpt-4o-mini' } }, tts: { model_id: 'eleven_flash_v2_5', voice_id: DEFAULT_VOICE }, turn: { turn_timeout: 8 } },
-      ...overridesBody,
-    }),
-  }, d => typeof d.agent_id === 'string' ? d.agent_id : null);
+export const createAgent = (key: string, body: object) =>
+  call(key, '/v1/convai/agents/create', { method: 'POST', body: JSON.stringify(body) }, d => typeof d.agent_id === 'string' ? d.agent_id : null);
