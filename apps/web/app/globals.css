@@ -1772,3 +1772,18 @@ main.is-screen .engine-alert,main.is-screen>.card-meta,.pn>.alert{margin:14px 24
 @media(max-width:760px){.sf-more{padding:14px}.sf-extra{padding:8px 14px 24px}}
 .sa-link{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;font-size:14px;color:var(--accent);text-decoration:underline;text-underline-offset:3px}.sa-recent a{color:var(--ink);text-underline-offset:3px;overflow-wrap:anywhere;padding:4px 0}
 @media (max-width:700px){.pn .pn-filters.is-pairs{display:grid;grid-template-columns:1fr 1fr;flex:1 1 100%;overflow:visible}.pn .pn-filters.is-pairs>*{width:100%;min-width:0;max-width:none}}
+/* Alumnas → Accesos: accesos según Scalix */
+.as .pn-panel{border:1px solid var(--line);border-radius:var(--radius);background:var(--sheet);padding:18px 20px;min-width:0}
+.as .pn-kpis{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.as-lead{margin:0;font-size:14px;line-height:1.55;color:var(--secondary);max-width:62ch}
+.as-form{display:grid;gap:14px;max-width:520px;margin-top:16px}.as-form p{margin:0;font-size:14px;line-height:1.55}.as-form label{display:grid;gap:6px;font-size:13px;font-weight:600}.as-form .primary{justify-self:start;min-height:44px}
+.as-state{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:20px 22px;border-radius:var(--radius);background:var(--inset)}.as-state.is-live{background:var(--sage-soft)}
+.as-state h2{font:400 25px/1.2 var(--font-display);margin:0 0 6px}.as-state p{margin:0;font-size:14px;line-height:1.5;color:var(--secondary)}.as-state>div:first-child{flex:1 1 320px}
+.as-buttons{display:flex;flex-wrap:wrap;gap:8px}.as-buttons button{min-height:44px}
+.as-cols{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.as-side{display:grid;gap:16px;min-width:0}.as-list .pn-link{margin:0;min-height:0;align-self:start}
+.as-list{list-style:none;margin:0;padding:0}.as-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}.as-list li:last-child{border-bottom:0}
+.as-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.as-list b{font-size:13px}.as-list small{grid-column:1/-1;font-size:13px;color:var(--secondary)}.as-list b.is-pause{color:var(--accent)}.as-list b.is-add,.as-list b.is-resume{color:var(--sage)}
+.as details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-size:14px;font-weight:600;color:var(--accent)}
+.as-foot,.as-foot form,.as-foot div{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}.as-foot{justify-content:space-between}.as .as-foot label{display:flex;flex-direction:row;align-items:center;gap:12px;font-size:14px;margin:0}.as .as-foot input{width:76px;margin:0}.as-foot .pn-link{min-height:40px}
+@media(max-width:760px){.as-cols{grid-template-columns:minmax(0,1fr)}.as-form input,.as-foot input{font-size:16px}.as-state{padding:16px}}

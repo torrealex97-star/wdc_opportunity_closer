@@ -86,7 +86,10 @@ export async function sendStudentAccess(id: string, redirectTo: string): Promise
 
 export async function setStudentStatus(id: string, status: string): Promise<boolean> {
   if (!/^[0-9a-f-]{36}$/.test(id) || (status !== 'paused' && status !== 'active' && status !== 'invited')) return false;
-  const r = await serviceRest(`students?org_id=eq.${ORG}&id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status }) });
+  const patch = (body: object) => serviceRest(`students?org_id=eq.${ORG}&id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
+  // Lo que decide el equipo a mano manda sobre la sincronización con Scalix (lib/accessPlan.ts).
+  let r = await patch({ status, access_by: 'manual' });
+  if (r.status === 400) r = await patch({ status }); // sin la migración 20261226 la columna no existe
   const rows = r.ok ? await json(r) : null;
   return Array.isArray(rows) && rows.length === 1;
 }
