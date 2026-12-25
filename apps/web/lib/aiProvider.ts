@@ -12,7 +12,7 @@ export function resolveModel(...preferred: Array<string | undefined>): string {
   return preferred.find(value => value && (ALLOWED_MODELS as readonly string[]).includes(value)) ?? DEFAULT_MODEL;
 }
 
-export type ProviderFailure = 'missing_key' | 'rate_limited' | 'provider' | 'unavailable' | 'invalid_output';
+export type ProviderFailure = 'missing_key' | 'rate_limited' | 'provider' | 'unavailable' | 'invalid_output' | 'too_long';
 export type ModelCall = {
   model: string;
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
@@ -47,7 +47,7 @@ export async function callModel({ model, messages, temperature, maxTokens, schem
       signal: AbortSignal.timeout(20000),
       cache: 'no-store',
     });
-    if (!response.ok) return { ok: false, error: response.status === 429 ? 'rate_limited' : 'provider' };
+    if (!response.ok) return { ok: false, error: response.status === 429 ? 'rate_limited' : response.status === 413 ? 'too_long' : 'provider' };
     const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
     const content = data.choices?.[0]?.message?.content;
     return typeof content === 'string' && content.trim() ? { ok: true, content } : { ok: false, error: 'invalid_output' };
@@ -63,8 +63,10 @@ export function providerFailure(code: ProviderFailure, feature: string): Respons
     ? `${feature} no está configurado en este despliegue.`
     : code === 'rate_limited'
       ? 'El proveedor de IA ha limitado las peticiones. Espera un momento y vuelve a intentarlo.'
+      : code === 'too_long'
+        ? 'Es demasiado largo para el proveedor de IA. Prueba con un tramo más corto.'
       : code === 'invalid_output'
         ? 'La respuesta no se pudo verificar y no se muestra nada inventado. Inténtalo otra vez.'
         : 'No se ha podido completar la respuesta. Lo escrito no se ha perdido: vuelve a intentarlo.';
-  return Response.json({ detail: message }, { status: code === 'missing_key' ? 503 : code === 'rate_limited' ? 429 : 502 });
+  return Response.json({ detail: message }, { status: code === 'missing_key' ? 503 : code === 'rate_limited' ? 429 : code === 'too_long' ? 413 : 502 });
 }

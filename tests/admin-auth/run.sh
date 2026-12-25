@@ -237,6 +237,7 @@ node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests
 # Estrellas y paso siguiente tras practicar.
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/practicestars.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/retrymoment.mjs
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/callreview.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/voicesessions.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/practice.mjs
 # Umbral de cierre de la sala: el guion con cierre cierra en todas las situaciones y el que no cierra, en ninguna.

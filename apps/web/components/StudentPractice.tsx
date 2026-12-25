@@ -321,6 +321,8 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     setNow(Date.now());
     setView('room');
   }
+  // Con quién practicar lo visto en una llamada real: alguien de la misma sala con quien aún no ha hablado o, si no, con quien peor le fue.
+  const partnerFor = (room: PracticeTrack) => PRACTICE_SCENARIOS.filter(item => item.track === room).reduce((low, item) => (stats?.best[item.id] ?? -1) < (stats?.best[low.id] ?? -1) ? item : low);
   // La candidatura viaja como id: el servidor comprueba que es suya y resuelve el anuncio y el
   // formulario. La página nunca manda el texto de la oferta ni sus datos personales.
   async function post(body: Record<string, unknown>) {
@@ -384,7 +386,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   if (view === 'formulario') return <div className="practice"><StudentQualificationForm onBack={() => setView('scenarios')} /></div>;
   // La revisión de una llamada es su propia entrada del menú: dentro de la práctica solo se llega por esa
   // sección, no como una pestaña más de las salas.
-  if (mode === 'review' || view === 'review') return <div className="practice"><CallReview onBack={() => onTrackChange('closer')} /></div>;
+  if (mode === 'review' || view === 'review') return <div className="practice"><CallReview onBack={() => onTrackChange('closer')} partner={partnerFor} onPractice={item => { onTrackChange(item.track); setReward(null); begin(item); }} /></div>;
 
   if (view === 'room' && scenario) {
     const voiceRoom = TRACK_CHANNEL[scenario.track] === 'voz';

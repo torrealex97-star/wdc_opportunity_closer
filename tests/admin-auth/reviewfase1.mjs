@@ -111,7 +111,7 @@ await step('review-source: la página de YouTube se lee con tope de bytes (no se
     if (target.includes('/watch?v=')) return new Response(page, { status: 200 });
     if (target.includes('/api/timedtext')) return new Response('VENDEDOR: Hola, te cuento cómo funciona el programa de formación y acompañamiento. '.repeat(3), { status: 200 });
     if (target === 'https://llm.test/chat/completions') {
-      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ transcript: 'VENDEDOR: Hola\nCLIENTE: Bien' }) } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ turns: [{ from: 1, who: 'VENDEDOR' }] }) } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     throw new Error(`fetch inesperado: ${target}`);
   };

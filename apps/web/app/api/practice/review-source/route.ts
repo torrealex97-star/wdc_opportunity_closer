@@ -1,9 +1,11 @@
 import type { NextRequest } from 'next/server';
 import { originBlocked } from '../../../../lib/adminAuth';
 import { jsonObject } from '../../../../lib/jsonBody';
-import { callModel, hasModelKey, providerFailure, resolveModel } from '../../../../lib/aiProvider';
+import { callModel, hasModelKey, modelKey, providerFailure, resolveModel } from '../../../../lib/aiProvider';
 import { clientIp, createTurnBudget } from '../../../../lib/practiceBudget';
 import { hostAllowed } from '../../../../lib/urlGuard';
+import { MAX_CALL_CHARS } from '../../../../lib/callReview';
+import { SPEAKER_PROMPT, SPEAKER_SCHEMA, applySpeakers, callLines, isLabelled, numbered } from '../../../../lib/speakerLabels';
 import { youtubeId } from '../../../../lib/youtube';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +17,6 @@ export const runtime = 'nodejs';
 // esas palabras en vez de inventar una llamada.
 const MODEL = resolveModel(process.env.PRACTICE_MODEL);
 const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
-const MAX_TEXT_CHARS = 16000;
 const IP_DAILY = 30;
 // Tope del despliegue: sin él, cambiar de IP (o inventar la cabecera de la cadena de proxies) multiplicaba
 // IP_DAILY y con ello el gasto de transcripción y de modelo. Va antes que la IP para que un tope agotado
@@ -33,22 +34,6 @@ const linkTimeoutMs = () => {
   return Number.isFinite(value) && value >= 50 ? value : LINK_TIMEOUT_MS;
 };
 const budget = createTurnBudget();
-
-const LABEL_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['transcript'],
-  properties: { transcript: { type: 'string' } },
-};
-
-const LABEL_PROMPT = `Recibes la transcripción de una llamada de venta, a veces sin etiquetas de hablante y a veces parcialmente etiquetada.
-Devuelve la MISMA llamada, en español, con una línea por intervención y el prefijo "VENDEDOR: " o "CLIENTE: ".
-Reglas:
-- No resumas, no traduzcas, no completes ni inventes lo que no está.
-- Si el texto ya trae etiquetas (vendedor/cliente, closer/lead, agente/cliente), respétalas y normalízalas a VENDEDOR/CLIENTE.
-- El que vende o prospecta es VENDEDOR; el otro es CLIENTE.
-- Si hay una sola voz y no hay forma de saber quién es el cliente, marca todas las líneas como VENDEDOR.
-- Máximo 16000 caracteres de salida. No añadas comentarios.`;
 
 // Entidades en una sola pasada: decodificar `&amp;` y después `&lt;` convertiría `&amp;lt;` en `<`,
 // que no es lo que decía el HTML.
@@ -157,11 +142,11 @@ async function fromPage(url: URL): Promise<{ ok: true; text: string } | { ok: fa
         return items.map(item => `${(item.speaker_name ?? item.speaker ?? '').toString()}: ${item.text ?? ''}`.trim()).filter(line => line.length > 5);
       } catch { return []; }
     })();
-    if (lines.length) return { ok: true, text: lines.join('\n').slice(0, MAX_TEXT_CHARS) };
+    if (lines.length) return { ok: true, text: lines.join('\n') };
   }
   const text = stripHtml(html);
   if (text.length < 200) return { ok: false, detail: 'La página no expone la transcripción de forma legible. Pega el texto o sube el audio.' };
-  return { ok: true, text: text.slice(0, MAX_TEXT_CHARS) };
+  return { ok: true, text: text };
 }
 
 async function extractLink(raw: string): Promise<{ ok: true; text: string } | { ok: false; detail: string }> {
@@ -179,33 +164,23 @@ async function extractLink(raw: string): Promise<{ ok: true; text: string } | { 
 }
 
 async function labelSpeakers(text: string): Promise<{ ok: true; transcript: string } | { ok: false; detail: string }> {
-  const clean = text.slice(0, MAX_TEXT_CHARS);
-  if (/^\s*(vendedor|cliente|vendedora|closer|lead|agente)\s*[:：-]/im.test(clean) && clean.split('\n').filter(line => /^(vendedor|cliente|vendedora|closer|lead|agente)\s*[:：-]/i.test(line.trim())).length >= 2) {
-    return { ok: true, transcript: clean };
-  }
+  // Se avisa en vez de recortar: una llamada sin su final se evaluaría como si no hubiera cierre.
+  if (text.length > MAX_CALL_CHARS) return { ok: false, detail: 'La llamada es demasiado larga para revisarla entera. Trae solo el tramo que quieras mejorar.' };
+  if (isLabelled(text)) return { ok: true, transcript: text };
+  const lines = callLines(text);
   const result = await callModel({
     model: MODEL,
-    messages: [
-      { role: 'system', content: LABEL_PROMPT },
-      { role: 'user', content: clean },
-    ],
-    temperature: 0,
-    maxTokens: 1400,
-    schema: { name: 'labeled_transcript', schema: LABEL_SCHEMA },
+    messages: [{ role: 'system', content: SPEAKER_PROMPT }, { role: 'user', content: numbered(lines) }],
+    temperature: 0, maxTokens: 6000, schema: { name: 'call_speakers', schema: SPEAKER_SCHEMA },
   });
-  if (!result.ok) return { ok: false, detail: 'No se pudo separar quién habla. Pega la transcripción con líneas «VENDEDOR:» y «CLIENTE:».' };
-  try {
-    const parsed = JSON.parse(result.content) as { transcript?: unknown };
-    const transcript = typeof parsed.transcript === 'string' ? parsed.transcript.trim().slice(0, MAX_TEXT_CHARS) : '';
-    if (!transcript) return { ok: false, detail: 'La transcripción llegó vacía. Vuelve a intentarlo o pégala a mano.' };
-    return { ok: true, transcript };
-  } catch {
-    return { ok: false, detail: 'No se pudo leer la transcripción preparada. Pégala con líneas «VENDEDOR:» y «CLIENTE:».' };
-  }
+  if (!result.ok) return { ok: false, detail: result.error === 'too_long' ? 'La llamada es demasiado larga para revisarla entera. Trae solo el tramo que quieras mejorar.' : 'No se ha podido separar quién habla. Inténtalo otra vez o pega la llamada con «VENDEDOR:» y «CLIENTE:».' };
+  const transcript = applySpeakers(lines, result.content);
+  return transcript ? { ok: true, transcript } : { ok: false, detail: 'No se ha podido separar quién habla. Inténtalo otra vez o pega la llamada con «VENDEDOR:» y «CLIENTE:».' };
 }
 
 async function transcribe(file: File): Promise<{ ok: true; text: string } | { ok: false; detail: string }> {
-  const key = process.env.GROQ_API_KEY;
+  // La misma clave que el resto de la IA: la del despliegue o la pegada en el panel.
+  const key = await modelKey();
   if (!key) return { ok: false, detail: 'La transcripción de audio no está configurada en este despliegue. Pega la transcripción o usa un enlace con subtítulos.' };
   if (file.size > MAX_AUDIO_BYTES) return { ok: false, detail: `El audio supera ${Math.round(MAX_AUDIO_BYTES / 1024 / 1024)} MB. Súbelo más corto o pega la transcripción.` };
   const base = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
@@ -263,7 +238,7 @@ export async function POST(request: NextRequest) {
       raw = extracted.text;
       source = 'enlace';
     } else if (typeof body.text === 'string' && body.text.trim()) {
-      raw = body.text.trim().slice(0, MAX_TEXT_CHARS);
+      raw = body.text.trim();
       source = 'texto';
     } else {
       return Response.json({ detail: 'Envía un enlace, un texto o un audio.' }, { status: 422, headers: noStore });

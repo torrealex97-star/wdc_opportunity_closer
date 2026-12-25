@@ -42,9 +42,10 @@ export type ParsedCall =
   | { ok: true; turns: Array<{ role: 'user' | 'coach'; content: string }> }
   | { ok: false; detail: string };
 
-const MAX_TURNS = 40;
-const MAX_TURN_CHARS = 900;
-const MAX_TOTAL_CHARS = 16000;
+// Una llamada de cierre de 40 minutos: unas 300 intervenciones. Con 40 no cabía ninguna de verdad.
+const MAX_TURNS = 400;
+const MAX_TURN_CHARS = 4000;
+export const MAX_CALL_CHARS = 40_000;
 const SELLER = /^(vendedor|vendedora|closer|setter|agente|sales(?:rep)?)[a-z0-9 _-]{0,20}\s*[:：-]\s*(.+)$/i;
 const BUYER = /^(cliente|prospecto|prospecta|lead|comprador|buyer|customer)[a-z0-9 _-]{0,20}\s*[:：-]\s*(.+)$/i;
 
@@ -57,7 +58,7 @@ export function parseCallTranscript(value: unknown): ParsedCall {
   if (typeof value !== 'string') return { ok: false, detail: 'Falta la transcripción.' };
   const text = value.replace(/\r\n?/g, '\n').trim();
   if (!text) return { ok: false, detail: 'La transcripción está vacía.' };
-  if (text.length > MAX_TOTAL_CHARS) return { ok: false, detail: `La transcripción supera ${MAX_TOTAL_CHARS.toLocaleString('es')} caracteres.` };
+  if (text.length > MAX_CALL_CHARS) return { ok: false, detail: `La transcripción supera ${MAX_CALL_CHARS.toLocaleString('es')} caracteres.` };
   const turns: Array<{ role: 'user' | 'coach'; content: string }> = [];
   const lines = text.split('\n');
   for (let index = 0; index < lines.length; index += 1) {

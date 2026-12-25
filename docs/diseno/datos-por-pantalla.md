@@ -40,6 +40,8 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Voz | Hecho (lote 4) |
 | Tu espacio (alumna) | Hecho (lote 5): candidatura de hoy, un dato, tablero |
 | Práctica y Entrevistas (alumna) | Hecho (lote 5): una recomendación y un botón |
+| Revisión de llamada (alumna) | Hecho (lote 5): traerla, una frase y practicarla |
+| Formación, Salón del éxito, entrar y contraseña (alumna) | Pendiente |
 | Correos | Hecho (lote 4) |
 | Criterios de práctica, Usuarios | Pendiente: el propietario prioriza voz, candidaturas y juego de las alumnas (2026-12-25) |
 | «Oportunidades» de la alumna | No se toca |
