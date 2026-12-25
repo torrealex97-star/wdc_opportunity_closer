@@ -75,11 +75,13 @@ export function parseVoiceSettingsInput(input: unknown): { ok: true; value: Voic
   return { ok: true, value };
 }
 
-export async function readVoiceSettings(): Promise<VoiceSettingsRow | null> {
+/** Con `readable`: el panel no puede confundir «no hay ajustes» con «no se pudieron leer», o guardaría los de fábrica encima de los buenos. */
+export async function readVoiceSettingsState(): Promise<{ readable: boolean; row: VoiceSettingsRow | null }> {
   const r = await serviceRest(`voice_settings?org_id=eq.${ORG}&select=enabled,monthly_usd,daily_minutes,elevenlabs_agent_id,prices,default_voice_id,voice_ids&limit=1`).catch(() => null);
   const rows = r?.ok ? await r.json().catch(() => null) : null;
-  return Array.isArray(rows) ? (rows[0] ?? null) : null;
+  return { readable: Array.isArray(rows), row: Array.isArray(rows) ? (rows[0] ?? null) : null };
 }
+export const readVoiceSettings = async (): Promise<VoiceSettingsRow | null> => (await readVoiceSettingsState()).row;
 
 export async function writeVoiceSettings(value: VoiceSettingsRow, by: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const r = await serviceRest('voice_settings?on_conflict=org_id', {

@@ -226,18 +226,21 @@ await step('Menú en cuatro módulos: un botón por módulo, sus pantallas como 
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   await openTab(page, 'summary');
 });
-await step('Voz: sección propia con topes, cascada del más barato al más caro, estado de cada proveedor y sin cifras inventadas', async () => {
+await step('Voz: dice si las llamadas funcionan de verdad y qué falta, guarda solo lo tocado y no guarda encima de lo que no pudo leer', async () => {
   await page.getByRole('navigation', { name: 'Secciones del panel' }).getByRole('button', { name: 'Voz', exact: true }).click();
-  await page.getByRole('heading', { name: 'Voz: proveedores, uso y gasto.' }).waitFor(); await page.getByTestId('voice-limits').waitFor();
-  const text = await page.getByTestId('voice-limits').innerText();
-  assert.match(text, /10 min/); assert.match(text, /máximo por alumna y día/); assert.match(text, /Apagada: no se ofrece ni se gasta nada/);
-  await page.getByTestId('voice-settings').waitFor(); assert.equal(await page.getByTestId('voice-settings').getByRole('checkbox').isChecked(), false, 'los ajustes de voz parten apagados'); assert.ok(await page.getByTestId('voice-settings').getByRole('button', { name: 'Crear el agente de voz' }).isVisible());
-  const rows = page.getByTestId('voice-cascade').locator('tbody tr'); assert.ok(await rows.count() >= 4, 'los cuatro proveedores');
-  const names = await page.getByTestId('voice-cascade').locator('tbody tr th[scope="row"]').allInnerTexts();
-  assert.deepEqual(names.slice(0, 4).map(n => n.split('\n')[0].trim()), ['OpenAI Realtime (mini)', 'Deepgram Voice Agent', 'OpenAI Realtime (completo)', 'ElevenLabs Agents'], 'orden por coste');
-  assert.equal((await page.getByTestId('voice-limits').getByText('Sin clave').count()), 4, 'sin claves, cada proveedor dice «Sin clave», no «0»');
-  assert.match(await page.getByTestId('voice-chosen').innerText(), /Ningún proveedor disponible: guarda una clave en APIs/);
-  await page.getByTestId('voice-limits').getByRole('button', { name: 'APIs', exact: true }).click(); await page.getByRole('heading', { name: 'APIs', exact: true }).waitFor(); await page.locator('.sf-extra summary').filter({ hasText: 'Salud del motor' }).click(); 
+  const now = page.getByTestId('voice-status'), form = page.getByTestId('voice-settings'), status = s => page.locator(`[data-testid="voice-status"][data-status="${s}"]`).waitFor();
+  await status('apagada'); assert.match(await now.innerText(), /La voz está apagada/); assert.match(await now.innerText(), /Falta la clave en APIs/);
+  assert.match(squash(await page.getByTestId('vz-spent').innerText()), /0,00.*de 10,00/); assert.equal(await form.getByRole('checkbox').isChecked(), false, 'parte apagada');
+  // Una clave de otro proveedor no hace que las llamadas funcionen: solo van por ElevenLabs.
+  state.connections.set('deepgram', { provider: 'deepgram', last4: 'dg01', updated_at: new Date().toISOString(), last_test_ok: true });
+  await form.getByRole('checkbox').check(); await form.getByLabel('Tope del mes (US$)').fill('20'); await form.getByRole('button', { name: 'Guardar ajustes' }).click(); await form.getByText('Ajustes guardados.').waitFor();
+  await status('parada'); assert.match(await now.innerText(), /La voz no funciona/); assert.deepEqual(state.voiceSettings.prices, {}, 'guardar no fija precios que nadie tocó'); assert.equal(state.voiceSettings.monthly_usd, 20);
+  // Si no se leen los ajustes, no hay formulario que guarde encima.
+  state.voiceSettingsDown = true; await page.getByRole('button', { name: 'Actualizar voz' }).click(); await page.getByText(/No se pudieron leer los ajustes de voz/).waitFor(); assert.equal(await form.count(), 0); await status('sin_leer');
+  state.voiceSettingsDown = false; await page.getByRole('button', { name: 'Actualizar voz' }).click(); await form.waitFor(); await status('parada'); state.voiceSettings = null; state.connections.delete('deepgram');
+  await page.locator('.sf-extra summary').filter({ hasText: 'Otros proveedores de voz' }).click(); await page.getByTestId('voice-cascade').locator('li').first().waitFor(); assert.equal(await page.getByTestId('voice-cascade').locator('li').count(), 4);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
+  await now.getByRole('button', { name: 'Ir a APIs' }).click(); await page.getByRole('heading', { name: 'APIs', exact: true }).waitFor(); await page.locator('.sf-extra summary').filter({ hasText: 'Salud del motor' }).click(); 
   const health = page.getByTestId('platform-health'); await health.getByTestId('platform-free').waitFor({ timeout: 15000 });
   assert.match(await health.getByTestId('platform-free').innerText(), /66,7 % · 2\/3/, 'salud técnica: fuentes gratuitas con su cifra');
   assert.match(await health.getByTestId('platform-kpis').innerText(), /205\.672 \/ 425\.000 escrituras del mes/, 'cuota de escritura real');

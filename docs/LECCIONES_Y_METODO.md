@@ -164,3 +164,6 @@ Cada línea nació de una medida real. Si una regla cambia, se cambia aquí en l
 - **Filtra antes de quitar repetidas.** Si se agrupan antes, la copia que se conserva puede ser la que luego se descarta, y se pierden las dos.
 - **Una prueba espera al dato, no a que algo desaparezca.** Una tarjeta puede salir de la página antes de que llegue el recálculo; en un equipo lento la prueba lee la cifra anterior y falla sola.
 - **Lo que cuesta dinero lo dice el servidor.** La pantalla de APIs tenía copiada a mano la lista de claves cuya prueba se paga y se quedó sin RapidAPI. Una lista así se envía desde donde se aplica la regla.
+- **El estado se calcula con lo que se usa, no con lo que podría usarse.** Voz decía «listo» por un proveedor que las llamadas nunca usan. Antes de escribir «funciona», sigue el camino real y exige una vez en que funcionó.
+- **«No hay ajustes» y «no pude leerlos» son cosas distintas.** Si se confunden, el formulario guarda los de fábrica encima de los buenos.
+- **Al retirar un archivo, pasa también `tests/test_docs_links.py`.** Las guías lo enlazan y `verify` falla diez minutos después.

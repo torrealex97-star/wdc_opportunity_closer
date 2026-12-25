@@ -228,6 +228,13 @@ export function startMocks({ authPort, enginePort }) {
     }
     // Voz: consumo y incidencias de proveedor (tablas `voice_usage` y `voice_provider_events`); vacías, como la base recién migrada.
     if (url.pathname === '/rest/v1/voice_usage') return send(res, 200, req.method === 'GET' ? (state.voiceUsage ?? []) : null);
+    if (url.pathname === '/rest/v1/voice_sessions' && req.method === 'GET') return send(res, 200, state.voiceSessions ?? []);
+    if (url.pathname === '/rest/v1/student_voice_consent' && req.method === 'GET') return send(res, 200, state.voiceConsents ?? []);
+    if (url.pathname === '/rest/v1/voice_settings') {
+      if (state.voiceSettingsDown) return send(res, 503, {});
+      if (req.method === 'GET') return send(res, 200, state.voiceSettings ? [state.voiceSettings] : []);
+      state.voiceSettings = { ...state.voiceSettings, ...body }; return send(res, 201, null);
+    }
     if (url.pathname === '/rest/v1/voice_provider_events') return send(res, req.method === 'GET' ? 200 : 201, req.method === 'GET' ? (state.voiceEvents ?? []) : null);
     // Modo del revisor IA (tabla `ai_review_settings`): una fila por organización.
     if (url.pathname === '/rest/v1/ai_review_settings') {

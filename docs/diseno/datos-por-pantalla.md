@@ -37,7 +37,8 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Bandeja | Hecho (lote 4) |
 | Probar ofertas | Hecho (lote 4) |
 | APIs | Hecho (lote 4) |
-| Voz, Correos, Criterios de práctica, Usuarios | Pendiente (lote 4) |
+| Voz | Hecho (lote 4) |
+| Correos, Criterios de práctica, Usuarios | Pendiente (lote 4) |
 | «Oportunidades» de la alumna | No se toca |
 
 ## Resto de pantallas: contenido propuesto

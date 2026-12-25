@@ -3,7 +3,7 @@ import { VOICE_PROVIDERS, providersWith, type PriceOverride, type VoiceProviderI
 // Cascada de proveedores de voz: se usa el MÁS BARATO que tenga clave y esté sano; si falla por pago, clave o errores, se sigue con el
 // siguiente. Función pura: decide con las claves guardadas y las incidencias que le dan; no llama a ningún proveedor.
 export type VoiceEventKind = 'ok' | 'error' | 'payment' | 'auth';
-export type VoiceEvent = { provider: string; kind: VoiceEventKind; created_at: string };
+export type VoiceEvent = { provider: string; kind: VoiceEventKind; created_at: string; detail?: string | null };
 export type KeyName = 'openai' | 'deepgram' | 'elevenlabs';
 /** Qué clave del panel de APIs usa cada proveedor (los dos modelos de OpenAI comparten la suya). */
 export const KEY_OF: Record<VoiceProviderId, KeyName> = { openai_realtime_mini: 'openai', openai_realtime: 'openai', deepgram_agent: 'deepgram', elevenlabs_agents: 'elevenlabs' };
