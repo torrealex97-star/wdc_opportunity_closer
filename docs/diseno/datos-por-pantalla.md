@@ -21,6 +21,7 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Panel de fuentes | ¿Invierto, mantengo, arreglo o paro? | Buenas de recogidas, vivas, última buena, coste por buena, decisión | Tabla con barra; ficha con aciertos por búsqueda, fallos y límites | Conexión, método y categoría, que pasan a la ficha técnica |
 | Resultados por fuente | ¿Qué fuente acaba en trabajo? | Candidaturas, respuestas, entrevistas, contratadas, coste por entrevista | Tabla separada: con datos suficientes (30 candidaturas) y sin ellos; ficha con el recorrido | Tasas por 1.000 anuncios y porcentajes con pocos casos |
 | Alumnas | ¿A quién ayudo ahora? | Paso, motivo del bloqueo, días sin entrar, candidaturas de la semana | Tablero por pasos; primero quien lleva más tiempo parada | Nota media y retención como cifras principales: apoyan, no deciden |
+| Alumnas · Accesos | ¿Quién debe entrar? | Entran, se pausan, vuelven y siguen igual, con motivo; retrasos dentro del margen | Franja de estado, cuatro cifras y listas |  |
 
 ## Estado del rediseño
 

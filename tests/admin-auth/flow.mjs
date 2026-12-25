@@ -1067,6 +1067,47 @@ await step('voz: cookies (borrador, sin banner), términos y privacidad con el l
   assert.deepEqual(limits.json.providers.map(p => p.id), ['openai_realtime_mini', 'deepgram_agent', 'openai_realtime', 'elevenlabs_agents'], 'ordenados del más barato al más caro');
   assert.equal(limits.json.worker_configured, false); assert.deepEqual(limits.json.events, []);
 });
+await step('Accesos según Scalix: simula sin tocar, da altas, pausa, reactiva, respeta lo manual y ante una lista dudosa no cambia a nadie', async () => {
+  const api = (body, method = 'POST') => call('/api/admin/student-access', { method, ...(body ? { body } : {}) }), KEY = 'clave-de-ventas-0123456789', url = `http://127.0.0.1:${process.env.MOCK_ENGINE_PORT ?? 8792}/ventas/clientes`;
+  const row = (name, status = 'active', extra) => ({ id: globalThis.crypto.randomUUID(), org_id: 'cloud-wdc', email: `${name}@ejemplo.test`, user_id: null, status, access_by: null, created_at: new Date().toISOString(), ...extra });
+  const sale = (name, estado = 'al_dia', dias_impago = 0) => ({ email: `${name}@ejemplo.test`, estado, dias_impago, acceso_retirado: false });
+  const saved = state.students, by = name => state.students.find(s => s.email === `${name}@ejemplo.test`), cron = () => call('/api/cron/reminders', { cookies: false, headers: { authorization: 'Bearer cron-secret-0123456789' } });
+  state.students = [row('bien'), row('tarde'), row('devuelve'), row('fuera'), row('mano')]; state.accessLog = []; state.access = null;
+  state.sales = [sale('bien'), sale('tarde', 'impago', 4), sale('devuelve', 'devolucion'), sale('mano'), sale('nueva')];
+  try {
+    assert.equal((await call('/api/admin/student-access', { cookies: false })).status, 401);
+    state.accessMissing = true; assert.equal((await api(null, 'GET')).json.ready, false); assert.equal((await api({ action: 'save', url, secret: KEY })).status, 503);
+    for (const status of ['paused', 'active']) { assert.equal((await call('/api/admin/students', { method: 'PATCH', body: { id: by('mano').id, status } })).status, 200, 'pausar a mano funciona aunque falte la migración'); assert.equal(by('mano').status, status); } state.accessMissing = false;
+    assert.equal((await cron()).json.accesos, null, 'sin conexión el reloj diario no hace nada');
+    assert.equal((await api({ action: 'check' })).status, 409); assert.equal((await api({ action: 'save', url: 'http://10.0.0.1/x', secret: KEY })).status, 422); assert.equal((await api({ action: 'save', url, secret: 'clave-equivocada-0123456789' })).status, 422); assert.equal(state.access, null, 'una clave que no funciona no se guarda');
+    // Conectar deja todo en simulación y la clave no vuelve al navegador.
+    assert.equal((await api({ action: 'save', url, secret: KEY })).status, 200); assert.equal(state.access.live, false); assert.ok(!state.access.secret_ciphertext.includes(KEY)); assert.doesNotMatch(JSON.stringify((await api(null, 'GET')).json), /clave-de-ventas|cipher/);
+    const before = JSON.stringify(state.students), names = r => r.json.plan.changes.map(c => `${c.action}:${c.email.split('@')[0]}`).sort();
+    let r = await api({ action: 'apply' }); assert.deepEqual(names(r), ['add:nueva', 'pause:devuelve']); assert.equal(r.json.applied, 0); assert.equal((await cron()).json.accesos.hechos, 0); assert.equal(JSON.stringify(state.students), before, 'en simulación no cambia nada');
+    assert.deepEqual(r.json.plan.unlisted, ['fuera@ejemplo.test']); assert.equal(r.json.plan.late[0].days, 4);
+    // Quien no es propietario mira, pero no cambia.
+    const owner = jar; jar = {}; await call('/api/admin/session', { method: 'POST', body: { email: 'adm@test.dev', password: 'Admin-pass-12345' } });
+    assert.equal((await api({ action: 'check' })).status, 200); for (const body of [{ action: 'apply' }, { action: 'save', live: true }, { action: 'follow', id: by('bien').id }]) assert.equal((await api(body)).status, 403); assert.equal((await api(null, 'DELETE')).status, 403); jar = owner;
+    // Encendida, el reloj diario aplica: alta con cuenta, pausa con motivo; lo pausado a mano se queda.
+    assert.equal((await api({ action: 'save', live: true })).status, 200); assert.equal((await call('/api/admin/students', { method: 'PATCH', body: { id: by('mano').id, status: 'paused' } })).status, 200); assert.equal(by('mano').access_by, 'manual');
+    assert.equal((await cron()).json.accesos.hechos, 2); assert.equal(by('nueva').status, 'invited'); assert.equal(by('devuelve').status, 'paused'); assert.equal(by('devuelve').access_by, 'scalix'); assert.equal(by('fuera').status, 'active'); assert.equal(by('mano').status, 'paused');
+    assert.deepEqual((await api(null, 'GET')).json.log.map(l => `${l.action}:${l.reason}`).sort(), ['add:Ha comprado', 'pause:Devolución']); assert.equal((await cron()).json.accesos.hechos, 0, 'repetir no repite');
+    // Pasa el margen → pausa; paga → vuelve sola. Lo fijado a mano puede volver a seguir a Scalix.
+    state.sales[1] = sale('tarde', 'impago', 11); await cron(); assert.equal(by('tarde').status, 'paused'); state.sales[1] = sale('tarde'); await cron(); assert.equal(by('tarde').status, 'invited'); assert.equal(by('tarde').access_by, null);
+    assert.equal((await api({ action: 'follow', id: by('mano').id })).status, 200); await cron(); assert.equal(by('mano').status, 'invited');
+    // Caída, redirección, lista a medias o vacía: nadie pierde el acceso y se dice.
+    const now = JSON.stringify(state.students), list = state.sales;
+    for (const [on, off] of [[() => { state.salesDown = true; }, () => { state.salesDown = false; }], [() => { state.salesRedirect = true; }, () => { state.salesRedirect = false; }], [() => { state.salesTotal = 99; }, () => { state.salesTotal = undefined; }], [() => { state.sales = []; }, () => { state.sales = list; }]]) {
+      on(); const bad = await api({ action: 'apply', confirm: true }); assert.equal(bad.status, 502); assert.match(bad.json.detail, /No se ha cambiado ningún acceso/); assert.ok((await cron()).json.accesos.error); off();
+    }
+    assert.equal((await api(null, 'GET')).json.settings.last_ok, false);
+    state.sales = [sale('bien', 'devolucion')]; r = await api({ action: 'apply' }); assert.equal(r.json.needsConfirm, true); assert.match(r.json.held, /de 5 a 1/); assert.equal((await cron()).json.accesos.hechos, 0); assert.equal(JSON.stringify(state.students), now, 'una lista que encoge espera a una persona');
+    // Demasiadas pausas de golpe: esperan confirmación; confirmadas, se hacen.
+    state.students = Array.from({ length: 8 }, (_, i) => row(`p${i}`)); state.sales = state.students.map((_, i) => sale(`p${i}`, 'cancelacion')); state.access.last_total = 8;
+    r = await api({ action: 'apply' }); assert.equal(r.json.needsConfirm, true); assert.equal(r.json.applied, 0); r = await api({ action: 'apply', confirm: true }); assert.equal(r.json.applied, 8); assert.ok(state.students.every(s => s.status === 'paused'));
+    assert.equal((await api(null, 'DELETE')).status, 200); assert.equal(state.access, null); assert.ok(state.students.every(s => s.status === 'paused'), 'desconectar deja los accesos como están');
+  } finally { state.students = saved; state.sales = []; state.access = null; state.accessLog = []; state.accessMissing = state.salesDown = state.salesRedirect = false; state.salesTotal = undefined; }
+});
 await step('pausar una fuente: se rechaza su ingesta, se salta su recogida y desaparece de la vista de alumna', async () => {
   const tok = { authorization: 'Bearer ingest-token-0123456789abcdef0123' };
   const saved = jar; jar = {}; await call('/api/admin/session', { method: 'POST', body: { email: 'adm@test.dev', password: 'Admin-pass-12345' } });

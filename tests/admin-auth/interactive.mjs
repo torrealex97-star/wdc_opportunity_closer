@@ -415,6 +415,19 @@ try {
     } finally { state.brightEmpty = undefined; }
   });
 
+  await step('Alumnas → Accesos: conectar enseña a quién afectaría y no cambia nada hasta encenderlo', async () => {
+    const saved = state.students, row = (name, status = 'active') => ({ id: crypto.randomUUID(), org_id: 'cloud-wdc', email: `${name}@ejemplo.test`, user_id: null, status, access_by: null, created_at: new Date().toISOString() });
+    state.students = [row('alba'), row('berta'), row('carla')]; state.sales = [['alba', 'al_dia', 0], ['berta', 'devolucion', 0], ['dora', 'al_dia', 0]].map(([n, estado, dias_impago]) => ({ email: `${n}@ejemplo.test`, estado, dias_impago, acceso_retirado: false }));
+    try {
+      await gotoTab(page, 'students'); await page.getByRole('button', { name: 'Accesos', exact: true }).click(); const view = page.getByTestId('access-sync');
+      await view.getByLabel('Dirección de API').fill(`http://127.0.0.1:${process.env.MOCK_ENGINE_PORT ?? 8792}/ventas/clientes`); await view.getByLabel('Clave').fill('clave-de-ventas-0123456789'); await view.getByRole('button', { name: 'Probar y conectar' }).click();
+      await view.getByRole('heading', { name: 'En simulación: no cambia ningún acceso' }).waitFor(); await view.getByTestId('as-changes').getByText('dora@ejemplo.test').waitFor();
+      assert.match(await view.getByTestId('as-changes').innerText(), /berta@ejemplo\.test\s+Se pausa\s+Devolución/); assert.ok(state.students.every(s => s.status === 'active')); assert.equal(state.students.length, 3);
+      page.once('dialog', d => { assert.match(d.message(), /1 alumna entra, 1 se pausa/); void d.accept(); }); await view.getByRole('button', { name: 'Encender' }).click(); await view.getByRole('heading', { name: 'Los accesos siguen a Scalix' }).waitFor(); assert.equal(state.students.length, 3, 'encender no aplica sin pedirlo');
+      await view.getByRole('button', { name: 'Aplicar ahora' }).click(); await view.getByText('2 cambios hechos.').waitFor(); assert.match(await view.getByTestId('as-log').innerText(), /Pausada/); assert.equal(state.students.find(s => s.email.startsWith('berta')).status, 'paused');
+    } finally { state.students = saved; state.sales = []; state.access = null; state.accessLog = []; }
+  });
+
   await step('sin errores de consola ni respuestas 4xx/5xx en los dos flujos', async () => {
     assert.deepEqual(consoleErrors, []);
     assert.deepEqual(serverErrors, []);

@@ -1,3 +1,9 @@
+## Accesos de alumnas según Scalix — 2026-12-25
+
+- Vista «Accesos» en Alumnas, en simulación; ficha en `docs/diseno/cambios/accesos-scalix.md`.
+- **Migración** `20261226_access_sync.sql` (*tested* en un Postgres local, con `tests/db/access_sync.sql`): **sin aplicar**. Sin ella la pantalla lo dice y todo sigue a mano.
+- **Pruebas** (*tested*, servicios simulados): `flow.mjs` 71/71, `ui.mjs` 34/34, `interactive.mjs` 18/18, `access.mjs` 5/5, sueltas, tipos, build y diseño; sin desbordes a 1440, 1024 y 390. Sin probar contra Scalix real.
+
 ## Rediseño: Empresas — 2026-12-25
 
 - Todas las empresas que contratan, con puestos distintos, abiertos y respuestas; ficha en `docs/diseno/cambios/lote-3-empresas.md`.

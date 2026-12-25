@@ -18,14 +18,15 @@ type Summary = { sessions: number; last_seen: string | null; practice: { count: 
 type Overview = { students: Row[]; students_truncated?: boolean; days: number; activity_available: boolean; applications_available?: boolean; applications_truncated?: boolean | null; activity: { student: { id: string }; summary: Summary }[]; totals: { entered7: number; active: number; practices: number; exams_passed: number } | null; truncated: boolean };
 const PERIODS = [7, 30, 90] as const;
 const when = (iso: string) => date(iso, 'Europe/Madrid');
-const VIEWS = [['board', 'Tablero'], ['charts', 'Gráficos'], ['training', 'Formación'], ['alerts', 'Avisos']] as Array<[View, string]>;
-type View = 'board' | 'charts' | 'training' | 'alerts';
+const VIEWS = [['board', 'Tablero'], ['charts', 'Gráficos'], ['training', 'Formación'], ['alerts', 'Avisos'], ['access', 'Accesos']] as Array<[View, string]>;
+type View = 'board' | 'charts' | 'training' | 'alerts' | 'access';
 const COLUMN_LIMIT = 8;
 const STAGES = Object.keys(STAGE_LABELS) as Array<keyof typeof STAGE_LABELS>;
 const initials = (email: string) => email.slice(0, 2).toUpperCase();
 const LABEL = { invited: 'Invitada', active: 'Activa', paused: 'Pausada' } as const;
 
 import AlertsPanel from './AlertsPanel';
+import AccessSync from './AccessSync';
 export default function StudentsTab({ owner, onSessionLost }: { owner: boolean; onSessionLost: () => void }) {
   const [rows, setRows] = useState<Row[]>([]); const [email, setEmail] = useState('');
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30); const [overview, setOverview] = useState<Overview | null>(null); const seq = useRef(0);
@@ -91,7 +92,7 @@ export default function StudentsTab({ owner, onSessionLost }: { owner: boolean; 
     try { await api('students', { method: 'PATCH', body: JSON.stringify({ id: r.id, status: r.status === 'paused' ? 'active' : 'paused' }) }); load(); } catch (err) { fail(err as Error); }
   }
   async function remove(r: Row) {
-    if (!window.confirm(`¿Dar de baja a ${r.email}? Se borra su cuenta y su perfil. No se puede deshacer.`)) return;
+    if (!window.confirm(`¿Dar de baja a ${r.email}? Se borra su cuenta y su perfil. No se puede deshacer. Para quitarle solo el acceso, púlsale «Pausar»: si los accesos siguen a Scalix y allí consta al día, una baja volvería a entrar.`)) return;
     setError(''); setNotice('');
     try { await api(`students?id=${r.id}`, { method: 'DELETE' }); setNotice(`Baja de ${r.email}.`); load(); } catch (err) { fail(err as Error); }
   }
@@ -187,6 +188,7 @@ export default function StudentsTab({ owner, onSessionLost }: { owner: boolean; 
           <td>{!live ? '—' : a?.training.examBest == null ? 'Sin intentar' : `${a.training.examBest}/100 · ${a.training.examPassed ? 'superado' : 'no superado'}`}</td></>; })()}</tr>)}</tbody></table></div>}
     </div>}
     {view === 'alerts' && <div className="sb-page"><AlertsPanel onSessionLost={onSessionLost} /></div>}
+    {view === 'access' && <AccessSync owner={owner} onSessionLost={onSessionLost} onChanged={load} />}
     <dialog ref={addDialog} className="sb-dialog" aria-label="Añadir alumnas" onClick={e => { if (e.target === addDialog.current) addDialog.current.close(); }}><div>
       <div className="detail-top"><h2>Añadir alumnas</h2><button type="button" className="icon-button" aria-label="Cerrar" onClick={() => addDialog.current?.close()}><X size={20} /></button></div>
     <form className="search-panel admin-toolbar" onSubmit={invite}>

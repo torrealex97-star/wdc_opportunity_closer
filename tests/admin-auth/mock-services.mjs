@@ -261,7 +261,7 @@ export function startMocks({ authPort, enginePort }) {
     }
     if (url.pathname === '/rest/v1/students') {
       state.students ??= []; const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
-      let rows = state.students.filter(r => (!eqv('email') || r.email === eqv('email')) && (!eqv('id') || r.id === eqv('id')) && (q.status !== 'neq.paused' || r.status !== 'paused') && (!eqv('status') || r.status === eqv('status')) && (!q.user_id?.startsWith('in.(') || q.user_id.slice(4, -1).split(',').includes(r.user_id)));
+      let rows = state.students.filter(r => (!eqv('email') || r.email === eqv('email')) && (!eqv('id') || r.id === eqv('id')) && (q.status !== 'neq.paused' || r.status !== 'paused') && (!eqv('access_by') || r.access_by === eqv('access_by')) && (!q.or?.includes('access_by') || r.access_by !== 'manual') && (!eqv('status') || r.status === eqv('status')) && (!q.user_id?.startsWith('in.(') || q.user_id.slice(4, -1).split(',').includes(r.user_id)));
       if (req.method === 'POST') {
         // PostgREST admite una fila o un array de filas (alta por lotes).
         const items = Array.isArray(body) ? body : [body]; const inserted = [];
@@ -272,6 +272,7 @@ export function startMocks({ authPort, enginePort }) {
         }
         return send(res, 201, /return=representation/.test(req.headers.prefer ?? '') ? inserted : {});
       }
+      if (req.method === 'PATCH' && state.accessMissing && 'access_by' in body) return send(res, 400, { code: 'PGRST204' });
       if (req.method === 'PATCH') { rows.forEach(r => Object.assign(r, body)); return send(res, 200, rows); }
       if (req.method === 'DELETE') { state.students = state.students.filter(r => !rows.includes(r)); return send(res, 204, {}); }
       // PostgREST real pagina: sin `offset`/`limit` el mock devolvía la misma página siempre y
@@ -279,6 +280,19 @@ export function startMocks({ authPort, enginePort }) {
       const offset = Number(q.offset) || 0, limit = Number(q.limit) || 1000;
       const sorted = rows.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || String(b.id).localeCompare(String(a.id)));
       return send(res, 200, sorted.slice(offset, offset + limit));
+    }
+    // Accesos según Scalix (migración 20261226). La API de ventas simulada está en el servidor del motor.
+    if (url.pathname === '/rest/v1/access_sync_settings') {
+      if (state.accessMissing) return send(res, 404, { code: 'PGRST205' });
+      if (req.method === 'POST') { state.access = { live: false, grace_days: 10, last_total: null, last_run_at: null, last_ok: null, last_detail: null, ...body }; return send(res, 201, {}); }
+      if (req.method === 'PATCH') { Object.assign(state.access, body); return send(res, 204, {}); }
+      if (req.method === 'DELETE') { state.access = null; return send(res, 204, {}); }
+      return send(res, 200, state.access ? [state.access] : []);
+    }
+    if (url.pathname === '/rest/v1/student_access_log') {
+      state.accessLog ??= [];
+      if (req.method === 'POST') { state.accessLog.unshift({ created_at: new Date().toISOString(), ...body }); return send(res, 201, {}); }
+      return send(res, 200, state.accessLog.map(row => ({ ...row, students: state.students.find(s => s.id === row.student_id) ?? null })));
     }
     if (url.pathname === '/rest/v1/student_activity') {
       state.activity ??= []; const q = Object.fromEntries(url.searchParams);
@@ -585,6 +599,12 @@ export function startMocks({ authPort, enginePort }) {
     if (state.enginePaused === 'allowance') { res.writeHead(429, { 'content-type': 'text/plain;charset=UTF-8' }); return res.end('This site has reached its hosting allowance. Please try again later.'); }
     if (state.enginePaused === 'error') { res.writeHead(500, { 'content-type': 'text/html' }); return res.end('<html><body>Internal error</body></html>'); }
     if (state.engineDown && url.pathname.startsWith('/v1/')) return send(res, 503, { detail: 'Site temporarily unavailable' });
+    if (url.pathname === '/ventas/clientes') {
+      if (req.headers.authorization !== 'Bearer clave-de-ventas-0123456789') return send(res, 401, {});
+      if (state.salesRedirect) { res.writeHead(302, { location: '/ventas/otra' }); return res.end(); }
+      if (state.salesDown) return send(res, 503, {});
+      return send(res, 200, { version: 1, total: state.salesTotal ?? state.sales.length, sin_email: 0, clientes: state.sales });
+    }
     if (url.pathname === '/page/ok') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<h1>Closer de ventas en Madrid</h1>'); }
     if (url.pathname === '/page/gone') return send(res, 404, {});
     if (url.pathname === '/api/status') return send(res, 200, { catalog_active: 12, raw_items: 300, latest_run: { day: '2026-10-16', status: 'completed', completed_at: '2026-10-16T08:00:00Z', sources: [] },
