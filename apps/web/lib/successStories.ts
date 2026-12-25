@@ -129,3 +129,6 @@ export const SUCCESS_STORIES: SuccessStory[] = [
 /** Miniatura pública de YouTube; solo se pinta al pulsar play, junto al reproductor. */
 export const youtubeEmbed = (videoId: string) => `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&autoplay=1`;
 export const youtubeWatch = (videoId: string) => `https://youtu.be/${videoId}`;
+
+/** Una historia distinta cada semana, en orden: quien vuelve encuentra algo nuevo delante. */
+export const storyOfTheWeek = (now = new Date()): SuccessStory => SUCCESS_STORIES[Math.floor((now.getTime() / 86_400_000 + 3) / 7) % SUCCESS_STORIES.length];

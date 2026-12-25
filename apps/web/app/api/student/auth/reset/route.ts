@@ -22,5 +22,6 @@ export async function POST(request: NextRequest) {
   if (!row || row.status === 'paused') return Response.json({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, { status: 403 });
   const outcome = await setPassword(token, password);
   if (!outcome.ok) return Response.json({ detail: outcome.detail ?? 'No se pudo guardar la contraseña.' }, { status: 422 });
-  return Response.json({ ok: true });
+  // Su propio email, para que la pantalla la deje dentro por el acceso normal sin volver a teclearlo.
+  return Response.json({ ok: true, email: user.email });
 }

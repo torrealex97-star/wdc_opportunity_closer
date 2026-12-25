@@ -695,10 +695,17 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   const token = state.recoverTokens.get('lucia@alumna.dev'); assert.ok(token);
   if (process.env.UI_DEBUG) alumna.on('response', r => { if (r.url().includes('/api/')) console.log('NET', r.status(), r.url()); });
   await alumna.goto(`${BASE}/alumna/reset#access_token=${token}&type=recovery`);
-  await alumna.getByLabel('Contraseña nueva').fill('Contraseña-lucia-1'); await alumna.getByLabel('Repite la contraseña').fill('Contraseña-lucia-1');
-  await alumna.getByRole('button', { name: 'Guardar contraseña' }).click(); await alumna.getByRole('heading', { name: 'Contraseña guardada' }).waitFor({ timeout: 8000 }).catch(async e => { throw new Error(`${e.message.split('\n')[0]} · pantalla: ${(await alumna.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 300)}`); });
-  await alumna.goto(BASE + '/alumna'); await alumna.getByLabel('Email').fill('lucia@alumna.dev'); await alumna.getByLabel('Contraseña').fill('Contraseña-lucia-1');
+  // Una sola contraseña, que se puede ver, y entra directa: sin volver a teclear email y contraseña.
+  await alumna.getByLabel('Contraseña nueva').fill('Contraseña-lucia-1'); await alumna.getByRole('button', { name: 'Ver', exact: true }).click(); assert.equal(await alumna.getByLabel('Contraseña nueva').getAttribute('type'), 'text');
+  await alumna.getByRole('button', { name: 'Guardar y entrar' }).click(); await alumna.getByRole('button', { name: 'Guardar perfil' }).waitFor();
+  // Y otro día, por el acceso normal; el enlace caducado la lleva a pedir otro, no al formulario de entrar.
+  await alumna.getByRole('button', { name: 'Salir' }).click(); await alumna.getByLabel('Email').fill('lucia@alumna.dev'); await alumna.getByLabel('Contraseña').fill('Contraseña-lucia-1');
   await alumna.getByRole('button', { name: 'Entrar' }).click(); await alumna.getByRole('button', { name: 'Guardar perfil' }).waitFor();
+  const lost = await browser.newContext({ viewport: { width: 390, height: 844 } }), late = await lost.newPage();
+  await late.goto(`${BASE}/alumna/reset#error_code=otp_expired`); await late.getByRole('link', { name: 'Enviarme otro enlace' }).click(); await late.getByRole('heading', { name: 'Recupera tu acceso' }).waitFor();
+  await late.getByRole('button', { name: 'Ya tengo contraseña' }).click(); await late.getByRole('button', { name: 'Crear mi contraseña' }).click(); await late.getByLabel('Email').fill('nadie@alumna.dev');
+  if (process.env.SHOTS) await late.screenshot({ path: `${process.env.SHOTS}/primera.png` });
+  await late.getByRole('button', { name: 'Enviarme el enlace' }).click(); await late.getByRole('heading', { name: 'Mira tu correo' }).waitFor(); await lost.close();
   // Tras el primer perfil, lo demás va plegado: `folds` lo abre para revisarlo.
   const folds = async () => { await alumna.getByTestId('notices').waitFor(); for (const fold of await alumna.locator('.sp-folds > details:not([open]) > summary').elementHandles()) await fold.click(); };
   assert.ok(await alumna.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal en móvil');

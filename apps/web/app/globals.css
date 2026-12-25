@@ -1137,10 +1137,6 @@ textarea{font:inherit;width:100%;min-width:0;border:1px solid var(--line);border
    solo se monta al pulsar play; antes hay una portada con su monograma, sin fotos inventadas. */
 .success{display:grid;gap:28px}
 .success-head{display:flex;justify-content:space-between;align-items:flex-start;gap:24px}
-.success-head p{font-size:13px;line-height:1.75;color:var(--secondary);max-width:720px}
-.success-icon{height:64px;width:64px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;color:var(--accent);flex-shrink:0}
-.success-lead{background:var(--sheet);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
-.success-lead p{font-family:var(--font-display);font-size:19px;line-height:1.6;color:var(--ink);margin-top:8px;max-width:900px}
 .success-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
 .success-card{background:var(--sheet);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column}
 .success-media{position:relative;aspect-ratio:16/9;background:var(--accent-soft);border-bottom:1px solid var(--line);overflow:hidden}
@@ -1160,14 +1156,8 @@ textarea{font:inherit;width:100%;min-width:0;border:1px solid var(--line);border
 .success-learn{font-size:12px;line-height:1.7;color:var(--secondary)}
 .success-learn strong{color:var(--ink);font-weight:600}
 .success-message{margin:0;padding:12px 14px;border-left:2px solid var(--sage);background:var(--sage-soft);border-radius:0 8px 8px 0;font-size:12px;line-height:1.65;color:var(--ink);display:flex;gap:8px}
-.success-message svg{color:var(--sage);margin-top:3px}
 .success-link{justify-self:start;display:inline-flex;align-items:center;gap:5px;min-height:32px;font-size:11px;color:var(--secondary);text-decoration:none}
 .success-link:hover{color:var(--accent)}
-.success-close{display:flex;justify-content:space-between;gap:24px;background:var(--sheet);border:1px solid var(--line);border-radius:var(--radius);padding:28px}
-.success-close h2{font-family:var(--font-display);font-size:28px;font-weight:400;line-height:1.25;margin:8px 0 12px}
-.success-close p{font-size:12px;line-height:1.8;color:var(--secondary);max-width:660px}
-.success-close .success-note{margin-top:12px;font-size:10px;color:var(--secondary)}
-.success-close-icon{color:var(--accent);flex-shrink:0}
 @media(max-width:900px){.success-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:700px){.success-head{gap:16px}.success-icon{display:none}.success-lead,.success-close{padding:20px}.success-close{flex-direction:column}.success-lead p{font-size:17px}}
 
@@ -1952,3 +1942,13 @@ main.is-screen .engine-alert,main.is-screen>.card-meta,.pn>.alert{margin:14px 24
 .fm-open{display:grid;gap:24px;padding:4px 0 30px 48px}.fm-open>p{color:var(--secondary);line-height:1.6;max-width:62ch}.fm-open .training-quiz-block{scroll-margin-top:16px}.fm-lessons{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;font-size:16px}
 @media(max-width:700px){.fm-now{padding:24px 18px}.fm-now h1{font-size:34px}.fm-go>*{width:100%}.fm-row{grid-template-columns:34px minmax(0,1fr) 18px;padding:10px 0}.fm-row h2 button{padding:0}.fm-meta{grid-column:2;grid-row:2}.fm-open{padding-left:0}}
 .fm .quiz{display:grid;gap:14px}.fm .quiz-prompt{font-size:18px;line-height:1.4}.fm .quiz-options button{min-height:48px;font-size:15px}
+/* Salón del éxito: una historia delante y el siguiente paso de quien la mira */
+.success-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.success-card[data-featured]{grid-column:1/-1;display:grid;grid-template-columns:1.2fr 1fr;background:var(--sage-soft);border-color:transparent}
+[data-featured] .success-media{aspect-ratio:auto;min-height:340px;border:0}[data-featured] .success-body{padding:34px;gap:16px;align-content:center}[data-featured] h2{font-size:38px}[data-featured] .success-message{font:400 23px/1.35 var(--font-display)}
+.success-message{padding:0;border:0;background:none;display:block;font-size:17px;line-height:1.45;color:var(--ink)}.success-learn{font-size:var(--text-sm);line-height:1.55}.success-note{color:var(--secondary);font-size:var(--text-sm);max-width:70ch}
+.success-next{display:grid;gap:12px;padding-top:6px}.success-next p{font-weight:600}
+@media(max-width:1000px){.success-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.success-card[data-featured]{grid-template-columns:minmax(0,1fr)}[data-featured] .success-media{aspect-ratio:16/9;min-height:0}}
+@media(max-width:700px){.success-grid{grid-template-columns:minmax(0,1fr)}[data-featured] .success-body{padding:24px 18px}[data-featured] h2{font-size:32px}}
+/* Entrada de alumnas */
+.pw{display:grid;gap:7px}.pw label{font-weight:600}.pw>div{position:relative}.pw input{width:100%;padding-right:86px}.pw button{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-height:40px;border:0;background:transparent;font-size:var(--text-sm)}.pw small{color:var(--secondary);font-size:var(--text-sm)}
+.auth-first{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-radius:12px;background:var(--sage-soft)}.auth-first button{min-height:44px}.auth-card form .primary{min-height:50px;font-size:15px}

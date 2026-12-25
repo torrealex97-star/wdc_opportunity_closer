@@ -1,11 +1,12 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, LoaderCircle, LogOut, Save, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowRight, LoaderCircle, LogOut, Mail, Save, Trash2 } from 'lucide-react';
 import { ROLE_LABELS } from '../lib/vocabulary';
 import { ApplicationForm } from './StudentApplications';
 import StudentPipeline from './StudentPipeline';
 import StudentToday from './StudentToday';
 import ApplyKit from './ApplyKit';
+import PasswordField from './PasswordField';
 import VoiceConsentBox from './VoiceConsentBox';
 import StudentAlerts from './StudentAlerts';
 import StudentReminders from './StudentReminders';
@@ -25,7 +26,10 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 const Brand = () => <a className="brand" href="/alumna" aria-label="Women Digital Closer · Acceso"><img className="brand-logo" src="/brand/wdc-logo.png" alt="" width={367} height={158} /></a>;
 
 function Login({ onLogin }: { onLogin: () => void }) {
-  const [mode, setMode] = useState<'login' | 'forgot'>('login');
+  const [mode, setMode] = useState<'login' | 'first' | 'forgot'>('login');
+  // El enlace caducado de su correo la trae aquí con esta marca: directa a pedir otro.
+  useEffect(() => { if (new URLSearchParams(location.search).get('acceso') === 'nuevo') setMode('forgot'); }, []);
+  const change = (next: typeof mode) => { setMode(next); setError(''); setNotice(''); };
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   async function submit(e: React.FormEvent) {
@@ -35,19 +39,19 @@ function Login({ onLogin }: { onLogin: () => void }) {
       else setNotice((await api<{ message: string }>('auth/recover', { method: 'POST', body: JSON.stringify({ email }) })).message);
     } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   }
+  const heading = { login: 'Entra en tu espacio', first: 'Crea tu contraseña', forgot: 'Recupera tu acceso' }[mode];
+  if (notice) return <div className="auth-wrap"><div className="auth-card"><Brand /><div role="status"><h1>Mira tu correo</h1><p>{notice}</p><p>Lo hemos pedido para <strong>{email}</strong>. Si no llega en unos minutos, mira en spam.</p></div>
+    <button type="button" onClick={() => setNotice('')}>Usar otro email</button><button type="button" className="link-button" onClick={() => change('login')}>Ya tengo contraseña</button></div></div>;
   return <div className="auth-wrap"><div className="auth-card"><Brand />
-    <div><span className="eyebrow">{mode === 'login' ? 'ACCESO DE ALUMNAS' : 'RECUPERAR ACCESO'}</span>
-      <h1>{mode === 'login' ? 'Tu espacio' : 'Crea una contraseña nueva'}</h1>
-      <p>{mode === 'login' ? 'Entra con tu email y contraseña. Si es tu primera vez, pulsa «¿Has olvidado tu contraseña?» para crear tu contraseña.' : 'Escribe el email con el que te dieron acceso y te enviamos un enlace para crear o cambiar tu contraseña.'}</p></div>
+    <div><h1>{heading}</h1><p>{mode === 'login' ? 'Tus ofertas, tus candidaturas y tus prácticas.' : 'Escribe el email con el que te diste de alta y te enviamos un enlace.'}</p></div>
     <form onSubmit={submit}>
-      <label htmlFor="student-email">Email<input id="student-email" type="email" value={email} onChange={e => setEmail(e.target.value)} autoFocus autoComplete="username" required /></label>
-      {mode === 'login' && <label htmlFor="student-password">Contraseña<input id="student-password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label>}
+      <label htmlFor="student-email">Email<input id="student-email" type="email" inputMode="email" autoCapitalize="none" value={email} onChange={e => setEmail(e.target.value)} autoFocus autoComplete="username" required /></label>
+      {mode === 'login' && <PasswordField id="student-password" label="Contraseña" value={password} onChange={setPassword} />}
       {error && <div className="alert error" role="alert"><span>{error}</span></div>}
-      {notice && <div className="auth-note" role="status">{notice}</div>}
-      <button className="primary" disabled={busy || !email || (mode === 'login' && !password)}>{busy ? <LoaderCircle size={16} className="spin" /> : mode === 'login' ? <ShieldCheck size={16} /> : <KeyRound size={16} />}{mode === 'login' ? 'Entrar' : 'Enviar enlace'}</button>
+      <button className="primary" disabled={busy || !email || (mode === 'login' && !password)}>{busy ? <LoaderCircle size={16} className="spin" /> : mode === 'login' ? null : <Mail size={16} aria-hidden="true" />}{mode === 'login' ? 'Entrar' : 'Enviarme el enlace'}{mode === 'login' && !busy && <ArrowRight size={16} aria-hidden="true" />}</button>
     </form>
-    <button type="button" className="link-button" onClick={() => { setMode(mode === 'login' ? 'forgot' : 'login'); setError(''); setNotice(''); }}>{mode === 'login' ? '¿Has olvidado tu contraseña?' : 'Volver a entrar'}</button>
-    <p className="card-meta" style={{ margin: 0, textAlign: 'center' }}><a href="/">← Ver las oportunidades sin entrar</a></p>
+    {mode === 'login' ? <><button type="button" className="link-button" onClick={() => change('forgot')}>¿Has olvidado tu contraseña?</button><div className="auth-first"><span>¿Es tu primera vez?</span><button type="button" onClick={() => change('first')}>Crear mi contraseña</button></div></> : <button type="button" className="link-button" onClick={() => change('login')}>Ya tengo contraseña</button>}
+    <p className="card-meta" style={{ margin: 0, textAlign: 'center' }}><a href="/">Ver las ofertas sin entrar</a></p>
   </div></div>;
 }
 
