@@ -891,6 +891,24 @@ await step('Apify sencillo: portales con buscadores de repuesto (arranque fallid
   k = await cron(); assert.equal(state.apifyCalls.length, afterFirst, 'una búsqueda diaria por portal: la segunda pasada no lanza nada');
   state.apifyFailActors = new Set(); state.apifyItems = []; state.waterfallRow = null;
 });
+await step('Apify: el aviso vale aunque lo reciba otro servidor, y una búsqueda antigua no se queda abierta reservando saldo', async () => {
+  const saved = { runs: state.apifyRuns, status: state.apifyStatus, items: state.apifyItems }, day = 86_400_000, at = days => new Date(Date.now() - days * day).toISOString();
+  const actor = state.apifyActors[0], run = (run_id, extra) => ({ id: crypto.randomUUID(), actor_id: actor.id, run_id, dataset_id: 'DS1', status: 'RUNNING', started_at: at(0), finished_at: null, items_total: null, harvested: 0, cost_usd: null, error: null, started_by: 'cron', ...extra });
+  const hook = (secret, id) => call(`/api/apify/webhook?t=${createHmac('sha256', secret).update('apify-webhook').digest('hex')}`, { method: 'POST', cookies: false, body: { resource: { id } } });
+  try {
+    state.apifyStatus = 'SUCCEEDED'; state.apifyItems = []; const other = run('OTROSERVIDOR1'); state.apifyRuns = [other];
+    // La firma sale de la clave de Apify, que comparten los dos servidores, no del secreto propio de cada uno.
+    assert.equal((await hook('secreto-del-otro-servidor', 'OTROSERVIDOR1')).status, 401); assert.equal(other.finished_at, null);
+    assert.equal((await hook('good-key-1234', 'OTROSERVIDOR1')).status, 200); assert.ok(other.finished_at); assert.equal(other.cost_usd, 0.07);
+    assert.equal((await hook('cron-secret-0123456789', 'OTROSERVIDOR1')).status, 200, 'lo lanzado con la firma anterior sigue valiendo');
+    // 40 búsquedas más nuevas por delante: la antigua se cierra igual y no lanza (ni paga) un repuesto.
+    const old = run('ANTIGUA1', { started_at: at(9) }), gone = run('BORRADA1', { started_at: at(9) }), fresh = run('RECIENTE1');
+    state.apifyRuns = [...Array.from({ length: 40 }, (_, i) => run(`NUEVA${i}`, { status: 'SUCCEEDED', finished_at: at(0), cost_usd: 0 })), fresh, old, gone]; state.apifyGone = new Set(['BORRADA1', 'RECIENTE1']);
+    const calls = state.apifyCalls.length; assert.equal((await call('/api/admin/apify', { method: 'POST', body: { action: 'harvest' } })).status, 200);
+    assert.ok(old.finished_at); assert.equal(old.cost_usd, 0.07); assert.ok(gone.finished_at); assert.equal(gone.cost_usd, null, 'coste desconocido, no cero'); assert.match(gone.error, /ya no conserva/);
+    assert.equal(fresh.finished_at, null, 'un 404 reciente puede ser pasajero: se reintenta'); assert.equal(state.apifyCalls.length, calls, 'cerrar lo antiguo no gasta');
+  } finally { state.apifyRuns = saved.runs; state.apifyStatus = saved.status; state.apifyItems = saved.items; state.apifyGone = undefined; }
+});
 await step('Cuentas de Apify: cada portal gasta de la suya, con su tope; sin saldo, en pausa o sin lectura no salta a otra; se recoge con la que pagó', async () => {
   const api = (body, method = 'POST') => call('/api/admin/apify-accounts', { method, ...(body ? { body } : {}) }), view = async () => (await call('/api/admin/apify-accounts')).json;
   const search = () => call('/api/admin/apify', { method: 'POST', body: { action: 'search_now', portal: 'linkedin', test: true } });

@@ -520,8 +520,8 @@ await step('Tabla maestra de fuentes: estado, causa, dueño, coste por cualifica
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
 });
 await step('Apify: añadir el actor, guardar la clave, lanzar y recoger resultados con coste y presupuesto', async () => {
-  await openTab(page, 'apify'); await page.getByRole('heading', { name: 'Buscar ofertas.' }).waitFor();
-  await page.getByText(/falta conectar tu cuenta de Apify/).waitFor(); await page.getByRole('heading', { name: '0,00 US$ de 5,00 US$' }).waitFor();
+  await openTab(page, 'apify'); await page.getByRole('heading', { name: 'Búsqueda automática', exact: true }).waitFor();
+  await page.getByText(/falta conectar tu cuenta de Apify/).waitFor(); await page.getByTestId('apify-accounts').getByText('0,00 US$ de 5,00 US$ este mes').waitFor();
   await page.getByTestId('apify-advanced').locator('summary').click(); // las opciones avanzadas empiezan cerradas
   await page.getByRole('button', { name: 'Usar este actor' }).click();
   assert.equal(await page.getByLabel('Actor de Apify').inputValue(), 'aakash19/jobspy'); assert.equal(await page.getByLabel('Código de la fuente').inputValue(), 'apify-jobspy');
@@ -551,20 +551,27 @@ await step('Cuentas de Apify: el propietario añade otra cuenta, le asigna un po
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 await step('Búsqueda automática (modo sencillo): portales en lenguaje llano, prueba de 10 ofertas y repuesto visible', async () => {
-  await openTab(page, 'apify'); await page.getByRole('heading', { name: 'Buscar ofertas.' }).waitFor();
-  const text = await page.getByText('Cómo funciona, en 3 líneas').locator('..').innerText();
-  assert.match(text, /prueba otro sola/); assert.ok(!/scraper|actor|proxy/i.test(text), 'la explicación no usa jerga');
-  const card = page.getByTestId('portal-indeed'); await card.waitFor();
-  assert.match(await card.innerText(), /Indeed \(España\)[\s\S]*Sin probar|Funciona|Esperando/);
-  // El porqué del reparto se lee en la tarjeta: aprobadas medidas por dólar, o el hueco declarado.
-  assert.match(await page.getByTestId('portal-priority-indeed').innerText(), /Reparto del mes: .*(aprobadas|Sin recuento)/);
+  await openTab(page, 'apify'); await page.getByRole('heading', { name: 'Búsqueda automática', exact: true }).waitFor();
+  const board = page.getByTestId('search-board'), row = board.locator('tr[data-portal="indeed"]'); await row.waitFor();
+  assert.match(await board.innerText(), /prueba otro sola[\s\S]*nada se publica sin tu aprobación/);
+  await row.click(); const card = page.getByTestId('portal-indeed'); await card.waitFor();
+  assert.match(await card.innerText(), /Indeed \(España\)[\s\S]*(Apagado|Funciona|Esperando)/);
+  // El porqué del reparto se lee en el detalle: aprobadas medidas por dólar, o el hueco declarado.
+  assert.match(await page.getByTestId('portal-priority-indeed').innerText(), /aprobadas|Sin recuento/);
   assert.ok(!/misceres|kaix|actor/i.test(await card.innerText()), 'los nombres técnicos no se ven hasta abrir «repuesto»');
   await card.locator('summary').click(); assert.match(await card.innerText(), /Buscador de Indeed A/); assert.match(await card.innerText(), /Se usan por orden/);
   state.apifyFailActors = new Set(['misceres~indeed-scraper']); const before = state.apifyCalls.length;
   await card.getByRole('button', { name: 'Probar con 10 ofertas' }).click(); await page.getByText(/Prueba lanzada en Indeed \(España\) \(el primer buscador no arrancó; se usó «Buscador de Indeed B»\)/).waitFor();
   assert.equal(state.apifyCalls.length, before + 1); assert.equal(state.apifyCalls.at(-1).query.maxItems, '10');
-  await card.locator('.status', { hasText: 'Buscando ahora…' }).waitFor();
-  await card.getByLabel('Buscar cada día').click(); await page.getByText('Búsqueda diaria activada en Indeed').waitFor();
+  await card.locator('.so-pill', { hasText: 'Buscando ahora…' }).waitFor(); await card.getByText('Buscando…').waitFor();
+  // Lista editable: activar en la fila, ver el contador y la vista, ordenar y buscar.
+  const on = row.getByRole('switch', { name: 'Buscar cada día en Indeed (España)' }); assert.equal(await on.isChecked(), false); await on.click(); await page.getByText('Búsqueda diaria activada en Indeed').waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-testid="search-daily"] b')?.textContent?.startsWith('1')); assert.ok(state.apifyActors.some(a => a.source === 'apify-indeed' && a.schedule_daily));
+  await board.getByRole('button', { name: 'Cada día 1' }).click(); assert.equal(await board.locator('tr[data-portal]').count(), 1); await board.getByRole('button', { name: /^Todos/ }).click();
+  await board.getByLabel('Buscar portal').fill('infojobs'); assert.equal(await board.locator('tr[data-portal]').count(), 1); await page.getByTestId('portal-infojobs').waitFor(); await board.getByLabel('Buscar portal').fill('');
+  // El tope de la cuenta principal se cambia en su fila y manda en la cabecera.
+  const box = page.getByTestId('apify-accounts'); await box.getByRole('button', { name: 'Cambiar tope' }).click(); await box.getByLabel('Límite de gasto del mes').fill('7'); await box.getByRole('button', { name: 'Guardar límite' }).click();
+  await box.getByText('Tope de la cuenta principal guardado.').waitFor(); await page.waitForFunction(() => /de\s7,00\sUS\$/.test(document.querySelector('[data-testid="search-cost"]')?.textContent ?? '')); state.paidBudget = undefined;
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   state.apifyFailActors = new Set();
 });

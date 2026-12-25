@@ -1,19 +1,25 @@
 'use client';
-import { dateTime as fmt, usd } from '../lib/fmt';
+import { dateTime as fmt, dec, int, usd } from '../lib/fmt';
 import { useCallback, useEffect, useState } from 'react';
+import { inView, perGood, sortPortals, type PortalStats, type SearchSort, type SearchView } from '../lib/searchBoard';
+import { Kpi, Note, Segment, Spark } from './charts';
+import SourceTargets from './SourceTargets';
 import ApifyAccounts from './ApifyAccounts';
 import PortalActors from './PortalActors';
-import { CircleCheck, CircleDashed, CircleX, CloudDownload, LoaderCircle, Pencil, Play, Plus, RefreshCcw, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, CloudDownload, LoaderCircle, Pencil, Play, Plus, RefreshCcw, Search, Trash2 } from 'lucide-react';
 
 // Apify: el scraping se ejecuta en la infraestructura de Apify (con sus proxies), no en la nuestra. De pago por uso:
 // nada se lanza solo salvo los actores marcados como diarios, con tope mensual y límites por ejecución.
 type Actor = { id: string; label: string; actor: string; source: string; input_template: Record<string, unknown> | null; max_items: number; memory_mb: number; timeout_s: number; schedule_daily: boolean };
 type Run = { id: string; actor_id: string; run_id: string; status: string; started_at: string; finished_at: string | null; items_total: number | null; harvested: number; cost_usd: number | null; error: string | null };
 type PortalView = { id: string; name: string; plain: string; caution?: string; daily: boolean; maxItems: number; state: 'off' | 'new' | 'running' | 'ok' | 'trying' | 'down'; headline: string; detail: string; recipes: Array<{ name: string; actor: string; id: string | null; state: string; detail: string; added: boolean }>; retired: Array<{ id: string; name: string; actor: string }>; needs_more: boolean;
-  priority: { approved: number | null; usd: number; per_usd: number | null; rank: number | null; note: string } };
+  priority: { approved: number | null; usd: number; per_usd: number | null; rank: number | null; note: string }; stats: PortalStats };
 const RUN_CAP = 2, TEST_CAP = 0.5; // topes duros que la app pide a Apify (mismos valores que lib/apify.ts)
-// Estado = texto + icono (nunca solo color).
-const STATE_META = { ok: { cls: 'status ok', Icon: CircleCheck }, running: { cls: 'status', Icon: LoaderCircle }, trying: { cls: 'status', Icon: TriangleAlert }, down: { cls: 'status bad', Icon: CircleX }, new: { cls: 'status', Icon: CircleDashed }, off: { cls: 'status', Icon: CircleDashed } } as const;
+// Estado con palabras; el color solo acompaña.
+const STATE: Record<PortalView['state'], [string, string]> = { ok: ['Funciona', 'is-mas'], running: ['Buscando ahora…', 'is-mantener'], trying: ['Esperando', ''], down: ['No funciona', 'is-arreglar'], new: ['Sin estrenar', ''], off: ['Apagado', ''] };
+const RESULT = { running: 'Buscando…', ok: 'Terminó bien', empty: 'No encontró nada', failed: 'Falló' } as const;
+const VIEWS: Array<[SearchView, string]> = [['', 'Todos'], ['diaria', 'Cada día'], ['fallos', 'Con fallos'], ['apagada', 'Apagados']];
+const when = (next: PortalStats['next']) => next.kind === 'off' ? 'No busca sola' : next.kind === 'running' ? 'Ahora' : next.kind === 'soon' ? 'Próxima pasada' : `Desde ${fmt(next.at, 'Europe/Madrid')}`;
 type Data = { portals?: PortalView[]; actors: Actor[]; runs: Run[]; presets: Array<{ label: string; actor: string; source: string }>; budget: { spent: number | null; limit: number; source?: 'propietario' | 'entorno' | 'defecto'; updated_by?: string | null; updated_at?: string | null; error?: string | null }; has_key: boolean };
 type Form = { id?: string; label: string; actor: string; source: string; input_template: string; max_items: number; memory_mb: number; timeout_s: number; schedule_daily: boolean };
 const blank: Form = { label: '', actor: '', source: '', input_template: '', max_items: 500, memory_mb: 1024, timeout_s: 900, schedule_daily: false };
@@ -32,11 +38,15 @@ export default function ApifyTab({ owner, onSessionLost, goApis }: { owner: bool
   const [fields, setFields] = useState<Array<{ name: string; type: string; required: boolean }> | null>(null);
   const [busy, setBusy] = useState(true);
   const [working, setWorking] = useState('');
-  const [limit, setLimit] = useState('');
+  const [chosen, setView] = useState<SearchView | null>(null);
+  const [sort, setSort] = useState<SearchSort>('buenas');
+  const [text, setText] = useState('');
+  const [picked, setPicked] = useState('');
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const lost = useCallback((err: Error) => { if (err.message.includes('Sesión')) onSessionLost(); setError(err.message); }, [onSessionLost]);
-  const load = useCallback(() => { setBusy(true); call<Data>().then(d => { setData(d); setLimit(v => v === '' ? String(d.budget.limit) : v); setError(''); }).catch(lost).finally(() => setBusy(false)); }, [lost]);
+  const load = useCallback(() => { setBusy(true); call<Data>().then(d => { setData(d); /* al abrir, los que buscan solos: los apagados estorban */ setView(v => v ?? (d.portals?.some(p => p.daily) ? 'diaria' : '')); setError(''); }).catch(lost).finally(() => setBusy(false)); }, [lost]);
   useEffect(load, [load]);
   // Mientras haya una búsqueda en curso, se recogen y refrescan los resultados solos cada 30 s (y, si una falla, entra el repuesto).
   const anyRunning = Boolean(data?.portals?.some(p => p.state === 'running'));
@@ -49,69 +59,63 @@ export default function ApifyTab({ owner, onSessionLost, goApis }: { owner: bool
   const post = (body: Record<string, unknown>) => call<Record<string, unknown>>({ method: 'POST', body: JSON.stringify(body) });
   const edit = (a: Actor) => { setFields(null); setForm({ id: a.id, label: a.label, actor: a.actor, source: a.source, input_template: a.input_template ? JSON.stringify(a.input_template, null, 2) : '', max_items: a.max_items, memory_mb: a.memory_mb, timeout_s: a.timeout_s, schedule_daily: a.schedule_daily }); };
   const actorName = (id: string) => data?.actors.find(a => a.id === id)?.label ?? '—';
-  const pct = data && data.budget.spent !== null ? Math.min(100, Math.round((data.budget.spent / data.budget.limit) * 100)) : 0;
-  // El límite no es solo un aviso: reparte el gasto entre los portales con búsqueda diaria.
-  const dailyCount = data?.portals?.filter(p => p.daily).length ?? 0;
-  const perPortal = data && dailyCount ? Math.floor((data.budget.limit / dailyCount) * 100) / 100 : null;
-  const limitOrigin = !data ? '' : data.budget.source === 'propietario'
-    ? `Límite guardado por ${data.budget.updated_by ?? 'el propietario'}${data.budget.updated_at ? ` el ${fmt(data.budget.updated_at)}` : ''}.`
-    : data.budget.source === 'entorno' ? 'Límite del entorno (variable APIFY_MONTHLY_BUDGET_USD): guárdalo aquí para cambiarlo sin desplegar.'
-      : 'Límite por defecto: guárdalo aquí para cambiarlo sin desplegar.';
+  const portals = data?.portals ?? [], view = chosen ?? '', wait = busy && !data ? '…' : '—';
+  const total = (pick: (p: PortalView) => number) => portals.reduce((n, p) => n + pick(p), 0);
+  const counted = portals.length > 0 && portals.every(p => p.priority.approved !== null), good = total(p => p.priority.approved ?? 0), spent = total(p => p.priority.usd);
+  const runs = total(p => p.stats.runs), failed = total(p => p.stats.failed), empty = total(p => p.stats.empty), quota = total(p => p.stats.quota), daily = portals.filter(p => p.daily).length;
+  const shown = sortPortals(portals.filter(p => inView(p, view) && p.name.toLowerCase().includes(text.trim().toLowerCase())), sort);
+  const current = shown.find(p => p.id === picked) ?? shown[0];
+  const pick = (id: string) => { setPicked(id); setOpen(true); };
+  const setDaily = (p: PortalView, on: boolean) => void run(`daily-${p.id}`, async () => { await post({ action: 'portal_daily', portal: p.id, on }); return on ? `Búsqueda diaria activada en ${p.name}.` : `Búsqueda diaria desactivada en ${p.name}.`; });
 
-  return <section aria-label="Apify">
-    <div className="search-panel" style={{ marginBottom: 20, maxWidth: 820 }}>
-      <h2 className="section-title" style={{ marginTop: 0 }}>Cómo funciona, en 3 líneas</h2>
-      <ol style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 6 }}>
-        <li>Esta pestaña busca <strong>ofertas de trabajo</strong> en portales como Indeed o InfoJobs, usando un servicio externo de pago por uso llamado <strong>Apify</strong>.</li>
-        <li>Tú solo eliges <strong>en qué portales buscar</strong> y pulsas el botón. No necesitas saber cómo funciona por dentro.</li>
-        <li>Si un buscador falla, la app <strong>prueba otro sola</strong> hasta que uno funcione. Lo que encuentra entra como borrador: <strong>nada se publica sin que lo apruebes</strong>.</li>
-      </ol>
-    </div>
+  return <section aria-label="Búsqueda automática" className="pn sa" data-testid="search-board">
+    <div className="pn-bar"><h1>Búsqueda automática</h1>
+      <div className="pn-filters">
+        <select aria-label="Ordenar por" value={sort} onChange={e => setSort(e.target.value as SearchSort)}><option value="buenas">Más buenas</option><option value="coste">Más baratos</option><option value="fallos">Más fallos</option></select>
+        <label className="so-find"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Buscar portal" placeholder="Buscar portal" value={text} onChange={e => setText(e.target.value)} /></label></div>
+      <button type="button" className="pn-refresh" disabled={working !== '' || busy} aria-label="Actualizar resultados" title="Actualizar resultados" onClick={() => void run('refresh', async () => { await post({ action: 'harvest' }); return 'Resultados actualizados.'; })}>{working === 'refresh' || busy ? <LoaderCircle size={17} className="spin" /> : <RefreshCcw size={17} />}</button></div>
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
-    {notice && <div className="auth-note" role="status" style={{ marginBottom: 16 }}>{notice}</div>}
-    {data && !data.has_key && <div className="search-panel" style={{ marginBottom: 20, borderColor: 'var(--warning)' }} role="alert">
-      <h3 style={{ marginTop: 0 }}>Antes de empezar: falta conectar tu cuenta de Apify</h3>
-      <ol style={{ margin: '0 0 12px', paddingLeft: 20, display: 'grid', gap: 4 }}>
-        <li>Crea una cuenta gratis en <a href="https://console.apify.com" target="_blank" rel="noopener noreferrer">console.apify.com</a>.</li>
-        <li>Dentro, ve a <strong>Settings → API &amp; Integrations</strong> y copia tu «Personal API token».</li>
-        <li>Pégalo en la pestaña <strong>APIs</strong> de este panel (se guarda cifrado).</li>
-      </ol>
-      <button onClick={goApis}>Ir a pegar la clave</button></div>}
-    {data && <article className="source-card" style={{ marginBottom: 20 }}>
-      <div className="card-head"><div><span className="eyebrow">GASTO DEL MES EN TU CUENTA PRINCIPAL DE APIFY</span><h3 style={{ marginTop: 4 }}>{usd(data.budget.spent)} de {usd(data.budget.limit)}</h3>{data.budget.spent === null && <p className="card-meta" role="alert">No se pudo leer el gasto del mes: no se lanzará ninguna ejecución hasta poder comprobarlo.</p>}</div><span className={data.budget.spent === null ? 'status' : pct >= 90 ? 'status bad' : 'status'}>{data.budget.spent === null ? '—' : `${pct} %`}</span></div>
-      <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Gasto del mes" style={{ height: 8, borderRadius: 99, background: 'var(--inset)', marginTop: 14, overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: pct >= 90 ? 'var(--warning)' : 'var(--accent)' }} /></div>
-      <p className="card-meta">Se suma el coste real de cada ejecución terminada y se reserva 1 USD por cada una en curso. Al llegar al tope no se lanza ninguna más. Es un límite de esta app: ponlo también en Apify (Settings → Billing → límite de gasto).</p>
-      <p className="card-meta">{limitOrigin}{data.budget.error ? ` ${data.budget.error}` : ''}</p>
-      {owner && <form className="card-form" onSubmit={e => { e.preventDefault(); void run('budget', async () => (await post({ action: 'budget', monthly_usd: Number(limit) }) as { message: string }).message); }}>
-        <label htmlFor="monthly-limit" style={{ display: 'grid', gap: 4 }}>Límite de gasto del mes (USD)
-          <input id="monthly-limit" type="number" min={1} max={5000} step="0.5" value={limit} onChange={e => setLimit(e.target.value)} aria-describedby="monthly-limit-hint" />
-        </label>
-        <button className="primary" disabled={working !== '' || !limit.trim() || Number(limit) < 1 || Number(limit) > 5000}>Guardar límite</button>
-      </form>}
-      <p className="card-meta" id="monthly-limit-hint">{dailyCount
-        ? `Se reparte entre los ${dailyCount} portales con búsqueda diaria: unos ${perPortal} USD por portal y mes, con un tope de ${usd(RUN_CAP)} por búsqueda. Van primero los que dan más ofertas aprobadas por dólar (lo recogido que no apruebas no justifica el gasto); si el mes no llega, la búsqueda se aplaza y la tarjeta del portal dice cuánto queda.`
-        : 'En cuanto actives «Buscar cada día» en algún portal, el límite se reparte entre ellos por ofertas aprobadas por dólar.'}</p>
-    </article>}
-    <ApifyAccounts owner={owner} onSessionLost={onSessionLost} />
-    {data?.portals && <>
-      <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}><h2 className="section-title" style={{ margin: 0 }}>Portales de empleo</h2>
-        <button disabled={working !== '' || busy} onClick={() => void run('refresh', async () => { await post({ action: 'harvest' }); return 'Resultados actualizados.'; })}>{working === 'refresh' ? <LoaderCircle size={15} className="spin" /> : <RefreshCcw size={15} />} Actualizar resultados</button></div>
-      <p className="card-meta" style={{ marginTop: 0 }}>Cada tarjeta es un portal. «Probar con 10 ofertas» es lo más seguro para empezar: cuesta céntimos y comprueba que todo funciona.</p>
-      <div className="card-grid" style={{ marginBottom: 28 }}>{data.portals.map(p => {
-        const meta = STATE_META[p.state];
-        return <article className="source-card" key={p.id} data-testid={`portal-${p.id}`}>
-          <div className="card-head"><h3>{p.name}</h3><span className={meta.cls}><meta.Icon size={13} aria-hidden="true" className={p.state === 'running' ? 'spin' : undefined} /> {p.headline}</span></div>
-          <p className="card-meta">{p.plain}</p>
-          {p.caution && <p className="inline-hint">{p.caution}</p>}
-          <p style={{ margin: '8px 0' }}>{p.detail}</p>
-          <p className="card-meta" data-testid={`portal-priority-${p.id}`}><strong>Reparto del mes:</strong> {p.priority.note}</p>
-          {owner ? <div className="admin-toolbar" style={{ margin: '8px 0' }}>
-            <button disabled={working !== '' || !data.has_key} onClick={() => { if (window.confirm(`Prueba pequeña en ${p.name}: máximo 10 ofertas y un tope de ${TEST_CAP} USD. ¿Lanzarla?`)) void run(`test-${p.id}`, async () => (await post({ action: 'search_now', portal: p.id, test: true }) as { message: string }).message); }}>{working === `test-${p.id}` ? <LoaderCircle size={14} className="spin" /> : <Play size={14} />} Probar con 10 ofertas</button>
-            <button className="primary" disabled={working !== '' || !data.has_key} onClick={() => { if (window.confirm(`Buscar ofertas en ${p.name}. Gasta crédito de Apify: tope de ${usd(RUN_CAP)} por búsqueda (hasta ${p.maxItems} ofertas) y${data.budget.spent === null ? ' no se pudo leer lo gastado este mes' : ` este mes llevas ${usd(data.budget.spent)} de ${usd(data.budget.limit)}`}. ¿Seguir?`)) void run(`go-${p.id}`, async () => (await post({ action: 'search_now', portal: p.id }) as { message: string }).message); }}>{working === `go-${p.id}` ? <LoaderCircle size={14} className="spin" /> : <CloudDownload size={14} />} Buscar ahora</button>
-            <label className="check-label" style={{ flexDirection: 'row', alignItems: 'center' }}><input type="checkbox" checked={p.daily} disabled={working !== ''} onChange={e => { const on = e.target.checked; /* se lee ya: React restaura el valor controlado antes de que termine la petición */ void run(`daily-${p.id}`, async () => { await post({ action: 'portal_daily', portal: p.id, on }); return on ? `Búsqueda diaria activada en ${p.name}.` : `Búsqueda diaria desactivada en ${p.name}.`; }); }} /> Buscar cada día</label></div>
-            : <p className="card-meta">Solo el propietario puede lanzar búsquedas. Búsqueda diaria: <strong>{p.daily ? 'activada' : 'desactivada'}</strong>.</p>}
-          <PortalActors portal={p} owner={owner} busy={working !== ''} post={post} run={run} />
-        </article>; })}</div></>}
+    {notice && <p className="pn-hint is-ok" role="status">{notice}</p>}
+    {data && !data.has_key && <p className="pn-hint sa-key" role="alert"><span>Antes de buscar falta conectar tu cuenta de Apify: copia tu «Personal API token» en <a href="https://console.apify.com/account/integrations" target="_blank" rel="noopener noreferrer">Apify</a> y pégalo en APIs.</span><button type="button" onClick={goApis}>Ir a pegar la clave</button></p>}
+    <div className="pn-detail-split">
+      <div>
+        <div className="pn-kpis is-four">
+          <Kpi testId="search-good" label="Ofertas buenas" value={counted ? int(good) : wait} sub={data ? `de ${int(total(p => p.stats.found))} encontradas en 30 días` : busy ? 'Leyendo…' : 'No se pudo leer'} />
+          <Kpi testId="search-cost" label="Coste por buena" value={counted && good && spent ? dec(spent / good, 2) : wait} of={counted && good && spent ? 'US$' : undefined} sub={data ? `Este mes: ${usd(data.budget.spent)} de ${usd(data.budget.limit)}` : ''} />
+          <Kpi testId="search-fails" label="Búsquedas sin resultado" value={data ? int(failed + empty) : wait} of={data ? `de ${int(runs)}` : undefined} sub={!data ? '' : quota ? `${int(quota)} por falta de saldo` : failed || empty ? `${int(failed)} fallaron, ${int(empty)} vacías` : 'Todas trajeron ofertas'} />
+          <Kpi testId="search-daily" label="Buscan solos" value={data ? int(daily) : wait} of={data ? `de ${int(portals.length)}` : undefined} sub="portales cada día" />
+        </div>
+        <div className="pn-compare"><Segment label="Ver" options={VIEWS.map(([id, label]) => [id, `${label} ${portals.filter(p => inView(p, id)).length}`] as [SearchView, string])} value={view} onChange={next => { setView(next); setPicked(''); }} /></div>
+        <div className="pn-table"><table data-testid="search-table">
+          <caption className="sr-only">Portales con sus ofertas buenas, coste, fallos y próxima búsqueda</caption>
+          <thead><tr><th scope="col">Portal</th><th scope="col" className="is-left">Buenas de encontradas</th><th scope="col" className="is-left is-extra">14 días</th><th scope="col" className="is-extra">US$ por buena</th><th scope="col" className="is-extra">Sin resultado</th><th scope="col" className="is-left is-extra">Próxima</th><th scope="col">Cada día</th></tr></thead>
+          <tbody>{shown.map(p => { const each = perGood(p); return <tr key={p.id} data-portal={p.id} className={current?.id === p.id ? 'is-on' : undefined} onClick={() => pick(p.id)}>
+            <th scope="row"><button type="button" aria-pressed={current?.id === p.id}>{p.name}</button><small>{STATE[p.state][0]}</small></th>
+            <td className="is-left">{p.stats.runs ? <span className="so-hit"><span className="pn-track" aria-hidden="true"><i style={{ width: `${p.stats.found && p.priority.approved ? Math.min(100, p.priority.approved / p.stats.found * 100) : 0}%` }} /></span><span><b>{int(p.priority.approved)}</b> <span className="pn-sub">de {int(p.stats.found)}</span></span></span> : <span className="pn-sub">Sin búsquedas</span>}</td>
+            <td className="is-left is-extra">{p.stats.trend.some(Boolean) ? <Spark values={p.stats.trend} /> : '—'}</td>
+            <td className="is-extra">{each === null ? '—' : dec(each, 2)}</td>
+            <td className="is-extra">{p.stats.runs ? <>{int(p.stats.failed + p.stats.empty)} <span className="pn-sub">de {int(p.stats.runs)}</span></> : '—'}</td>
+            <td className="is-left is-extra sa-next">{when(p.stats.next)}</td>
+            <td>{owner ? <label className="sa-switch" onClick={e => e.stopPropagation()}><input type="checkbox" role="switch" aria-label={`Buscar cada día en ${p.name}`} checked={p.daily} disabled={working !== ''} onChange={e => setDaily(p, e.target.checked)} /></label> : p.daily ? 'Sí' : 'No'}</td></tr>; })}
+            {!shown.length && <tr className="is-label"><td colSpan={7}><Note>{busy ? 'Leyendo…' : error ? 'No se pudo leer' : 'Ningún portal con estos filtros'}</Note></td></tr>}</tbody></table></div>
+        <p className="pn-sub so-rule">Si un buscador falla, la app prueba otro sola. Lo encontrado entra como borrador: nada se publica sin tu aprobación. «Próxima» es orientativa: si el saldo del día no llega, pasan primero los portales con más buenas por dólar.</p>
+      </div>
+      <aside className={open ? 'pn-detail is-open' : 'pn-detail'} aria-label="Detalle del portal" data-testid={current ? `portal-${current.id}` : undefined}>{current && data && <>
+        <div className="pn-detail-head"><button type="button" className="pn-back" onClick={() => setOpen(false)}><ArrowLeft size={18} aria-hidden="true" /> Volver</button>
+          <h2>{current.name}</h2><span className={`so-pill ${STATE[current.state][1]}`}>{STATE[current.state][0]}</span>
+          <p>{current.state !== 'ok' && current.state !== 'running' ? `${current.headline}. ` : ''}{current.detail}</p>{current.caution && <p className="pn-sub">{current.caution}</p>}</div>
+        <section><h3>Qué rinde</h3><p className="so-text" data-testid={`portal-priority-${current.id}`}>{current.priority.note}</p>{current.stats.fresh !== null && <p className="pn-sub">{int(current.stats.fresh)} ofertas eran nuevas; el resto ya se conocía.</p>}</section>
+        <section><h3>Últimas búsquedas</h3>{current.stats.recent.length ? <ul className="sa-recent">{current.stats.recent.map(r => <li key={r.at}><span>{fmt(r.at, 'Europe/Madrid')}<small>{RESULT[r.result]}</small></span><span>{r.result === 'ok' ? `${int(r.found)} ofertas` : ''}<small>{r.usd === null ? r.result === 'running' ? '' : 'Coste sin saber' : usd(r.usd)}</small></span></li>)}</ul> : <Note>Ninguna en 30 días</Note>}</section>
+        <section className="sa-actors"><PortalActors key={current.id} portal={current} owner={owner} busy={working !== ''} post={post} run={run} /></section>
+        {owner ? <div className="pn-detail-foot sa-foot">
+          <button type="button" className="primary" disabled={working !== '' || !data.has_key} onClick={() => { if (window.confirm(`Buscar ofertas en ${current.name}. Tope de ${usd(RUN_CAP)} por búsqueda (hasta ${current.maxItems} ofertas). ¿Seguir?`)) void run(`go-${current.id}`, async () => (await post({ action: 'search_now', portal: current.id }) as { message: string }).message); }}>{working === `go-${current.id}` ? <LoaderCircle size={14} className="spin" /> : <CloudDownload size={14} />} Buscar ahora</button>
+          <button type="button" disabled={working !== '' || !data.has_key} onClick={() => { if (window.confirm(`Prueba pequeña en ${current.name}: máximo 10 ofertas y un tope de ${usd(TEST_CAP)}. ¿Lanzarla?`)) void run(`test-${current.id}`, async () => (await post({ action: 'search_now', portal: current.id, test: true }) as { message: string }).message); }}>{working === `test-${current.id}` ? <LoaderCircle size={14} className="spin" /> : <Play size={14} />} Probar con 10 ofertas</button></div>
+          : <p className="pn-sub sa-only">Solo el propietario puede lanzar búsquedas.</p>}
+      </>}</aside>
+    </div>
+    <div className="sa-below">
+    <ApifyAccounts owner={owner} onSessionLost={onSessionLost} onCap={load} />
+    <SourceTargets owner={owner} onSessionLost={onSessionLost} />
     <details className="search-panel" style={{ marginBottom: 24 }} data-testid="apify-advanced"><summary><strong>Opciones avanzadas</strong>&nbsp;<span className="card-meta" style={{ margin: 0 }}>(solo si sabes lo que haces: añadir un buscador a mano)</span></summary>
     <div style={{ marginTop: 16 }}>
     <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
@@ -150,12 +154,13 @@ export default function ApifyTab({ owner, onSessionLost, goApis }: { owner: bool
         <button type="button" disabled={!form.actor || working !== ''} onClick={() => void run('schema', async () => { const r = await post({ action: 'schema', actor: form.actor }) as { fields: Array<{ name: string; type: string; required: boolean }> }; setFields(r.fields); return `El actor tiene ${r.fields.length} campos de entrada.`; })}>Ver campos del actor</button>
         <button type="button" onClick={() => setForm(null)}>Cancelar</button></div>
     </form>}
-    </div></details>
-    <h2 className="section-title">Últimas búsquedas</h2>
+    <h3>Historial técnico</h3>
     {!data?.runs.length ? <p className="muted">Aún no se ha lanzado ninguna.</p> : <div className="table-wrap"><table className="data-table">
       <thead><tr><th>Inicio</th><th>Actor</th><th>Estado</th><th className="num">Recogidos</th><th className="num">Coste (USD)</th><th>Detalle</th></tr></thead>
       <tbody>{data.runs.map(r => <tr key={r.id}><td>{fmt(r.started_at)}</td><td>{actorName(r.actor_id)}</td>
         <td><span className={r.status === 'SUCCEEDED' && r.finished_at ? 'status ok' : r.status === 'RUNNING' || r.status === 'SUCCEEDED' ? 'status' : 'status bad'}>{r.status === 'SUCCEEDED' && !r.finished_at ? 'Recogiendo' : RUN[r.status] ?? r.status}</span></td>
         <td className="num">{r.harvested}</td><td className="num">{r.cost_usd == null ? '—' : usd(Number(r.cost_usd), 3)}</td><td>{r.error ?? (r.finished_at ? `Terminó ${fmt(r.finished_at)}` : '')}</td></tr>)}</tbody></table></div>}
+    </div></details>
+    </div>
   </section>;
 }

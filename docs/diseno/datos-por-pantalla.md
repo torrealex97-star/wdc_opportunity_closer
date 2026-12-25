@@ -22,6 +22,18 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Resultados por fuente | ¿Qué fuente acaba en trabajo? | Candidaturas, respuestas, entrevistas, contratadas, coste por entrevista | Tabla separada: con datos suficientes (30 candidaturas) y sin ellos; ficha con el recorrido | Tasas por 1.000 anuncios y porcentajes con pocos casos |
 | Alumnas | ¿A quién ayudo ahora? | Paso, motivo del bloqueo, días sin entrar, candidaturas de la semana | Tablero por pasos; primero quien lleva más tiempo parada | Nota media y retención como cifras principales: apoyan, no deciden |
 
+## Estado del rediseño
+
+| Pantalla | Estado |
+| --- | --- |
+| Resumen, Resultados por fuente | Publicado (lote 1) |
+| Alumnas y portal de alumna | Publicado (lote 2) |
+| Panel de fuentes | Publicado (lote 3) |
+| Búsqueda automática y cuentas de Apify | Hecho (lote 3) |
+| Fuentes, Empresas, Recogida y reglas | Pendiente (lote 3) |
+| Bandeja, Probar ofertas, APIs, Voz, Correos, Criterios de práctica, Usuarios | Pendiente (lote 4) |
+| «Oportunidades» de la alumna | No se toca |
+
 ## Resto de pantallas: contenido propuesto
 
 | Pantalla | Decisión | Datos principales | Forma |

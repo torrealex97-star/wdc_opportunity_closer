@@ -8,5 +8,5 @@ Petición del propietario: poder añadir todas las cuentas de Apify que quiera. 
 - **Lo lanzado se recoge con la cuenta que lo pagó,** aunque el portal cambie de cuenta después. Una cuenta con búsquedas en marcha no se puede borrar.
 - **Aviso en pantalla:** las condiciones de Apify (punto 4.3) prohíben usar varias cuentas personales sin su autorización.
 
-## Para activarlo
-Falta aplicar `supabase/migrations/20261225_apify_accounts.sql` con el permiso del propietario. Sin ella la app funciona igual que antes, con la cuenta principal, y no enseña el botón de añadir.
+## Activación
+Migración `20261225_apify_accounts.sql` aplicada en la base real el 2026-12-25 con el sí del propietario. El navegador no puede leer las tablas (*verified*).

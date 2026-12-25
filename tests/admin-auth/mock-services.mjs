@@ -422,12 +422,13 @@ export function startMocks({ authPort, enginePort }) {
       const offset = Number(q.offset) || 0, limit = Number(q.limit) || 1000;
       return send(res, 200, state.apifyActors.slice(offset, offset + limit));
     }
+    if (url.pathname === '/rest/v1/paid_budget') { if (req.method === 'POST') state.paidBudget = { ...body }; return send(res, req.method === 'POST' ? 201 : 200, state.paidBudget ? [state.paidBudget] : []); }
     if (url.pathname === '/rest/v1/apify_runs') {
       const q = Object.fromEntries(url.searchParams); const rid = q.run_id?.replace('eq.', '');
       if (req.method === 'POST' && state.failRunPost) return send(res, 500, {});
       if (req.method === 'POST') { state.apifyRuns.unshift({ id: crypto.randomUUID(), started_at: new Date().toISOString(), finished_at: null, items_total: null, harvested: 0, cost_usd: null, error: null, ...body }); return send(res, 201, {}); }
       if (req.method === 'PATCH') { Object.assign(state.apifyRuns.find(r => r.run_id === rid) ?? {}, body); return send(res, 204, {}); }
-      let rows = [...state.apifyRuns]; if (q.account_id) rows = rows.filter(r => q.account_id === 'is.null' ? !r.account_id : r.account_id === q.account_id.slice(3)); if (q.finished_at === 'is.null') rows = rows.filter(r => !r.finished_at); if (q.started_at?.startsWith('gte.')) rows = rows.filter(r => r.started_at >= decodeURIComponent(q.started_at.slice(4)));
+      let rows = [...state.apifyRuns]; if (q.account_id) rows = rows.filter(r => q.account_id === 'is.null' ? !r.account_id : r.account_id === q.account_id.slice(3)); if (q.finished_at === 'is.null') rows = rows.filter(r => !r.finished_at); if (q.status?.startsWith('in.(')) rows = rows.filter(r => q.status.slice(4, -1).split(',').includes(r.status)); if (q.started_at?.startsWith('gte.')) rows = rows.filter(r => r.started_at >= decodeURIComponent(q.started_at.slice(4)));
       if (q.order?.startsWith('id.asc')) rows.sort((a, b) => String(a.id ?? '').localeCompare(String(b.id ?? '')));
       const offset = Number(q.offset) || 0;
       return send(res, 200, rows.slice(offset, offset + (Number(q.limit) || 100)));
@@ -463,6 +464,7 @@ export function startMocks({ authPort, enginePort }) {
         const n = state.apifyCalls.length + 1; state.apifyCalls.push({ actor: apifyMatch[2], query: Object.fromEntries(url.searchParams), input: body, auth: bearer });
         return send(res, 201, { data: { id: 'RUN' + n + 'abcdef', defaultDatasetId: 'DS' + n, status: 'RUNNING' } });
       }
+      if (state.apifyGone?.has(apifyMatch[4])) return send(res, 404, {}); // búsqueda que Apify ya borró
       if (apifyMatch[4]) return send(res, 200, { data: { status: state.apifyStatus, defaultDatasetId: 'DS1', usageTotalUsd: 0.07 } });
       if (apifyMatch[5]) { const o = Number(url.searchParams.get('offset')) || 0, l = Number(url.searchParams.get('limit')) || 100; return send(res, 200, state.apifyItems.slice(o, o + l)); }
     }

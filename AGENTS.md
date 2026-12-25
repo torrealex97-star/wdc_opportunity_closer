@@ -40,6 +40,7 @@ Architecture revision: docs/decisions/ADR-007-groq-opportunity-surfaces.md and d
 ## Design and charts
 
 - Before creating or changing any dashboard, KPI, chart, table or empty state in `apps/web`, read `.agents/skills/dashboard-design/SKILL.md` (and `docs/DESIGN.md`); theory in `data-visualization-pro`. Student-facing pages (`/alumna`, opportunities view) use `design-taste-frontend` within `docs/DESIGN.md`. No hex colors outside the tokens in `globals.css` (`npm run design`).
+- **Keep the guides alive (owner's order, 2026-12-25):** every design, data or spending decision and every correction from the owner is written down in the same PR — design rules in `docs/DESIGN.md`, screen question/data in `docs/diseno/datos-por-pantalla.md`, mistakes and technical lessons in `docs/LECCIONES_Y_METODO.md`, what changed in `docs/diseno/cambios/`. Edit the existing rule instead of adding a second one that contradicts it.
 - A gap is not a zero: unknown / failed / unconfigured / empty are shown differently ("—" plus the cause). Color is never the only encoding. Every non-trivial chart has a text or table alternative.
 
 ## Sales method and call review

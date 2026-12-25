@@ -153,7 +153,7 @@ try {
     state.storeActors = { 'store-a~infojobs-pro': { users: 500, title: 'InfoJobs Pro' }, 'store-b~infojobs-old': { deprecated: true, title: 'InfoJobs Old' }, 'store-d~infojobs-nofield': { hideDeprecated: true, title: 'InfoJobs Sin Campo' } };
     await page.reload();
     await openTab(page, 'apify');
-    const card = page.getByTestId('portal-infojobs'); await card.waitFor();
+    await page.locator('tr[data-portal="infojobs"]').click(); const card = page.getByTestId('portal-infojobs'); await card.waitFor();
     const ensureOpen = async () => { if (!(await card.locator('details').evaluate(el => el.open))) await card.locator('summary').click(); };
     await ensureOpen();
     // InfoJobs tiene dos buscadores de catálogo desde el 2026-12-03: el aviso de «Solo hay un buscador» ya no corresponde.

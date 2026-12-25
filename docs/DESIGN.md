@@ -8,6 +8,21 @@ Evitar dashboard de métricas vacías, tarjetas de funcionalidades futuras y pun
 
 Para SearchWorkspace, controles, filas y detalle: foco en buscar/revisar; encabezado editorial serif y controles sans de 14px; proporción lateral 224px y contenido flexible; papel claro con capas ligeramente cálidas y bordes discretos; escala 4px, controles 44px y filas amplias. Selección por checkbox nativo, detalles con dialog nativo. Una sola familia de acento burdeos terciopelo. Estados vacíos reales sin datos ficticios.
 
+## Paneles de administración — reglas del propietario (rediseño, 2026-12)
+
+Aprobadas sobre las propuestas de `docs/diseno/propuestas/v4/`. Valen para toda pantalla nueva o rehecha de `/admin`.
+
+- **Es una app, no una presentación.** Pantallas densas y útiles, con filtros y listas que se tocan. Nada de diapositivas con titular gigante y tres cajas.
+- **Se entiende en 5 segundos y dice qué hacer después.** Cada pantalla responde a una sola pregunta (la de su fila en `docs/diseno/datos-por-pantalla.md`) y empieza por la respuesta.
+- **Se elige el dato antes que el gráfico.** Primero el objetivo de la pantalla, luego el dato que ayuda a decidir y al final su forma. Un dato que no cambia ninguna decisión no entra.
+- **Indicadores, gráficos y filtros visibles.** Un diseño limpio pero sin cifras, comparación ni filtros se rechazó por incompleto.
+- **Menos cajas y menos botones.** Listas con filete fino en vez de tarjeta por elemento; una acción principal por pantalla; lo avanzado, plegado. Si un ajuste se repite en más de cinco filas (27 desplegables, por ejemplo), se da la vuelta: se muestra lo elegido y un solo control para añadir.
+- **Lenguaje de la persona,** sin nombres de variables, identificadores ni mensajes internos en pantalla.
+- **La marca no se toca:** menú, nombres, logo, paleta y tipografías. No es estilo Vercel (negro técnico, Geist, bordes grises). «Para mujeres» no significa rosa, corazones ni adornos.
+- **La pestaña «Oportunidades» de la alumna no se rediseña:** el propietario la dio por buena.
+- **Portal de alumna: gamificado, fácil y que impulse a postular.** Que enganche como las apps que más retienen, pero para aplicar más. Detalle en `docs/diseno/paneles-y-colocacion.md` (apartado 5).
+- **Toda cifra, contador y botón se comprueba de punta a punta,** no solo que se vea bien.
+
 ## Superficie de alumna — dirección objetivo
 
 Empresa, puesto, condiciones, vigencia y siguiente paso son protagonistas. Mantener identidad editorial WDC y legibilidad; ficha responsive mobile-first. Procedencia secundaria salvo atribución exigida, nunca eliminada del sistema. Unknown explícito, color acompañado de texto, CTA único claro y destino honesto. Admin conserva mesa de selección, fuentes, proveedores, evidencia y costes.
