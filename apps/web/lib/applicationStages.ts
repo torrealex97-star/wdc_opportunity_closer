@@ -4,6 +4,8 @@
 export const STATUSES = ['draft', 'opened', 'applied', 'discarded', 'responded', 'interview', 'offer', 'rejected'] as const;
 export const OUTCOMES = ['responded', 'interview', 'offer', 'rejected'] as const;
 export const SENT = ['applied', ...OUTCOMES] as const;
+// Puntos por registrar una candidatura enviada (los usa el cálculo de nivel y la celebración).
+export const APPLIED_XP = 15;
 export type AppStatus = (typeof STATUSES)[number];
 
 // Transiciones permitidas (la alumna decide; el servidor solo evita saltos incoherentes).

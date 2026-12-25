@@ -28,7 +28,7 @@ const server = http.createServer((req, res) => {
   const keys = (q.order ?? 'updated_at.desc').split(',').map(part => { const [k, dir] = part.split('.'); return [k, dir === 'desc' ? -1 : 1]; });
   hit = hit.slice().sort((x, y) => { for (const [k, dir] of keys) { const a = String(x[k] ?? ''), b = String(y[k] ?? ''); if (a !== b) return a < b ? -dir : dir; } return 0; });
   const limit = Math.min(Number(q.limit) || DB_MAX_ROWS, DB_MAX_ROWS);
-  const page = hit.slice(offset, offset + limit).map(r => q.select === 'user_id,status' ? { user_id: r.user_id, status: r.status } : r);
+  const page = hit.slice(offset, offset + limit).map(r => q.select === 'user_id,status,applied_at' ? { user_id: r.user_id, status: r.status, applied_at: r.applied_at ?? null } : r);
   return send(200, page);
 });
 await new Promise(r => server.listen(8799, '127.0.0.1', r));
@@ -53,12 +53,12 @@ await step('2.400 candidaturas: se leen TODAS (no 200 ni las 1.000 de una respue
   assert.deepEqual(requests.map(r => r.offset), [0, 1000, 2000, 2400]);
   assert.ok(requests.every(r => Number(r.limit) === 1000 && r.order === 'updated_at.desc,id.desc'), 'paginado estable: orden fijo y sin saltos');
 });
-await step('recuentos del panel: 2.400 filas de toda la organización, solo `user_id` y `status`', async () => {
+await step('recuentos del panel: 2.400 filas de toda la organización, solo `user_id`, `status` y fecha de envío', async () => {
   requests.length = 0;
   const page = await listOrgApplicationStatuses();
   assert.equal(page.rows.length, 2400);
   assert.equal(page.truncated, false);
-  assert.deepEqual(Object.keys(page.rows[0]).sort(), ['status', 'user_id'], 'no se traen textos ni borradores ajenos');
+  assert.deepEqual(Object.keys(page.rows[0]).sort(), ['applied_at', 'status', 'user_id'], 'no se traen textos ni borradores ajenos');
   assert.deepEqual(requests.map(r => r.offset), [0, 1000, 2000, 2400]);
 });
 await step('un fallo a mitad de la lectura devuelve «no se sabe» (null), nunca una lista parcial', async () => {

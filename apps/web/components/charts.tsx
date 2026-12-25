@@ -38,7 +38,7 @@ export function Bars({ rows, label, height = 132, ticks = 6, empty }: { rows: Ar
   if (!max) return <Note>{empty}</Note>;
   const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000].find(n => max / n <= 3) ?? 5000, top = Math.ceil(max / step) * step;
   const every = Math.ceil(rows.length / ticks), last = rows.length - 1;
-  return <div className="pn-bars" style={{ height }} role="group" aria-label={label}>
+  return <div className={rows.length > 8 ? 'pn-bars' : 'pn-bars is-few'} style={{ height }} role="group" aria-label={label}>
     <div aria-hidden="true">{Array.from({ length: top / step + 1 }, (_, i) => <span className="pn-axis" key={i} style={{ bottom: `${i * step / top * 100}%` }}>{int(i * step)}</span>)}</div>
     {rows.map((row, i) => <div className={i > last / 2 ? 'pn-col is-end' : 'pn-col'} key={i} tabIndex={0} role="img" aria-label={row.tip} data-tip={row.tip}>
       {row.values.map((value, j) => <i key={j} className={`pn-c${j}`} style={{ height: `${value / top * 100}%` }} />).reverse()}

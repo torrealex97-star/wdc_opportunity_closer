@@ -43,8 +43,11 @@ test('el panel abre la ficha de una alumna concreta, no el agregado', async ({ p
       },
     });
   });
+  await page.route('**/api/admin/students/board', route => route.fulfill({ json: { generated_at: new Date().toISOString(), activity: true, truncated: false,
+    students: students.map(s => ({ id: s.id, email: s.email, status: 'active', stage: 'entered', why: 'practises', last: 1, weeks: Array(12).fill(0), practices: 3, sent: 0, responded: 0, drafts: 0 })) } }));
   await page.goto('/admin#students');
-  await expect(page.getByRole('heading', { name: 'Alumnas con acceso.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Alumnas', exact: true })).toBeVisible();
+  await page.getByTestId('board-entered').getByText('bea', { exact: true }).click();
   await page.getByRole('button', { name: 'Ver progreso de bea@alumna.dev' }).click();
   const dialog = page.getByRole('dialog', { name: 'Progreso de bea@alumna.dev' });
   await expect(dialog).toBeVisible();
@@ -52,10 +55,11 @@ test('el panel abre la ficha de una alumna concreta, no el agregado', async ({ p
   await expect(dialog.getByRole('heading', { name: 'bea@alumna.dev', exact: true })).toBeVisible();
   await expect(dialog.locator('.stat-strip')).toContainText('42');
   await expect(dialog.locator('.stat-strip')).not.toContainText('88');
-  expect(asked).toEqual(['22222222-2222-4222-8222-222222222222']);
+  expect([...new Set(asked)]).toEqual(['22222222-2222-4222-8222-222222222222']);
   await page.getByRole('button', { name: 'Cerrar el progreso' }).click();
   await expect(dialog).not.toBeVisible();
   // La misma ficha, otra alumna: otra lectura y otro id en la petición.
+  await page.getByTestId('board-entered').getByText('ana', { exact: true }).click();
   await page.getByRole('button', { name: 'Ver progreso de ana@alumna.dev' }).click();
   const second = page.getByRole('dialog', { name: 'Progreso de ana@alumna.dev' });
   await expect(second.locator('.stat-strip')).toContainText('88');

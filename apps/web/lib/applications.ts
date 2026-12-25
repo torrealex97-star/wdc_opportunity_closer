@@ -65,9 +65,9 @@ export async function listApplications(userId: string): Promise<PagedRows<Applic
   return pagedRest<Application>(`student_applications?org_id=eq.${ORG}&user_id=eq.${userId}&select=${COLS}`, 'updated_at.desc,id.desc');
 }
 
-// Recuentos por alumna del panel: mismo paginado, solo `user_id` y `status` (sin textos ni borradores ajenos).
-export async function listOrgApplicationStatuses(): Promise<PagedRows<{ user_id: string; status: string }> | null> {
-  return pagedRest<{ user_id: string; status: string }>(`student_applications?org_id=eq.${ORG}&select=user_id,status`, 'id.asc');
+// Recuentos por alumna del panel: mismo paginado, solo `user_id`, `status` y fecha de envío (sin textos ni borradores ajenos).
+export async function listOrgApplicationStatuses(): Promise<PagedRows<{ user_id: string; status: string; applied_at: string | null }> | null> {
+  return pagedRest<{ user_id: string; status: string; applied_at: string | null }>(`student_applications?org_id=eq.${ORG}&select=user_id,status,applied_at`, 'id.asc');
 }
 
 export type PrepareResult = { ok: true; application: Application; created: boolean } | { ok: false; status: number; detail: string };

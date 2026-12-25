@@ -5,6 +5,9 @@ import { REVIEW_REFS } from './trainingRefs';
 import { TRAINING_COURSES } from '../lib/trainingCourses';
 import { DEFAULT_CURRICULUM, TOTAL_LESSONS } from '../lib/trainingCurriculum';
 import { scenarioById } from './practiceScenarios';
+import StudentPath from './StudentPath';
+import StudentToday from './StudentToday';
+import type { Journey } from '../lib/studentJourney';
 import type { Progress } from '../lib/studentActivity';
 import type { AppFunnel, Mastery, XpResult } from '../lib/studentMetrics';
 import type { DirectReview, Goal, IdleNudge } from '../lib/studentRetention';
@@ -16,7 +19,7 @@ import { SAVED_OFFERS_KEY } from '../lib/studentLocalData';
 // Un periodo sin datos es «—», nunca 0; una carga fallida no se pinta como vacío; cada gráfico trae su tabla.
 type Metrics = { xp: XpResult; mastery: Mastery[]; applications: AppFunnel | null; applications_truncated?: boolean | null };
 type Retention = { nudge: IdleNudge; review: DirectReview; goals: Goal[] };
-type State = { kind: 'loading' } | { kind: 'login' } | { kind: 'error'; message: string } | { kind: 'ready'; progress: Progress; metrics: Metrics | null; retention: Retention | null };
+type State = { kind: 'loading' } | { kind: 'login' } | { kind: 'error'; message: string } | { kind: 'ready'; progress: Progress; metrics: Metrics | null; retention: Retention | null; journey: Journey | null };
 const PERIODS = [7, 30, 90] as const;
 const REVIEW_LABELS: Record<string, string> = Object.fromEntries(TRAINING_COURSES.map(course => [course.id, course.title]));
 const KIND_LABELS: Record<string, string> = { session: 'Entrada', training_review: 'Formación', training_exam: 'Examen de egreso', practice: 'Sala de práctica' };
@@ -56,13 +59,13 @@ function WeeklyBars({ weekly }: { weekly: Progress['weekly'] }) {
 
 // La MISMA ficha para la alumna y para quien la acompaña. `endpoint` cambia quién la lee (la
 // suya por sesión, la del panel por id de alumna) y `audience` cambia la voz, nunca los datos.
-type Props = { endpoint?: string; audience?: 'student' | 'coach'; heading?: { eyebrow: string; title: string; lead: string } };
+type Props = { endpoint?: string; audience?: 'student' | 'coach'; heading?: { eyebrow: string; title: string; lead: string }; /** Solo la alumna: enseña «Tu día» y abre la práctica. */ onPractice?: () => void };
 const DEFAULT_HEADING: Record<'student' | 'coach', { eyebrow: string; title: string; lead: string }> = {
   student: { eyebrow: 'TU CAMINO', title: 'Tu progreso.', lead: 'Tus prácticas, notas y formación en WDC. Nada se compara con otras alumnas.' },
   coach: { eyebrow: 'FICHA DE LA ALUMNA', title: 'Progreso de la alumna.', lead: 'Prácticas, notas y formación, sin comparar alumnas.' },
 };
 
-export default function StudentProgress({ endpoint = '/api/student/progress', audience = 'student', heading }: Props = {}) {
+export default function StudentProgress({ endpoint = '/api/student/progress', audience = 'student', heading, onPractice }: Props = {}) {
   const coach = audience === 'coach';
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const [state, setState] = useState<State>({ kind: 'loading' });
@@ -73,11 +76,11 @@ export default function StudentProgress({ endpoint = '/api/student/progress', au
   const load = useCallback((period: number) => {
     const mine = ++seq.current; setState({ kind: 'loading' });
     fetch(`${endpoint}${endpoint.includes('?') ? '&' : '?'}days=${period}`, { cache: 'no-store' }).then(async response => {
-      const data = await response.json().catch(() => ({})) as { progress?: Progress; metrics?: Metrics; retention?: Retention; detail?: string };
+      const data = await response.json().catch(() => ({})) as { progress?: Progress; metrics?: Metrics; retention?: Retention; journey?: Journey | null; detail?: string };
       if (mine !== seq.current) return; // respuesta vieja de otro periodo
       if (response.status === 401 || response.status === 503 && data.detail?.includes('no está configurado')) setState({ kind: 'login' });
       else if (!response.ok || !data.progress) setState({ kind: 'error', message: data.detail ?? 'No se pudo cargar tu progreso.' });
-      else setState({ kind: 'ready', progress: data.progress, metrics: data.metrics ?? null, retention: data.retention ?? null });
+      else setState({ kind: 'ready', progress: data.progress, metrics: data.metrics ?? null, retention: data.retention ?? null, journey: data.journey ?? null });
     }).catch(() => { if (mine === seq.current) setState({ kind: 'error', message: 'No se pudo conectar. Revisa tu conexión.' }); });
   }, [endpoint]);
   useEffect(() => { load(days); }, [days, load]);
@@ -99,6 +102,8 @@ export default function StudentProgress({ endpoint = '/api/student/progress', au
 
   return <section aria-label={coach ? 'Progreso de la alumna' : 'Tu progreso'} className="student-progress">
     <div className="page-heading"><div><span className="eyebrow">{copy.eyebrow}</span><h1>{copy.title}</h1><p>{copy.lead}</p></div></div>
+    {onPractice && <StudentToday onPractice={onPractice} onSent={() => load(days)} />}
+    {state.kind === 'ready' && state.journey && <StudentPath journey={state.journey} />}
     <div className="training-chips" role="group" aria-label="Periodo">{PERIODS.map(p => <button key={p} aria-pressed={days === p} onClick={() => setDays(p)}>Últimos {p} días</button>)}</div>
     {state.kind === 'loading' && <p className="card-meta" role="status"><LoaderCircle size={14} className="spin" /> {coach ? 'Cargando el progreso…' : 'Cargando tu progreso…'}</p>}
     {state.kind === 'login' && (coach

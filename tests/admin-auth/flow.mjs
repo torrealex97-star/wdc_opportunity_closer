@@ -343,6 +343,10 @@ await step('alumnas: invitación, recuperación, login, perfil con consentimient
   assert.equal((await call('/api/student/profile', { cookies: false, headers: { cookie: `wdc_admin_at=${jar.wdc_admin_at}` } })).status, 401);
   // Pausar corta el acceso (con su token aún vivo) y reactivar lo devuelve; la lista la ve el panel
   const id = (await call('/api/admin/students')).json.students.find(x => x.email === E).id;
+  assert.equal((await call('/api/admin/students/board', { cookies: false })).status, 401, 'sin sesión del panel no hay tablero');
+  assert.equal((await call('/api/admin/students/board', { cookies: false, headers: { cookie: studentCookie() } })).status, 401, 'la sesión de una alumna no abre el tablero');
+  const tablero = await call('/api/admin/students/board'); assert.equal(tablero.status, 200);
+  assert.deepEqual(Object.keys(tablero.json.students.find(x => x.id === id)).sort(), ['drafts', 'email', 'id', 'last', 'practices', 'responded', 'sent', 'stage', 'status', 'weeks', 'why'], 'ni nombre, ni teléfono, ni ofertas');
   // Ficha de UNA alumna desde el panel: la misma lectura que ve ella, atada a su id — no el agregado.
   assert.equal((await call(`/api/admin/students/${id}/progress`, { cookies: false })).status, 401, 'sin sesión del panel no hay ficha');
   const otherEmail = 'progreso-otra@alumna.dev';
@@ -1444,6 +1448,9 @@ await step('Flujos de correo, recordatorios con baja, webhook de rebotes, bloque
   assert.equal((await call('/api/student/reminders', { ...h1, method: 'POST', body: { enabled: 'si' } })).status, 422);
   const on1 = await call('/api/student/reminders', { ...h1, method: 'POST', body: { enabled: true } }); assert.equal(on1.status, 200); assert.equal(on1.json.opted_in, true);
   const on2 = await call('/api/student/reminders', { ...h2, method: 'POST', body: { enabled: true } }); assert.equal(on2.status, 200); assert.equal(on2.json.opted_in, true);
+  // Abrir la app con la sesión ya iniciada cuenta como entrada (antes solo contaba escribir la contraseña y se la daba por parada).
+  const visits = state.activity.filter(a => a.student_id === s1.id && a.kind === 'session'); assert.equal(visits.length, 1, 'una entrada por día, no una por carga');
+  visits[0].created_at = new Date(Date.now() - 10 * 86_400_000).toISOString();
   // La activa tiene actividad reciente; la inactiva no.
   state.activity.push({ id: globalThis.crypto.randomUUID(), org_id: 'cloud-wdc', student_id: s2.id, user_id: U2, kind: 'session', ref: null, score: null, detail: {}, created_at: new Date().toISOString() });
 
