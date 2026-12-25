@@ -422,6 +422,7 @@ export function startMocks({ authPort, enginePort }) {
       const offset = Number(q.offset) || 0, limit = Number(q.limit) || 1000;
       return send(res, 200, state.apifyActors.slice(offset, offset + limit));
     }
+    if (url.pathname === '/rest/v1/paid_budget') { if (req.method === 'POST') state.paidBudget = { ...body }; return send(res, req.method === 'POST' ? 201 : 200, state.paidBudget ? [state.paidBudget] : []); }
     if (url.pathname === '/rest/v1/apify_runs') {
       const q = Object.fromEntries(url.searchParams); const rid = q.run_id?.replace('eq.', '');
       if (req.method === 'POST' && state.failRunPost) return send(res, 500, {});

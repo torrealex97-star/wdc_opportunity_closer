@@ -1,3 +1,9 @@
+## Rediseño: Búsqueda automática — 2026-12-25
+
+- Lista editable de portales con detalle al lado; ficha en `docs/diseno/cambios/lote-3-busqueda-automatica.md`.
+- **Fallo corregido** (*tested*): los portales se juzgaban con las 15 últimas búsquedas de todos; ahora, con 30 días.
+- **Pruebas** (*tested*, servicios simulados): `flow.mjs` 70/70, `ui.mjs` 34/34, `interactive.mjs` 18/18, `searchboard.mjs` 3/3, sueltas, tipos, build y diseño; sin desbordes a 1440, 1024 y 390. Sin mirar con la sesión real.
+
 ## Resultados de Apify que tardaban horas — 2026-12-25
 
 - **Causa** (*verified* en la base, 30 días): las búsquedas que lanza una persona desde el panel se recogieron en minutos (10 de 10); de las 251 lanzadas por el proceso diario y sus repuestos, 80 tardaron más de 10 minutos y 7 seguían abiertas. El proceso corre en Vercel y firmaba el aviso con su `CRON_SECRET`; el aviso llega a Cloudflare, que tiene otro, y se rechazaba. Este último paso es *inspected*: no hay registros del rechazo.

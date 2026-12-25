@@ -23,12 +23,13 @@ function Spent({ name, spent, cap }: { name: string; spent: number | null; cap: 
     <span className="pn-track" role="img" aria-label={`${name}: ${spent === null ? 'no se pudo leer el gasto' : `${Math.round(share)} % del tope gastado`}`}><i style={{ width: `${share}%` }} /></span></div>;
 }
 
-export default function ApifyAccounts({ owner, onSessionLost }: { owner: boolean; onSessionLost: () => void }) {
+export default function ApifyAccounts({ owner, onSessionLost, onCap }: { owner: boolean; onSessionLost: () => void; onCap?: () => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cap, setCap] = useState<string | null>(null);
   const failed = useCallback((e: Error & { status?: number }) => { if (e.status === 401) onSessionLost(); setError(e.message); }, [onSessionLost]);
   const load = useCallback(() => call<Data>().then(setData).catch(failed), [failed]);
   useEffect(() => { void load(); }, [load]);
@@ -52,7 +53,11 @@ export default function ApifyAccounts({ owner, onSessionLost }: { owner: boolean
     {notice && <p className="auth-note" role="status">{notice}</p>}
     {!data ? !error && <p className="pn-sub"><LoaderCircle size={15} className="spin" aria-hidden="true" /> Leyendo…</p> : <>
       <ul className="aa-list">
-        <li><div><strong>Principal</strong><span className="pn-sub">{data.main.connected ? `Clave ····${data.main.last4}` : 'Sin clave: se pega en APIs'}</span></div><Spent name="Principal" spent={data.main.spent_usd} cap={data.main.monthly_usd} /></li>
+        <li><div><strong>Principal</strong><span className="pn-sub">{data.main.connected ? `Clave ····${data.main.last4}` : 'Sin clave: se pega en APIs'}</span></div><Spent name="Principal" spent={data.main.spent_usd} cap={data.main.monthly_usd} />
+          {owner && cap === null && <div className="aa-actions"><button type="button" disabled={busy} onClick={() => setCap(String(data.main.monthly_usd))}>Cambiar tope</button></div>}
+          {owner && cap !== null && <form className="aa-cap" onSubmit={e => { e.preventDefault(); void run(() => call('/api/admin/apify', { method: 'POST', body: JSON.stringify({ action: 'budget', monthly_usd: Number(cap) }) }), 'Tope de la cuenta principal guardado.').then(saved => { if (saved) { setCap(null); onCap?.(); } }); }}>
+            <label>Límite de gasto del mes (US$)<input type="number" required min={1} max={5000} step="0.5" value={cap} onChange={e => setCap(e.target.value)} /></label>
+            <div className="aa-actions"><button className="primary" disabled={busy}>Guardar límite</button><button type="button" onClick={() => setCap(null)}>Cancelar</button></div></form>}</li>
         {data.accounts.map(account => <li key={account.id} data-account={account.name}>
           <div><strong>{account.name}</strong><span className="pn-sub">Clave ····{account.last4}{account.enabled ? '' : ' · En pausa'}</span></div>
           <Spent name={account.name} spent={account.spent_usd} cap={account.monthly_usd} />

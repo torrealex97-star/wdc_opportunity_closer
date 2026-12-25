@@ -194,6 +194,11 @@ export async function listRunsFor(actorId: string, days = 4): Promise<RunRow[] |
   const rows = r.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows : null;
 }
 
+/** Todas las ejecuciones de los últimos `days` días: con las 15 últimas, un portal con historial parecía sin estrenar. */
+export async function runsSince(days: number): Promise<RunRow[] | null> {
+  const page = await pagedRest<RunRow>(`apify_runs?org_id=eq.${ORG}&started_at=gte.${encodeURIComponent(new Date(Date.now() - days * 86_400_000).toISOString())}&select=*`, 'started_at.desc').catch(() => null);
+  return page && !page.truncated ? page.rows : null;
+}
 export async function listRuns(limit = 15): Promise<RunRow[] | null> {
   const r = await serviceRest(`apify_runs?org_id=eq.${ORG}&select=*&order=started_at.desc&limit=${limit}`); const rows = r.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows : null;
 }

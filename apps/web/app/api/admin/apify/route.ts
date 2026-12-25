@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, publicBaseUrl, withCookies } from '../../../../lib/adminAuth';
 import { jsonObject } from '../../../../lib/jsonBody';
-import { ACTOR_RE, apifyToken, fetchSchema, harvestPending, listActors, listRuns, mainSpent, PRESETS } from '../../../../lib/apify';
+import { ACTOR_RE, apifyToken, fetchSchema, harvestPending, listActors, mainSpent, PRESETS, runsSince } from '../../../../lib/apify';
 import { readBudget, writeBudget } from '../../../../lib/paidBudget';
 import { approvedBySource, ORG, SOURCE_RE } from '../../../../lib/external';
 import { startRun } from '../../../../lib/apify';
@@ -9,6 +9,7 @@ import { isRetired, measuredSince, portalViews, recipesOf, recoverAfter, searchP
 import { portalBySource } from '../../../../lib/apifyCatalog';
 import { PORTALS, portalById } from '../../../../lib/apifyCatalog';
 import { checkActor, compatibilityOf, findReplacements, normalizeActor, verdictOf } from '../../../../lib/apifyStore';
+import { portalStats, SEARCH_DAYS } from '../../../../lib/searchBoard';
 import { serviceRest } from '../../../../lib/supabaseAuth';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,7 @@ const int = (v: unknown, min: number, max: number, d: number) => { const n = Mat
 export async function GET(request: NextRequest) {
   const { auth, error } = await gate(request, false);
   if (error) return error;
-  const [actors, runs, spent, token, budget] = await Promise.all([listActors(), listRuns(), mainSpent(), apifyToken(), readBudget()]);
+  const [actors, runs, spent, token, budget] = await Promise.all([listActors(), runsSince(SEARCH_DAYS), mainSpent(), apifyToken(), readBudget()]);
   if (!actors || !runs) return Response.json({ detail: 'No se pudo leer los actores.' }, { status: 503 });
   // El límite que manda es el guardado por el propietario; `source` y `error` declaran de dónde sale (y si el
   // control del panel aún no está activo, p. ej. migración sin aplicar) para que el panel no finja que manda.
@@ -38,7 +39,11 @@ export async function GET(request: NextRequest) {
   // (aprobadas por dólar) sale del mismo periodo que el coste. Si no se pueden contar, el panel lo dice en la tarjeta.
   const since = measuredSince(runs);
   const approved = since ? await approvedBySource(PORTALS.map(p => p.source), since).catch(() => null) : null;
-  return reply(auth!, { portals: portalViews(actors, runs, Date.now(), approved), actors, runs, presets: PRESETS, budget: { spent: spent === null ? null : Number(spent.toFixed(4)), limit: budget.usd, source: budget.source, updated_by: budget.updated_by, updated_at: budget.updated_at, error: budget.error }, has_key: Boolean(token) });
+  const now = Date.now(), portals = portalViews(actors, runs, now, approved).map(view => {
+    const ids = new Set(actors.filter(a => a.source === portalById(view.id)?.source).map(a => a.id));
+    return { ...view, stats: portalStats(runs.filter(r => ids.has(r.actor_id)), view.daily, now) };
+  });
+  return reply(auth!, { portals, actors, runs: runs.slice(0, 15), presets: PRESETS, budget: { spent: spent === null ? null : Number(spent.toFixed(4)), limit: budget.usd, source: budget.source, updated_by: budget.updated_by, updated_at: budget.updated_at, error: budget.error }, has_key: Boolean(token) });
 }
 
 export async function POST(request: NextRequest) {

@@ -5,7 +5,6 @@ import { Activity, BriefcaseBusiness, Building2, CloudCog, Globe2, ChevronRight,
 import CloudAdminPanel from './CloudAdminPanel';
 import EngineAlertBanner from './EngineAlertBanner';
 import ApifyTab from './ApifyTab';
-import SourceTargets from './SourceTargets';
 import ApisTab from './ApisTab';
 import VoicePanel from './VoicePanel';
 import CatalogTab from './CatalogTab';
@@ -302,7 +301,7 @@ export default function AdminShell() {
   if (state === 'unconfigured') return <div className="auth-wrap"><div className="auth-card"><Brand /><h1>Acceso sin configurar</h1><p>Faltan las variables de Supabase (URL, clave pública y service role) en el servidor de este despliegue.</p></div></div>;
   if (state === 'out' || !me) return <Login onLogin={m => { setMe(m); setState('in'); }} />;
   const current = TABS.find(t => t.id === tab)!;
-  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine';
+  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify';
   return <div className="shell" data-surface="admin" data-tab={tab}>
     <aside className="sidebar">
       <Brand />
@@ -346,7 +345,7 @@ export default function AdminShell() {
           go={view => go(view === 'bloque' ? 'quick' : view === 'motor' ? 'review' : 'inbox')}
           owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'external' && <ExternalTab owner={me.role === 'owner'} onSessionLost={lost} />}
-        {tab === 'apify' && <><ApifyTab owner={me.role === 'owner'} onSessionLost={lost} goApis={() => go('apis')} /><SourceTargets owner={me.role === 'owner'} onSessionLost={lost} /></>}
+        {tab === 'apify' && <ApifyTab owner={me.role === 'owner'} onSessionLost={lost} goApis={() => go('apis')} />}
         {tab === 'catalog' && <CatalogTab onSessionLost={lost} />}
         {tab === 'engine' && <SourcesEngine onSessionLost={lost} go={go} />}
         {tab === 'sources' && <SourcesTab onSessionLost={lost} onOpenApis={() => go('apis')} owner={me.role === 'owner'} go={tab => go(tab)} />}
