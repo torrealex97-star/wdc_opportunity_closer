@@ -14,7 +14,7 @@ export function useCelebration() {
   return { celebration, celebrate: useCallback((sent: Sent) => setCelebration(sent), []), close: useCallback(() => setCelebration(null), []) };
 }
 
-export default function Celebration({ total, week, target, onClose, onPractice }: Sent & { onClose: () => void; onPractice?: () => void }) {
+export default function Celebration({ total, week, target, onClose, applicationId }: Sent & { onClose: () => void; applicationId?: string }) {
   const pieces = useMemo(() => Array.from({ length: PIECES }, (_, i) => ({
     left: `${(i * 37) % 100}%`, delay: `${(i % 9) * 0.12}s`, duration: `${2.4 + (i % 5) * 0.25}s`, rotate: `${(i * 53) % 360}deg`, color: COLORS[i % COLORS.length], wide: i % 3 === 0,
   })), []);
@@ -29,7 +29,7 @@ export default function Celebration({ total, week, target, onClose, onPractice }
       <p>{left > 0 ? `Te ${left === 1 ? 'falta' : 'faltan'} ${left} para tu meta de la semana.` : 'Has cumplido tu meta de la semana.'} <strong>+{APPLIED_XP} puntos</strong></p>
       <dl className="celebration-stats"><div><dt>Enviadas en total</dt><dd>{total}</dd></div>{next && <div><dt>Próximo hito</dt><dd>{next}</dd></div>}</dl>
       <div className="celebration-actions">
-        {onPractice ? <button type="button" className="primary" onClick={onPractice}>Practicar 5 minutos</button> : <a className="primary" href="/?tab=practica">Practicar 5 minutos</a>}
+        <a className="primary" href={applicationId ? `/?tab=entrevista&candidatura=${applicationId}` : '/?tab=practica'}>{applicationId ? 'Ensayar su entrevista' : 'Practicar 5 minutos'}</a>
         <button type="button" className="link-button" onClick={onClose}>Ahora no</button></div>
     </div>
   </div>;

@@ -33,7 +33,7 @@ export function ApplicationForm({ onLost, onSaved }: { onLost: () => void; onSav
     } catch (err) { fail(err as Error); } finally { setBusy(false); }
   }
   const text = (id: string, label: string, k: keyof Form, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => <label htmlFor={id}>{label}<input id={id} value={f[k] as string} onChange={e => set(k, e.target.value as never)} {...props} /></label>;
-  return <details className="search-panel" data-testid="app-form"><summary><strong>Mi formulario base</strong> <span className="card-meta" style={{ margin: 0 }}>· completado al {comp.pct} %</span></summary>
+  return <details data-testid="app-form"><summary>Todos tus datos para aplicar <small>completado al {comp.pct} %</small></summary>
     <p className="card-meta">Rellénalo una sola vez: aquí está todo lo que te piden la mayoría de formularios. Tú lo copias y envías; la app no envía nada por ti.</p>
     <div role="progressbar" aria-label="Formulario base completado" aria-valuemin={0} aria-valuemax={100} aria-valuenow={comp.pct} style={{ height: 6, background: 'var(--inset)', borderRadius: 3, margin: '8px 0' }}><div style={{ width: `${comp.pct}%`, height: '100%', background: 'var(--sage)', borderRadius: 3 }} /></div>
     {!!comp.missing.length && <p className="card-meta" data-testid="app-missing">Te falta: {comp.missing.join(' · ')}</p>}

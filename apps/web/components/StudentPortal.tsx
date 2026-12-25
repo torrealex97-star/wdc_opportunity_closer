@@ -1,9 +1,11 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyRound, LoaderCircle, LogOut, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { ROLE_LABELS } from '../lib/vocabulary';
 import { ApplicationForm } from './StudentApplications';
 import StudentPipeline from './StudentPipeline';
+import StudentToday from './StudentToday';
+import ApplyKit from './ApplyKit';
 import VoiceConsentBox from './VoiceConsentBox';
 import StudentAlerts from './StudentAlerts';
 import StudentReminders from './StudentReminders';
@@ -53,7 +55,7 @@ type Match = { opportunity: { id: string; original_title: string; company: strin
 // Ofertas aprobadas por el equipo que encajan con su perfil. Solo recomienda: el envío lo hace ella en la web de la oferta.
 function Matches({ refreshKey, onPrepared, onLost }: { refreshKey: number; onPrepared: () => void; onLost: () => void }) {
   const [msg, setMsg] = useState(''); const [busyId, setBusyId] = useState('');
-  async function prepare(id: string) { setBusyId(id); setMsg(''); try { const r = await api<{ created: boolean }>('applications', { method: 'POST', body: JSON.stringify({ offer_id: id }) }); setMsg(r.created ? 'Candidatura preparada: la tienes abajo, en «Mis candidaturas».' : 'Ya tenías esta candidatura preparada: está abajo.'); onPrepared(); } catch (e) { const err = e as Error & { status?: number }; if (err.status === 401 || err.status === 403) onLost(); setMsg(err.message); } finally { setBusyId(''); } }
+  async function prepare(id: string) { setBusyId(id); setMsg(''); try { const r = await api<{ created: boolean }>('applications', { method: 'POST', body: JSON.stringify({ offer_id: id }) }); setMsg(r.created ? 'Candidatura preparada: la tienes arriba, en «Tus candidaturas».' : 'Ya tenías esta candidatura preparada: está arriba.'); onPrepared(); } catch (e) { const err = e as Error & { status?: number }; if (err.status === 401 || err.status === 403) onLost(); setMsg(err.message); } finally { setBusyId(''); } }
   const [data, setData] = useState<{ ready: boolean; hint?: string; matches: Match[] } | null>(null);
   useEffect(() => { api<{ ready: boolean; hint?: string; matches: Match[] }>('matches').then(setData).catch(() => setData({ ready: false, hint: 'No se pudieron cargar tus ofertas ahora mismo.', matches: [] })); }, [refreshKey]);
   if (!data) return <p className="muted"><LoaderCircle size={14} className="spin" /> Buscando ofertas para ti…</p>;
@@ -74,22 +76,35 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
   const [p, setP] = useState<Profile>({ full_name: '', city: '', target_roles: [], languages: ['es'], availability: '', video_url: '', consent_at: null });
   const [consent, setConsent] = useState(false);
   const [saves, setSaves] = useState(0);
-  const [apps, setApps] = useState(0);
+  const [apps, setApps] = useState(0); const [kit, setKit] = useState(0); const [loaded, setLoaded] = useState(false); const [fresh, setFresh] = useState(false);
+  const profileBox = useRef<HTMLDetailsElement>(null);
+  // «Completar mi perfil» apunta a #perfil: un pliegue cerrado no se abre solo con el enlace.
+  useEffect(() => { const show = () => { if (location.hash === '#perfil' && profileBox.current) { profileBox.current.open = true; profileBox.current.scrollIntoView(); } }; show(); window.addEventListener('hashchange', show); return () => window.removeEventListener('hashchange', show); }, [loaded]);
   const [busy, setBusy] = useState(true); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const fail = useCallback((err: Error & { status?: number }) => { if (err.status === 401 || err.status === 403) onLost(); setError(err.message); }, [onLost]);
-  useEffect(() => { api<{ profile: Profile | null }>('profile').then(d => { if (d.profile) { setP({ ...d.profile, full_name: d.profile.full_name ?? '', city: d.profile.city ?? '', availability: d.profile.availability ?? '', video_url: d.profile.video_url ?? '' }); setConsent(Boolean(d.profile.consent_at)); } }).catch(fail).finally(() => setBusy(false)); }, [fail]);
+  useEffect(() => { api<{ profile: Profile | null }>('profile').then(d => { if (d.profile) { setP({ ...d.profile, full_name: d.profile.full_name ?? '', city: d.profile.city ?? '', availability: d.profile.availability ?? '', video_url: d.profile.video_url ?? '' }); setConsent(Boolean(d.profile.consent_at)); } }).catch(fail).finally(() => { setBusy(false); setLoaded(true); }); }, [fail]);
   const toggle = (key: 'target_roles' | 'languages', v: string) => setP(old => ({ ...old, [key]: old[key].includes(v) ? old[key].filter(x => x !== v) : [...old[key], v] }));
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(''); setNotice('');
-    try { await api('profile', { method: 'PUT', body: JSON.stringify({ ...p, consent }) }); setNotice('Perfil guardado.'); setSaves(n => n + 1); } catch (err) { fail(err as Error); } finally { setBusy(false); }
+    try { await api('profile', { method: 'PUT', body: JSON.stringify({ ...p, consent }) }); const first = !p.consent_at && !saves; setNotice('Perfil guardado.'); setFresh(first); setSaves(n => n + 1); if (first) window.scrollTo({ top: 0 }); } catch (err) { fail(err as Error); } finally { setBusy(false); }
   }
   async function erase() {
     if (!window.confirm('¿Borrar tu perfil y el enlace a tu vídeo? No se puede deshacer.')) return;
     setBusy(true); setError(''); setNotice('');
-    try { await api('profile', { method: 'DELETE' }); clearStudentLocalData(); setP({ full_name: '', city: '', target_roles: [], languages: ['es'], availability: '', video_url: '', consent_at: null }); setConsent(false); setNotice('Tu perfil, tu formulario y tus candidaturas se han borrado.'); setSaves(n => n + 1); setApps(n => n + 1); } catch (err) { fail(err as Error); } finally { setBusy(false); }
+    try { await api('profile', { method: 'DELETE' }); clearStudentLocalData(); setP({ full_name: '', city: '', target_roles: [], languages: ['es'], availability: '', video_url: '', consent_at: null }); setConsent(false); setNotice('Tu perfil, tu formulario y tus candidaturas se han borrado.'); setFresh(false); setSaves(0); setKit(n => n + 1); setApps(n => n + 1); } catch (err) { fail(err as Error); } finally { setBusy(false); }
   }
-  return <div className="auth-wrap"><div className="auth-card" style={{ maxWidth: 640 }}><Brand />
-    <div><span className="eyebrow">TU PERFIL</span><h1>Hola, {p.full_name || email}</h1><p>Esta información nos ayuda a elegir ofertas para ti. Puedes cambiarla o borrarla cuando quieras.</p></div>
+  // Sin perfil guardado, el perfil es el primer paso. Después, lo primero es aplicar; el perfil y los avisos quedan plegados.
+  const ready = Boolean(p.consent_at) || saves > 0, bump = () => setApps(n => n + 1);
+  return <div className="sp"><header className="sp-top"><Brand /><nav aria-label="Tu espacio"><a href="/">Oportunidades</a><a href="/?tab=practica">Práctica</a><a href="/?tab=entrevista">Entrevistas</a><a href="/?tab=progreso">Mi progreso</a><button type="button" onClick={onLogout}><LogOut size={14} aria-hidden="true" /> Salir</button></nav></header>
+    <main className="sp-main"><h1>Hola{p.full_name ? `, ${p.full_name.split(' ')[0]}` : ''}</h1>
+    {fresh && <p className="auth-note" role="status">Perfil guardado. Ya puedes aplicar.</p>}
+    {!loaded ? <p className="muted" role="status"><LoaderCircle size={14} className="spin" /> Cargando…</p> : <>
+      {ready && <StudentToday refreshKey={saves + apps} profileHref="#perfil" onPractice={() => { window.location.href = '/?tab=practica'; }} onSent={bump} />}
+      {ready && <ApplyKit email={email} refreshKey={kit} onSaved={bump} />}
+      {ready && <StudentPipeline refreshKey={apps} onLost={onLost} onChanged={() => setSaves(n => n + 1)} />}
+      <div className="sp-folds">
+        {ready && <details data-testid="more-offers"><summary>Más ofertas para ti</summary><Matches refreshKey={saves} onPrepared={bump} onLost={onLost} /></details>}
+        <details id="perfil" ref={profileBox} open={!ready || undefined}><summary>Tu perfil</summary><p className="card-meta">Con esto elegimos ofertas para ti. Puedes cambiarlo o borrarlo cuando quieras.</p>
     <form onSubmit={save}>
       <label htmlFor="sp-name">Nombre<input id="sp-name" maxLength={120} value={p.full_name ?? ''} onChange={e => setP({ ...p, full_name: e.target.value })} autoComplete="name" /></label>
       <label htmlFor="sp-city">Ciudad<input id="sp-city" maxLength={80} value={p.city ?? ''} onChange={e => setP({ ...p, city: e.target.value })} /></label>
@@ -101,19 +116,15 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
       <label className="check-label" style={{ flexDirection: 'row', alignItems: 'flex-start' }}><input type="checkbox" checked={consent} disabled={Boolean(p.consent_at)} onChange={e => setConsent(e.target.checked)} /> <span>Acepto que Women Digital Closer guarde estos datos para recomendarme ofertas y ayudarme a preparar candidaturas. Estos datos no se envían a ninguna empresa ni a modelos de inteligencia artificial; solo viajan a un proveedor de IA si, al pedir ayuda para responder un formulario, marco expresamente esa casilla, y en la sala de práctica para simular la conversación. Puedo corregirlos o borrarlos aquí cuando quiera y retirar este permiso. He leído la <a href="/privacidad" target="_blank" rel="noopener noreferrer">política de privacidad</a> y los <a href="/terminos" target="_blank" rel="noopener noreferrer">términos y condiciones</a>. <em>(Texto provisional, pendiente de revisión legal.)</em></span></label>
       <VoiceConsentBox />
       {error && <div className="alert error" role="alert"><span>{error}</span></div>}
-      {notice && <div className="auth-note" role="status">{notice}</div>}
+      {notice && !fresh && <div className="auth-note" role="status">{notice}</div>}
       <button className="primary" disabled={busy || (!p.consent_at && !consent)}>{busy ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />} Guardar perfil</button>
     </form>
-    <StudentAlerts onLost={onLost} />
-    <StudentReminders onLost={onLost} />
-    <ApplicationForm onLost={onLost} onSaved={() => setApps(n => n + 1)} />
-    <Matches refreshKey={saves} onPrepared={() => setApps(n => n + 1)} onLost={onLost} />
-    <StudentPipeline refreshKey={apps} onLost={onLost} />
-    <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
-      <a href="/">Ver oportunidades</a> · <a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a>
-      <span><button type="button" onClick={() => void erase()} disabled={busy}><Trash2 size={14} /> Borrar mi perfil</button> <button type="button" onClick={onLogout}><LogOut size={14} /> Salir</button></span>
-    </div>
-  </div></div>;
+          <button type="button" className="link-button" onClick={() => void erase()} disabled={busy}><Trash2 size={14} aria-hidden="true" /> Borrar mi perfil</button></details>
+        {ready && <ApplicationForm onLost={onLost} onSaved={() => { setKit(n => n + 1); bump(); }} />}
+        {ready && <details data-testid="notices"><summary>Avisos por email</summary><StudentAlerts onLost={onLost} /><StudentReminders onLost={onLost} /></details>}
+      </div></>}
+      <p className="card-meta"><a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a></p>
+    </main></div>;
 }
 
 export default function StudentPortal() {

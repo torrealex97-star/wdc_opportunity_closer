@@ -2,7 +2,7 @@ import { Check } from 'lucide-react';
 import type { Journey } from '../lib/studentJourney';
 
 // El camino de la alumna, de su perfil a la oferta. Los hitos salen de lo que ha registrado, no de una estimación.
-const TITLES: Record<Journey['milestones'][number]['id'], string> = { profile: 'Empieza por tu perfil.', first: 'Tu primera candidatura está muy cerca.', ten: 'Cada candidatura te acerca a una entrevista.', interview: 'Tu primera entrevista está más cerca.', offer: 'Estás en la recta final.' };
+const TITLES: Record<Journey['milestones'][number]['id'], string> = { profile: 'Empieza por tu perfil.', first: 'Tu primera candidatura está muy cerca.', practice: 'Ensaya una llamada antes de que te contesten.', ten: 'Cada candidatura te acerca a una entrevista.', interview: 'Tu primera entrevista está más cerca.', offer: 'Estás en la recta final.' };
 
 export default function StudentPath({ journey: j }: { journey: Journey }) {
   const current = j.milestones.findIndex(item => !item.done), next = j.milestones[current];

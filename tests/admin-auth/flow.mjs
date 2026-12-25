@@ -444,6 +444,14 @@ await step('candidaturas asistidas: formulario base, borrador, copia, seguimient
   const again = await call('/api/student/applications', { ...A, method: 'POST', body: { offer_id: OK } }); assert.equal(again.status, 200); assert.equal(again.json.created, false); assert.equal(again.json.application.id, app.id);
   assert.equal(state.applications.filter(a => a.offer_ref === OK).length, 1, 'una sola candidatura por oferta');
   const list = await call('/api/student/applications', A); assert.equal(list.json.applications.length, 1); assert.equal(list.json.assisted_only, true);
+  // Un dato suelto: conserva lo demás, rehace el borrador que ella no tocó y respeta el que editó. Un valor que no vale se explica y no borra nada.
+  const field = body => call('/api/student/application-profile', { ...A, method: 'PATCH', body }), coverOf = async () => (await call('/api/student/applications', A)).json.applications[0].cover_message;
+  const one = await field({ key: 'pitch', value: 'Se me da bien escuchar.' }); assert.equal(one.status, 200); assert.equal(one.json.drafts_updated, 1); assert.equal(one.json.profile.phone, put.json.profile.phone); assert.match(await coverOf(), /Se me da bien escuchar\./);
+  const wrong = await field({ key: 'cv_url', value: 'mi cv' }); assert.equal(wrong.status, 422); assert.match(wrong.json.detail, /https/); assert.equal((await call('/api/student/application-profile', A)).json.profile.cv_url, put.json.profile.cv_url);
+  assert.equal((await field({ key: 'autofill_consent', value: true })).status, 422, 'por aquí no se toca el permiso');
+  await call('/api/student/applications', { ...A, method: 'PATCH', body: { id: app.id, cover_message: 'Mi versión' } });
+  assert.equal((await field({ key: 'pitch', value: 'Cierro llamadas high ticket.' })).json.drafts_updated, 0); assert.equal(await coverOf(), 'Mi versión');
+  await call('/api/student/applications', { ...A, method: 'PATCH', body: { id: app.id, cover_message: app.cover_message } });
   // Práctica atada a UNA candidatura: sin sesión no se abre, la de otra alumna tampoco, y el
   // formulario base no se manda sin el permiso que ella ya puede retirar (aquí está retirado).
   const practiceBody = { scenario: 'entrevista-closer', messages: [{ role: 'coach', content: 'Cuéntame por qué te interesa.' }], mode: 'reply' };

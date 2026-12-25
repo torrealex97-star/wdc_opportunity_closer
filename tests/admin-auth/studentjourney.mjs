@@ -14,7 +14,7 @@ const app = (status, applied_at = null) => ({ status, applied_at });
   const empty = journey([], [], false, now);
   assert.deepEqual([empty.week.sent, empty.week.target, empty.sent_total, empty.follow_up], [0, 5, 0, null]);
   assert.deepEqual(empty.week.days.map(d => d.state), ['rest', 'rest', 'rest', 'today', 'ahead', 'ahead', 'ahead']);
-  assert.ok(empty.milestones.every(m => !m.done)); assert.match(empty.milestones[2].detail, /Llevas 0: te faltan 10/);
+  assert.ok(empty.milestones.every(m => !m.done)); assert.match(empty.milestones.find(m => m.id === 'ten').detail, /Llevas 0: te faltan 10/);
   ok('alumna nueva: semana a cero, sin hitos y sin seguimientos');
 }
 {
@@ -24,8 +24,9 @@ const app = (status, applied_at = null) => ({ status, applied_at });
   assert.equal(j.week.sent, 2, 'solo las de esta semana'); assert.equal(j.sent_total, 4, 'el borrador no cuenta');
   assert.deepEqual(j.today, { sent: true, practiced: false, picked: true });
   assert.deepEqual(j.follow_up, { count: 2, days: 5 }, 'cinco días o más sin respuesta; las que tienen entrevista no');
-  assert.deepEqual(j.milestones.map(m => m.done), [true, true, false, true, false]);
-  assert.match(journey([], Array.from({ length: 9 }, () => app('applied', '2026-12-01T09:00:00Z')), true, now).milestones[2].detail, /te falta 1$/);
+  assert.deepEqual(j.milestones.map(m => m.done), [true, true, true, false, true, false]);
+  assert.deepEqual([j.week.practiced, j.week.practice_target], [1, 3], 'las prácticas de la semana, aparte de las candidaturas');
+  assert.match(journey([], Array.from({ length: 9 }, () => app('applied', '2026-12-01T09:00:00Z')), true, now).milestones.find(m => m.id === 'ten').detail, /te falta 1$/);
   ok('semana, pasos de hoy, hitos y seguimientos salen de lo registrado');
 }
 {

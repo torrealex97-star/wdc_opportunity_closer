@@ -24,13 +24,14 @@ const when = (value: string) => {
   return `El ${new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' }).format(new Date(time))}`;
 };
 
-export default function StudentPipeline({ refreshKey, onLost }: { refreshKey: number; onLost: () => void }) {
+export default function StudentPipeline({ refreshKey, onLost, onChanged }: { refreshKey: number; onLost: () => void; onChanged?: () => void }) {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [busyId, setBusyId] = useState('');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [messages, setMessages] = useState<Record<string, string>>({});
+  const [sentId, setSentId] = useState('');
   const { celebration, celebrate, close } = useCelebration();
 
   const load = useCallback(() => {
@@ -60,7 +61,7 @@ export default function StudentPipeline({ refreshKey, onLost }: { refreshKey: nu
         if (response.status === 401 || response.status === 403) onLost();
         throw new Error(typeof detail.detail === 'string' ? detail.detail : 'No se pudo guardar.');
       }
-      setNote(ok);
+      setNote(ok); if (body.status) onChanged?.();
       // La celebración se dispara al REGISTRAR una candidatura enviada, no al abrir el anuncio ni al guardar
       // una nota. El contador sale de sus candidaturas reales; el hito es el siguiente, no una promesa.
       if (body.status === 'applied') {
@@ -69,7 +70,7 @@ export default function StudentPipeline({ refreshKey, onLost }: { refreshKey: nu
           const sent = (data?.applications ?? []).filter(app => (SENT as readonly string[]).includes(app.status)).length + 1;
           const { day, monday } = madridWeek();
           const week = (data?.applications ?? []).filter(app => app.applied_at && day(app.applied_at) >= monday).length + 1;
-          celebrate({ total: sent, week, target: WEEK_GOAL });
+          setSentId(id); celebrate({ total: sent, week, target: WEEK_GOAL });
         }
       }
     } catch (e) { setError((e as Error).message); } finally { setBusyId(''); load(); }
@@ -84,17 +85,18 @@ export default function StudentPipeline({ refreshKey, onLost }: { refreshKey: nu
   if (!data) return <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando tu tablero…</p>;
 
   return <section aria-label="Mi tablero de candidaturas" data-testid="applications">
-    <span className="eyebrow">TU TABLERO</span>
-    <p className="card-meta">Cada oferta avanza de columna cuando TÚ lo sabes: la enviaste, contestaron, te citaron. La app no lee correos ni envía nada por ti.</p>
+    <h2>Tus candidaturas</h2>
+    <p className="card-meta">Muévelas cuando la envíes, te contesten o te citen. La app no lee tu correo ni envía nada por ti.</p>
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     {note && <div className="auth-note" role="status">{note}</div>}
-    {!data.applications.length ? <p className="card-meta">Todavía no hay tarjetas. Prepara una candidatura desde «Ofertas para ti» y aparecerá aquí en «Me interesa».</p>
+    {!data.applications.length ? <p className="card-meta">Todavía no hay tarjetas. Cuando prepares una, aparecerá aquí.</p>
       : <div className="pipeline" data-testid="pipeline">
         {STAGES.map(stage => {
           const cards = data.applications.filter(app => stageOf(app.status).id === stage.id);
+          if (!cards.length) return null; // una columna vacía no dice nada y en el móvil alarga la pantalla
           return <div className="pipeline-column" key={stage.id} data-testid={`stage-${stage.id}`}>
             <header><h3>{stage.title} <span>{cards.length}</span></h3><p>{stage.hint}</p></header>
-            {cards.length === 0 ? <p className="pipeline-empty">—</p> : cards.map(app => {
+            {cards.map(app => {
               // Todos los pasos que acepta el servidor salvo «anuncio abierto» (se marca solo al abrir el
               // enlace y como botón solo añade ruido). Descartada → borrador sigue disponible: recuperar.
               const moves = NEXT[app.status].filter(to => to !== 'opened');
@@ -107,12 +109,12 @@ export default function StudentPipeline({ refreshKey, onLost }: { refreshKey: nu
                 <div className="pipeline-meta"><span className="status">{LABELS[app.status]}</span><span className="pipeline-when">{when(app.updated_at)}</span></div>
                 <div className="pipeline-actions">
                   <a href={app.offer_url} target="_blank" rel="noopener noreferrer" onClick={markOpened}><ExternalLink size={14} /> Anuncio</a>
-                  <a href="/?tab=practica"><MessageSquare size={14} /> Practicar</a>
+                  {app.status !== 'discarded' && app.status !== 'rejected' && <a href={`/?tab=entrevista&candidatura=${app.id}`}><MessageSquare size={14} /> Ensayar entrevista</a>}
                 </div>
                 {!!moves.length && <div className="pipeline-moves">
                   {moves.map(to => <button key={to} data-testid={`outcome-${to}`} disabled={busyId === app.id} onClick={() => void patch(app.id, { status: to }, `${MOVE_LABELS[to]}.`)}>{MOVE_LABELS[to]}</button>)}
                 </div>}
-                <details open>
+                <details>
                   <summary>Mensaje de candidatura</summary>
                   <label htmlFor={`msg-${app.id}`}>Revísalo y cámbialo antes de pegarlo en el formulario
                     <textarea id={`msg-${app.id}`} rows={6} maxLength={3000} value={messages[app.id] ?? ''} onChange={event => setMessages({ ...messages, [app.id]: event.target.value })} />
@@ -139,6 +141,6 @@ export default function StudentPipeline({ refreshKey, onLost }: { refreshKey: nu
       <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 6 }}>{data.copy.map(field => <li key={field.key} style={{ display: 'flex', gap: 8, alignItems: 'baseline', justifyContent: 'space-between' }}>
         <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}><span className="card-meta" style={{ margin: 0 }}>{field.label}: </span>{field.value.length > 120 ? `${field.value.slice(0, 120)}…` : field.value}</span>
         <button onClick={() => void copyIt(field.value, field.label)} aria-label={`Copiar ${field.label}`}><Copy size={14} /></button></li>)}</ul></details>}
-    {celebration && <Celebration {...celebration} onClose={close} />}
+    {celebration && <Celebration {...celebration} applicationId={sentId} onClose={close} />}
   </section>;
 }

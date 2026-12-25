@@ -78,7 +78,7 @@ export async function prepareApplication(userId: string, offerRef: unknown, deps
   if (!student?.consent_at) return { ok: false, status: 422, detail: 'Guarda antes tu perfil y acepta el tratamiento de tus datos.' };
   const existing = (await listApplications(userId))?.rows.find(a => a.offer_ref === offerRef);
   if (existing) return { ok: true, application: existing, created: false };
-  const visible = await (deps.load ?? externalForStudent)({ role: null, market: 'any', days: 30, include_bilingual: student.languages.includes('en'), starred_only: false }).catch(() => []);
+  const visible = await (deps.load ?? externalForStudent)({ role: null, market: 'any', days: 30, include_bilingual: true, starred_only: false }).catch(() => []);
   const opp = (visible as Array<{ id: string; original_title: string; company: string; source_url: string }>).find(o => o.id === offerRef);
   if (!opp) return { ok: false, status: 404, detail: 'Esa oferta ya no está disponible.' };
   const cover = buildCoverMessage(student, app, { title: opp.original_title, company: opp.company });
@@ -90,6 +90,19 @@ export async function prepareApplication(userId: string, offerRef: unknown, deps
     return again ? { ok: true, application: again, created: false } : { ok: false, status: 503, detail: 'No se pudo preparar la candidatura.' };
   }
   return { ok: true, application: rows[0], created: true };
+}
+
+// Al completar sus datos, los borradores que ELLA no ha tocado se rehacen con lo nuevo; uno que editó (aunque sea una coma) se respeta.
+export async function refreshDrafts(userId: string, before: Partial<AppProfile> | null, after: Partial<AppProfile> | null): Promise<number> {
+  const [student, page] = await Promise.all([getProfile(userId), listApplications(userId)]);
+  let done = 0;
+  for (const app of page?.rows ?? []) {
+    if (app.status !== 'draft' && app.status !== 'opened') continue;
+    const offer = { title: app.offer_title, company: app.offer_company }, next = buildCoverMessage(student, after, offer);
+    if (app.cover_message !== buildCoverMessage(student, before, offer) || next === app.cover_message) continue;
+    if ((await updateApplication(userId, app.id, { cover_message: next })).ok) done++;
+  }
+  return done;
 }
 
 export type UpdateResult = { ok: true; application: Application } | { ok: false; status: number; detail: string };
