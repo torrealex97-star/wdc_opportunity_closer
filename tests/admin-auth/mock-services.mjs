@@ -331,6 +331,7 @@ export function startMocks({ authPort, enginePort }) {
       state.profiles ??= new Map(); const q = Object.fromEntries(url.searchParams); const uid = q.user_id?.slice(3);
       if (req.method === 'POST') { const row = { ...state.profiles.get(body.user_id), ...body }; state.profiles.set(body.user_id, row); return send(res, 201, [row]); }
       if (req.method === 'DELETE') { state.profiles.delete(uid); return send(res, 204, {}); }
+      if (!uid) return send(res, 200, [...state.profiles.values()].slice(Number(q.offset) || 0));
       return send(res, 200, state.profiles.has(uid) ? [state.profiles.get(uid)] : []);
     }
     if (url.pathname === '/rest/v1/b2b_leads') {

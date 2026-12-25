@@ -42,6 +42,28 @@ const openRoom = async (page: import('@playwright/test').Page, tab = 'Closer · 
   await page.getByRole('tab', { name: tab }).click();
 };
 
+// Si la nota no se puede guardar, se reintenta y se dice: antes se perdía en silencio y la alumna no la veía en su progreso.
+for (const [name, fails] of [['un corte momentáneo se reintenta y no avisa', 1], ['si no hay forma de guardarla, se avisa', 9]] as const) {
+  test(`guardar la práctica en el progreso: ${name}`, async ({ page }) => {
+    let tries = 0;
+    await page.route('**/api/backend/opportunities/search', emptyCatalog);
+    await page.route('**/api/student/activity', route => { tries += 1; return route.fulfill(tries <= fails ? { status: 503, json: {} } : { status: 201, json: { ok: true } }); });
+    await page.route('**/api/practice', route => route.fulfill({ json: route.request().method() === 'GET' ? { labels: {} } : route.request().postDataJSON().mode === 'debrief' ? { debrief } : { reply: 'Cuéntame más.' } }));
+    await page.goto('/');
+    await openRoom(page);
+    await page.locator('.practice-card').first().getByRole('button', { name: 'Practicar' }).click();
+    for (const [i, text] of ['Hola Marta, te llamo por los seguimientos.', 'Me interesa entender cómo los gestionáis'].entries()) {
+      await page.getByLabel('Tu respuesta').fill(text);
+      await page.getByRole('button', { name: 'Enviar respuesta' }).click();
+      await expect(page.getByText('Cuéntame más.')).toHaveCount(i + 1);
+    }
+    await page.getByRole('button', { name: 'Terminar y ver feedback' }).click();
+    await expect(page.getByRole('heading', { name: 'Qué ha funcionado y qué pulir.' })).toBeVisible();
+    await expect.poll(() => tries).toBe(2);
+    await expect(page.getByText('no se pudo guardar en «Mi progreso»')).toHaveCount(fails > 1 ? 1 : 0);
+  });
+}
+
 test('la sala de AI roleplay abre sin código, conversa y devuelve feedback con ejes y señales', async ({ page }) => {
   const calls: Record<string, unknown>[] = [];
   const activity: Record<string, unknown>[] = [];

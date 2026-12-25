@@ -323,7 +323,8 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       setDebrief(data.debrief);
       setView('debrief');
       // Alimenta «Mi progreso» (solo con sesión; sin ella la práctica sigue igual). Se guarda la nota y la de cada eje, no el texto.
-      if (typeof data.debrief.score === 'number') void logActivity({ kind: 'practice', ref: scenario.id, score: Math.max(0, Math.min(100, Math.round(data.debrief.score))), detail: { mode: usedVoice.current ? 'voz' : 'texto', duration_s: Math.min(7200, Math.max(1, Math.round((Date.now() - startedAt) / 1000))), axes: Object.fromEntries((data.debrief.axes ?? []).map(axis => [axis.id, Math.max(0, Math.min(100, Math.round(axis.score)))])) } });
+      if (typeof data.debrief.score === 'number') void logActivity({ kind: 'practice', ref: scenario.id, score: Math.max(0, Math.min(100, Math.round(data.debrief.score))), detail: { mode: usedVoice.current ? 'voz' : 'texto', duration_s: Math.min(7200, Math.max(1, Math.round((Date.now() - startedAt) / 1000))), axes: Object.fromEntries((data.debrief.axes ?? []).map(axis => [axis.id, Math.max(0, Math.min(100, Math.round(axis.score)))])) } })
+        .then(log => { if (!log.saved && ![401, 403].includes(log.status)) setError('Tu nota está aquí, pero no se pudo guardar en «Mi progreso».'); });
       saveHistory([{ id: crypto.randomUUID?.() ?? String(Date.now()), scenarioId: scenario.id, title: scenario.title, startedAt, turns: studentTurns, debrief: data.debrief }, ...history]);
     } catch (exception) {
       setError((exception as Error).message);
@@ -409,6 +410,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       <span className="eyebrow">FEEDBACK DE PRÁCTICA</span>
       <h1>Qué ha funcionado y qué pulir.</h1>
       <p className="practice-summary">{debrief.summary}</p>
+      {error && <p className="practice-error" role="alert"><CircleAlert size={15} />{error}</p>}
       {offerSession && <p className="card-meta">Práctica de tu candidatura: {offerSession.title}{offerSession.company ? ` · ${offerSession.company}` : ''}.</p>}
       {typeof debrief.score === 'number' && debrief.axes?.length ? <div className="practice-score">
         <div className="practice-score-total" data-band={band(debrief.score)}>

@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { withCookies } from '../../../../lib/adminAuth';
 import { authenticateStudent } from '../../../../lib/studentAuth';
-import { studentByEmail } from '../../../../lib/students';
+import { getProfile, studentByEmail } from '../../../../lib/students';
+import { journey } from '../../../../lib/studentJourney';
 import { listApplications } from '../../../../lib/applications';
 import { periodDays, readActivity, summarize } from '../../../../lib/studentActivity';
 import { directReview, idleNudge, sentThisWeek, weeklyGoals } from '../../../../lib/studentRetention';
@@ -23,10 +24,12 @@ export async function GET(request: NextRequest) {
   if (!read) return reply({ detail: 'No se pudo cargar tu progreso ahora mismo.' }, 503);
   // Candidaturas: si no se pueden leer se declara (`applications: null`), no se cuentan como cero. Si la lectura
   // llegó al tope se dice (`applications_truncated`) en vez de presentar cifras y XP cortos como exactos.
-  const appPage = await listApplications(auth.student.user_id).catch(() => null);
+  const [appPage, profile] = await Promise.all([listApplications(auth.student.user_id).catch(() => null), getProfile(auth.student.user_id).catch(() => null)]);
   const apps = appPage?.rows ?? null;
   const statuses = apps ? apps.map(app => app.status) : null;
   return reply({
+    // Camino diario y semanal: sin candidaturas legibles no hay camino (`null`), no uno a cero.
+    journey: apps ? journey(read.rows, apps, Boolean(profile?.consent_at && profile.target_roles.length)) : null,
     progress: summarize(read.rows, days, new Date(), read.truncated),
     metrics: { xp: xpAndLevel(read.rows, statuses), mastery: masteryByScenario(read.rows), applications: statuses ? applicationFunnel(statuses) : null, applications_truncated: appPage?.truncated ?? null },
     retention: { nudge: idleNudge(read.rows), review: directReview(read.rows), goals: weeklyGoals(read.rows, apps && !appPage?.truncated ? sentThisWeek(apps) : null) },

@@ -7,6 +7,7 @@ import { authenticateStudent, clearStudentCookies, STUDENT_ACCESS, studentCookie
 import { normalizeEmail, passwordLogin, signOut } from '../../../../lib/supabaseAuth';
 import { linkStudent, studentByEmail } from '../../../../lib/students';
 import { recordActivity } from '../../../../lib/studentActivity';
+import { recordVisit } from '../../../../lib/studentVisit';
 import { getReminderPref } from '../../../../lib/emailFlowStore';
 import { quoteSeedFor } from '../../../../lib/dailyQuote';
 
@@ -17,7 +18,7 @@ const noStore = { 'Cache-Control': 'no-store' };
 export async function GET(request: NextRequest) {
   if (!studentSessionAvailable()) return Response.json({ configured: false, authenticated: false }, { headers: noStore });
   const auth = await authenticateStudent(request);
-  const pref = auth.ok ? await getReminderPref(auth.student.user_id).catch(() => null) : null;
+  const [pref] = auth.ok ? await Promise.all([getReminderPref(auth.student.user_id).catch(() => null), recordVisit(auth.student.email)]) : [null];
   // `quoteSeed` es la semilla de la frase diaria derivada de la cuenta: permite que la misma alumna vea
   // la misma frase en cualquier navegador sin enviar su identificador. Sin sesión se omite y la vista usa la fija.
   return withCookies(Response.json(auth.ok

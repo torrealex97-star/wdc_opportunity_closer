@@ -4,6 +4,7 @@ import { authenticateStudent } from '../../../../lib/studentAuth';
 import { eraseAppProfile } from '../../../../lib/applicationProfile';
 import { eraseApplications } from '../../../../lib/applications';
 import { eraseProfile, getProfile, saveProfile, sanitizeProfile, CONSENT_VERSION } from '../../../../lib/students';
+import { recordVisit } from '../../../../lib/studentVisit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -20,7 +21,8 @@ const reply = (auth: { setCookies: string[] }, body: unknown, status = 200) => w
 export async function GET(request: NextRequest) {
   const { auth, error } = await gate(request, false);
   if (error) return error;
-  return reply(auth!, { email: auth!.student.email, profile: await getProfile(auth!.student.user_id), consent_version: CONSENT_VERSION });
+  const [profile] = await Promise.all([getProfile(auth!.student.user_id), recordVisit(auth!.student.email)]);
+  return reply(auth!, { email: auth!.student.email, profile, consent_version: CONSENT_VERSION });
 }
 
 export async function PUT(request: NextRequest) {

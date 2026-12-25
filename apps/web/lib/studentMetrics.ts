@@ -1,5 +1,6 @@
 import { EXAM_PASS } from '../components/trainingCheck';
 import { REVIEW_REFS } from '../components/trainingRefs';
+import { APPLIED_XP } from './applicationStages';
 import { madridDay, reviewPassed } from './studentActivity';
 import type { ActivityRow } from './studentActivity';
 
@@ -8,7 +9,7 @@ import type { ActivityRow } from './studentActivity';
 export const XP = { session: 5, module: 20, examPassed: 100, practice: 10, practicesPerDay: 3 } as const;
 // XP por candidatura según hasta dónde ha llegado (declarado por la alumna): enviarla ya cuenta; una respuesta, aunque sea un
 // rechazo, cuenta más (no se penaliza que digan que no).
-export const APP_XP: Record<string, number> = { applied: 15, responded: 40, interview: 90, offer: 190, rejected: 40 };
+export const APP_XP: Record<string, number> = { applied: APPLIED_XP, responded: 40, interview: 90, offer: 190, rejected: 40 };
 export const LEVEL_FLOORS = [0, 100, 250, 500, 900, 1400, 2000, 3000] as const;
 
 export type XpPart = { id: string; label: string; xp: number };

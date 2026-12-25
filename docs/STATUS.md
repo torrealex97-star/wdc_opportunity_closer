@@ -1,3 +1,12 @@
+## Rediseño, lote 2: día de la alumna, tablero de Alumnas y registro de entradas — 2026-12-25
+
+- **Petición del propietario**: «Ahora sí avanza con todo», «asegúrate de que cada función y cada tracker funcione» y dejar «Oportunidades» como estaba. Detalle en `docs/diseno/cambios/lote-2-alumnas.md`.
+- **Lote 1** (*verified*): PR #302 fusionada (`8de6489`); «Web deploy» publicó el Worker y su paso «Comprobar el dominio real» salió verde.
+- **Medido en la base real, solo lectura** (*verified*): 3 de 6 alumnas activas tienen sesión renovada en un día posterior a su última entrada anotada; 0 prácticas y 0 candidaturas enviadas registradas; 0 envíos sin fecha.
+- **Cambios** (*tested*): `recordVisit` (una entrada por día de Madrid), reintento y aviso al guardar una práctica, `lib/studentJourney.ts`, `GET /api/admin/students/board` y las pantallas.
+- **Pruebas** (*tested*, servicios simulados): `flow.mjs` 68/68, `ui.mjs` 33/33 con el recorrido completo de una candidatura, `interactive.mjs` completo, 147 pruebas sueltas de `run.sh`, `pipeline.spec.ts` y `practice.spec.ts`, tipos, build y diseño. Sin desborde a 1440, 1280, 1024 y 390 px.
+- **Límites**: sin comprobar con una cuenta real; Python sin ejecutar en local (no se tocó).
+
 ## Rediseño, lote 1: Resumen y Resultados por fuente — 2026-12-25
 
 - **Petición del propietario**: «Sí, empieza a programar Resumen y Resultados por fuente», según el diseño v4 aprobado. Detalle en `docs/diseno/cambios/lote-1-resumen-y-resultados.md`.

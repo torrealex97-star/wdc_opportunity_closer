@@ -13,7 +13,8 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 page.on('dialog', d => d.accept());
 const results = [];
 // Navegación por sección: el panel tiene cuatro módulos con pestañas y cada sección conserva su enlace (#quick, #sources…).
-const openTab = (page, id) => page.evaluate(h => { if (location.hash !== `#${h}`) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); }, id);
+// Primero el menú: cambiar el hash antes de que el panel arranque lo pisa el router (rojo intermitente tras `reload`).
+const openTab = async (page, id) => { await page.locator('nav button').first().waitFor({ state: 'attached' }); return page.evaluate(h => { if (location.hash !== `#${h}`) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); }, id); };
 const step = async (name, fn) => { try { await fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, String(e.message).split('\n').slice(0, 4).join(' | ')]); } };
 const squash = text => String(text).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -597,10 +598,12 @@ await step('Formulario de empleadores (público, móvil): un envío vacío expli
   assert.deepEqual(problems, [], `errores en la página: ${problems.join(' | ')}`); await ctx.close();
 });
 await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su perfil con consentimiento y el enlace de su vídeo', async () => {
-  await page.getByRole('button', { name: 'Alumnas' }).click(); await page.getByRole('heading', { name: 'Alumnas con acceso.' }).waitFor();
+  await page.getByRole('button', { name: 'Alumnas' }).click(); await page.getByRole('heading', { name: 'Alumnas', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Avisos', exact: true }).click();
   await page.getByTestId('alerts-panel').waitFor(); assert.match(await page.getByTestId('alerts-panel').innerText(), /alumnas con consentimiento/); assert.match(await page.getByTestId('alerts-state').innerText(), /Falta la clave de Resend|Activos/);
+  await page.getByRole('button', { name: 'Tablero' }).click(); await page.getByRole('button', { name: 'Añadir', exact: true }).click();
   await page.getByLabel('Invitar a una alumna').fill('lucia@alumna.dev'); await page.getByRole('button', { name: 'Enviar invitación' }).click();
-  await page.getByText('Invitación enviada a lucia@alumna.dev.').waitFor(); await page.getByText('lucia@alumna.dev').first().waitFor();
+  await page.getByText('Invitación enviada a lucia@alumna.dev.').waitFor(); await page.getByTestId('board-new').getByText('lucia', { exact: true }).waitFor();
   const alumnaCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['clipboard-read', 'clipboard-write'] }); // otro navegador: sin la sesión del panel
   const alumna = await alumnaCtx.newPage();
   const token = state.recoverTokens.get('lucia@alumna.dev'); assert.ok(token);
@@ -684,6 +687,30 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   await alumna.getByText('Ver como tabla').click(); assert.equal(await alumna.locator('.progress-card details tbody tr').count(), 6, 'seis semanas en la tabla alternativa');
   assert.ok(await alumna.getByRole('img', { name: /Nota media semanal de prácticas/ }).isVisible());
   assert.ok(await alumna.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal en móvil con progreso');
+  // «Tu día», en Mi progreso, dice un solo paso. Ya aplicó y practicó hoy, así que se lo reconoce; la semana y el camino salen de lo registrado.
+  const path = await alumna.getByTestId('student-path').innerText(); assert.match(path, /Perfil listo\s*Hecho/); assert.match(path, /Primera candidatura\s*Hecha/); assert.match(path, /Llevas 1: te faltan 9/);
+  const day = alumna.getByTestId('today'); await day.waitFor();
+  assert.match(await day.innerText(), /Por hoy, hecho/); assert.match(await day.innerText(), /1 de 5 candidaturas esta semana/);
+  assert.ok(await alumna.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'su día, sin scroll horizontal en móvil');
+  // Recorrido completo del contador: una candidatura enviada desde «Tu día» debe sumar en TODOS los sitios donde se cuenta.
+  const xpBefore = Number((await alumna.getByTestId('level').innerText()).match(/· ([\d.]+) XP/)[1].replace('.', ''));
+  state.external.set('ui|2', { ...state.external.get('ui|1'), id: '00000000-0000-4000-8000-000000000098', external_id: '2', title: 'Closer de formación en remoto', company: 'Omega', url: 'https://jobs.example.com/ui2' });
+  await alumna.reload(); await alumna.getByRole('button', { name: 'Mi progreso' }).click(); await day.getByRole('button', { name: 'Preparar mi candidatura' }).click();
+  const [ad] = await Promise.all([alumnaCtx.waitForEvent('page'), day.getByRole('link', { name: /abrir el anuncio/ }).click()]); await ad.close();
+  assert.equal(state.applications.length, 2); await day.getByRole('button', { name: 'Ya la he enviado' }).click();
+  const party = alumna.locator('.celebration-card'); await party.waitFor(); assert.match(await party.innerText(), /2\s*de 5[\s\S]*Te faltan 3[\s\S]*\+15 puntos[\s\S]*Enviadas en total\s*2/); await party.getByRole('button', { name: 'Ahora no' }).click();
+  await alumna.getByText('Llevas 2: te faltan 8').waitFor(); await day.getByText('2 de 5 candidaturas esta semana').waitFor(); assert.match(await alumna.getByTestId('this-week').innerText(), /Enviar 5 candidaturas · 2\/5/);
+  assert.equal(Number((await alumna.getByTestId('level').innerText()).match(/· ([\d.]+) XP/)[1].replace('.', '')), xpBefore + 15, 'los puntos anunciados son los que suma');
+  const insights = await page.evaluate(() => fetch('/api/admin/insights').then(r => r.json())); assert.equal(insights.apps.length, 2, 'el Resumen del panel también la cuenta');
+  // «Oportunidades» sigue igual (petición del propietario): frase, buscador, radar y ofertas, sin nada nuevo encima.
+  await alumna.getByRole('button', { name: 'Oportunidades', exact: true }).click(); await alumna.locator('.student-radar').waitFor();
+  assert.equal(await alumna.getByTestId('today').count(), 0, 'Oportunidades no lleva «Tu día»');
+  // Tablero: la alumna está en su paso, con su semana; la ficha lo detalla y filtra sin perderla.
+  await page.getByRole('button', { name: 'Actualizar', exact: true }).click();
+  const applying = page.getByTestId('board-applying'); await applying.getByText('lucia', { exact: true }).click(); assert.match(await applying.innerText(), /Ya le responden[\s\S]*2 de 5/);
+  assert.match(await page.getByTestId('student-detail').innerText(), /Enviadas en total\s*2[\s\S]*Prácticas en 30 días\s*1[\s\S]*Última actividad\s*Hoy/);
+  await page.getByRole('button', { name: 'Gráficos', exact: true }).click(); await page.getByRole('button', { name: /Ya le responden/ }).click(); assert.equal(await page.getByLabel('Qué le pasa', { exact: true }).inputValue(), 'answered', 'tocar una barra filtra');
+  await page.getByRole('button', { name: 'Quitar filtros' }).click(); await page.getByRole('button', { name: 'Formación', exact: true }).click();
   await Promise.all([page.waitForResponse(r => r.url().includes('/api/admin/students?days=7') && r.ok()), page.getByRole('button', { name: 'Últimos 7 días' }).click()]);
   const board = page.getByTestId('coordinator'); await board.waitFor();
   assert.match(await board.innerText(), /Han practicado\s*\d+ · \d+ %/); assert.ok(await board.getByRole('img', { name: /Actividad de las alumnas en 7 días/ }).isVisible());
@@ -691,7 +718,7 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   assert.match(await board.innerText(), /Hace falta que al menos 5 alumnas/, 'con una sola alumna no hay distribución de notas');
   await board.getByTestId('followup').waitFor(); assert.match(await board.getByTestId('followup').innerText(), /Pendientes de acompañar|por acompañar/, 'la tarjeta de acompañamiento existe');
   assert.match(await board.getByTestId('retention').innerText(), /Elige 30 o 90 días/, 'con 7 días no se mide la retención');
-  assert.match(await board.innerText(), /Respuesta de las empresas[\s\S]*Tasa de respuesta\s*100 %/); await board.getByTestId('refer').waitFor();
+  assert.match(await board.innerText(), /Respuesta de las empresas[\s\S]*Tasa de respuesta\s*50 %/); await board.getByTestId('refer').waitFor();
   await board.getByTestId('placement-gap').waitFor(); assert.match(await board.getByTestId('placement-gap').innerText(), /No se mide todavía/);
   if (process.env.SHOT3) await board.screenshot({ path: process.env.SHOT3 });
   assert.match(await board.getByRole('heading', { level: 2 }).first().innerText(), /\d+ de \d+ han practicado/, 'el titular dice la conclusión');
