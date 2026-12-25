@@ -9,8 +9,10 @@ Complementa `data-visualization-pro` (teoría: qué gráfico, percepción, color
 
 ## 0. Antes de empezar
 1. Lee `docs/DESIGN.md` y los tokens de `apps/web/app/globals.css`. **Cero colores hex fuera de `:root`** (hoy hay 0; se comprueba con `node scripts/check-design.mjs`).
-2. Reutiliza lo que ya existe: `stat-strip` (KPIs), `data-table`/`table-wrap`, `status ok|bad`, `card-meta`, `empty`, `search-panel`, `role="progressbar"` (gasto Apify). Orden: REUSE → EXTEND → EXTRACT → CREATE.
-3. Pregúntate qué decisión toma la persona con este panel. Si no hay decisión, no es un dashboard: es relleno ("evitar dashboard de métricas vacías", DESIGN.md).
+2. **Piezas compartidas del rediseño (úsalas antes que nada):** `components/charts.tsx` → `Kpi`, `Change`, `Spark`, `Panel`, `Legend`, `Note`, `Bars`, `Rows` (barras que filtran al tocarlas), `Meter`, `Gauge`, `SpendLine`, `Segment`, `DimFilters`; estilos `pn-*`. Ejemplos vivos: Resumen, Resultados por fuente, Alumnas y Panel de fuentes. Los formatos salen solo de `lib/fmt.ts`.
+   Además existe: `stat-strip` (KPIs), `data-table`/`table-wrap`, `status ok|bad`, `card-meta`, `empty`, `search-panel`, `role="progressbar"` (gasto Apify). Orden: REUSE → EXTEND → EXTRACT → CREATE.
+3. Lee «Paneles de administración» en `docs/DESIGN.md` y la fila de la pantalla en `docs/diseno/datos-por-pantalla.md`: ahí está la pregunta que responde y sus datos.
+4. Pregúntate qué decisión toma la persona con este panel. Si no hay decisión, no es un dashboard: es relleno ("evitar dashboard de métricas vacías", DESIGN.md).
 
 ## 1. Honestidad de los datos (lo primero, por encima de lo estético)
 - **Un hueco no es un cero.** "Fuente caída", "sin configurar" y "0 filas" se pintan distinto. Sin dato: **«—»** y la causa ("no se mide", "sin clave"). Ejemplos ya hechos: coste por oferta buena = «—», minutos de revisión = «no se miden».
@@ -62,7 +64,10 @@ Reglas: eje en 0 para barras; ejes truncados solo si se indica; etiquetado direc
 2. Typecheck y build; prueba de interfaz que abra el panel y compruebe su contenido real (no solo que compile: un gráfico puede no montarse por datos condicionales).
 3. Comprobación visual a 1280 px y 390 px; revisar estados vacío/error/parcial con datos simulados.
 4. Contraste de cualquier color nuevo contra `paper`, `sheet` e `inset` (≥ 4,5 texto, ≥ 3 marcas).
-5. Anota en `docs/STATUS.md` qué se probó (simulado) y qué se verificó (real).
+5. Las decisiones de la pantalla (estados, orden, recomendación) van en un módulo puro de `lib/` con su prueba, no dentro del componente (ejemplo: `lib/sourceBoard.ts` y `tests/admin-auth/sourceboard.mjs`).
+6. Capturas con datos inventados a 1440, 1024 y 390 px, y ficha corta del lote en `docs/diseno/cambios/`.
+7. Si el propietario corrige algo, la regla nueva se escribe en `docs/DESIGN.md` en la misma PR.
+8. Anota en `docs/STATUS.md` qué se probó (simulado) y qué se verificó (real).
 
 ## 7. Qué NO hacer
 Tartas > 5 porciones · 3D · eje truncado sin avisar · rainbow · semáforo rojo/verde sin texto · tarjetas de funcionalidades futuras · números sin periodo · mezclar «sin dato» con 0 · decorar con datos inventados · copiar el estilo oscuro/Recharts de otros proyectos (aquí la dirección es papel y tinta, `docs/DESIGN.md`).

@@ -31,11 +31,15 @@ export const QUERIES = ['closer de ventas', 'cerrador de ventas', 'setter de ven
 
 // ---- token de la clave de Apify y del webhook ----
 export const apifyToken = () => getSecret('apify');
-const webhookSecret = () => process.env.APIFY_WEBHOOK_SECRET ?? process.env.CRON_SECRET ?? process.env.INGEST_TOKEN ?? '';
-export const webhookToken = () => webhookSecret() ? createHmac('sha256', webhookSecret()).update('apify-webhook').digest('hex') : '';
-export function webhookTokenValid(given: string) {
-  const expected = webhookToken(); const a = Buffer.from(given), b = Buffer.from(expected);
-  return Boolean(expected) && a.length === b.length && timingSafeEqual(a, b);
+// Los avisos llegan siempre al dominio público (Cloudflare), pero las búsquedas diarias las lanza el despliegue de Vercel, que tiene otro
+// CRON_SECRET: con esa firma el aviso se rechazaba y los resultados esperaban horas a la siguiente pasada (medido el 25-dic). Se firma
+// con la clave de Apify guardada en la base, la misma para los dos; la firma del entorno se sigue aceptando para lo ya lanzado.
+const envSecret = () => process.env.APIFY_WEBHOOK_SECRET ?? process.env.CRON_SECRET ?? process.env.INGEST_TOKEN ?? '';
+const signed = (secret: string) => secret ? createHmac('sha256', secret).update('apify-webhook').digest('hex') : '';
+export const webhookToken = async () => signed(await apifyToken() || envSecret());
+export async function webhookTokenValid(given: string) {
+  const a = Buffer.from(given), same = (token: string) => { const b = Buffer.from(token); return Boolean(token) && a.length === b.length && timingSafeEqual(a, b); };
+  return same(signed(envSecret())) || same(await webhookToken());
 }
 
 const api = (path: string, token: string, init: RequestInit = {}) => fetch(`${base()}${path}`, { cache: 'no-store', signal: AbortSignal.timeout(25000), ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers as Record<string, string>) } });
@@ -194,6 +198,13 @@ export async function listRuns(limit = 15): Promise<RunRow[] | null> {
   const r = await serviceRest(`apify_runs?org_id=eq.${ORG}&select=*&order=started_at.desc&limit=${limit}`); const rows = r.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows : null;
 }
 
+/** Ejecuciones sin cerrar, sean de cuando sean: mirando solo las últimas, una antigua se quedaba abierta y reservando saldo para siempre. */
+async function openRuns(): Promise<RunRow[] | null> {
+  const r = await serviceRest(`apify_runs?org_id=eq.${ORG}&finished_at=is.null&status=in.(RUNNING,SUCCEEDED)&select=*&order=started_at.desc&limit=100`);
+  const rows = r.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows : null;
+}
+const DAY_MS = 86_400_000;
+
 export type StartResult = { ok: true; run_id: string } | { ok: false; error: string };
 // Tope duro de gasto por ejecución que se le pide a Apify (`maxTotalChargeUsd`): vale para actores de pago por evento/resultado.
 /** Opciones fijas por actor que la entrada adaptada no deduce del esquema. Talent: sin `includeDetails` devuelve una referencia en vez de la
@@ -242,7 +253,8 @@ export async function startRun(actor: ActorRow, by: string, publicBase: string, 
   }
   input = { ...input, ...inputExtrasFor(actor.actor) };
   const params = new URLSearchParams({ memory: String(actor.memory_mb), timeout: String(actor.timeout_s), maxItems: String(actor.max_items), maxTotalChargeUsd: String(opts.maxChargeUsd ?? RUN_CAP_USD) });
-  const hook = webhookToken() ? Buffer.from(JSON.stringify([{ eventTypes: ['ACTOR.RUN.SUCCEEDED', 'ACTOR.RUN.FAILED', 'ACTOR.RUN.TIMED_OUT', 'ACTOR.RUN.ABORTED'], requestUrl: `${publicBase}/api/apify/webhook?t=${webhookToken()}` }])).toString('base64') : '';
+  const hookToken = await webhookToken();
+  const hook = hookToken ? Buffer.from(JSON.stringify([{ eventTypes: ['ACTOR.RUN.SUCCEEDED', 'ACTOR.RUN.FAILED', 'ACTOR.RUN.TIMED_OUT', 'ACTOR.RUN.ABORTED'], requestUrl: `${publicBase}/api/apify/webhook?t=${hookToken}` }])).toString('base64') : '';
   if (hook) params.set('webhooks', hook);
   const response = await api(`/v2/acts/${actorPath(actor.actor)}/runs?${params}`, token, { method: 'POST', body: JSON.stringify(input) });
   if (!response.ok) return { ok: false, error: apifyRejection(response.status, await response.json().catch(() => null)) };
@@ -313,12 +325,18 @@ export async function newOffersSince(source: string, since: string): Promise<num
 export async function harvestRun(run: RunRow, actor: ActorRow, budgetMs = 40000): Promise<{ status: string; harvested: number; done: boolean; error?: string }> {
   // Se recoge con la cuenta que la pagó, aunque el portal haya cambiado de cuenta después.
   const token = run.account_id ? await accountToken(run.account_id) : await apifyToken(); if (!token) return { status: run.status, harvested: run.harvested, done: false, error: 'Sin clave de Apify.' };
-  const info = await api(`/v2/actor-runs/${run.run_id}`, token); if (!info.ok) return { status: run.status, harvested: run.harvested, done: false, error: `HTTP ${info.status}` };
-  const data = (await info.json().catch(() => ({}))).data as { status?: string; statusMessage?: string; defaultDatasetId?: string; usageTotalUsd?: number } | undefined; const status = data?.status ?? run.status;
+  const info = await api(`/v2/actor-runs/${run.run_id}`, token);
   const patch = async (body: Record<string, unknown>) => (await serviceRest(`apify_runs?run_id=eq.${encodeURIComponent(run.run_id)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(body) }).catch(() => null))?.ok === true;
+  // Apify borra las búsquedas antiguas: pasada una semana, un 404 no se va a arreglar. Se cierra diciéndolo y con el coste desconocido.
+  if (info.status === 404 && Date.now() - Date.parse(run.started_at) > 7 * DAY_MS) {
+    const error = 'Apify ya no conserva esta búsqueda: no se pudieron recoger sus resultados ni saber su coste.';
+    return { status: 'ABORTED', harvested: run.harvested, done: await patch({ status: 'ABORTED', finished_at: new Date().toISOString(), error }), error };
+  }
+  if (!info.ok) return { status: run.status, harvested: run.harvested, done: false, error: `HTTP ${info.status}` };
+  const data = (await info.json().catch(() => ({}))).data as { status?: string; statusMessage?: string; defaultDatasetId?: string; usageTotalUsd?: number } | undefined; const status = data?.status ?? run.status;
   if (FAILED.has(status)) { await patch({ status, finished_at: new Date().toISOString(), cost_usd: data?.usageTotalUsd ?? null, error: failureText(status, data?.statusMessage) }); return { status, harvested: run.harvested, done: true, error: status }; }
   if (!DONE.has(status)) return { status, harvested: run.harvested, done: false };
-  const dataset = run.dataset_id ?? data?.defaultDatasetId; if (!dataset) { await patch({ status, error: 'Sin dataset.' }); return { status, harvested: run.harvested, done: true, error: 'Sin dataset' }; }
+  const dataset = run.dataset_id ?? data?.defaultDatasetId; if (!dataset) { await patch({ status, finished_at: new Date().toISOString(), cost_usd: data?.usageTotalUsd ?? null, error: 'Sin dataset.' }); return { status, harvested: run.harvested, done: true, error: 'Sin dataset' }; }
   const started = Date.now(); let offset = run.harvested, harvested = run.harvested, finished = false, kept = 0, sampleKeys = '';
   while (Date.now() - started < budgetMs) {
     const page = await api(`/v2/datasets/${dataset}/items?clean=true&format=json&offset=${offset}&limit=${MAX_CANDIDATES}`, token);
@@ -364,13 +382,14 @@ export const failureText = (status: string, message?: string | null) => {
 export type HarvestResult = { status: string; harvested: number; done: boolean; error?: string };
 export type AfterHarvest = (run: RunRow, actor: ActorRow, result: HarvestResult) => Promise<unknown>;
 export async function harvestPending(budgetMs = 40000, after?: AfterHarvest): Promise<Array<{ run_id: string; status: string; harvested: number; done: boolean; error?: string; recovery?: unknown }>> {
-  const [runs, actors] = await Promise.all([listRuns(30), listActors()]); const out = []; const started = Date.now();
-  for (const run of (runs ?? []).filter(r => r.status === 'RUNNING' || (r.status === 'SUCCEEDED' && !r.finished_at))) {
+  const [runs, actors] = await Promise.all([openRuns(), listActors()]); const out = []; const started = Date.now();
+  for (const run of runs ?? []) {
     const actor = actors?.find(a => a.id === run.actor_id); if (!actor) continue;
     const left = budgetMs - (Date.now() - started); if (left < 3000) break;
     const result = await harvestRun(run, actor, left);
     // Gancho de recuperación: si la ejecución terminó mal o sin ofertas, quien llama puede lanzar un buscador alternativo.
-    const recovery = after && result.done ? await after(run, actor, result).catch(() => undefined) : undefined;
+    // Solo para lo del último día: cerrar una búsqueda antigua no debe gastar en otra nueva.
+    const recovery = after && result.done && Date.now() - Date.parse(run.started_at) < DAY_MS ? await after(run, actor, result).catch(() => undefined) : undefined;
     out.push({ run_id: run.run_id, ...result, ...(recovery ? { recovery } : {}) });
   }
   return out;

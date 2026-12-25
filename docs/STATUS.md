@@ -1,8 +1,17 @@
+## Resultados de Apify que tardaban horas — 2026-12-25
+
+- **Causa** (*verified* en la base, 30 días): las búsquedas que lanza una persona desde el panel se recogieron en minutos (10 de 10); de las 251 lanzadas por el proceso diario y sus repuestos, 80 tardaron más de 10 minutos y 7 seguían abiertas. El proceso corre en Vercel y firmaba el aviso con su `CRON_SECRET`; el aviso llega a Cloudflare, que tiene otro, y se rechazaba. Este último paso es *inspected*: no hay registros del rechazo.
+- **Arreglo** (*tested*): el aviso se firma con la clave de Apify guardada en la base, común a los dos; la firma anterior se sigue aceptando.
+- **Segundo fallo**: la recogida solo miraba las 30 últimas búsquedas; tres antiguas (24-nov y 16-dic) seguían abiertas, y las dos de diciembre reservaban 1 US$ cada una. Ahora se leen todas las abiertas; si Apify ya la borró (más de 7 días), se cierra con el coste desconocido. Cerrar lo antiguo no lanza repuestos.
+- **Dato corregido**: el tope real de la cuenta principal es de 15 US$ (`paid_budget`), no 5.
+- **Pruebas** (*tested*): `flow.mjs` 70/70, `ui.mjs` 34/34, `interactive.mjs` 18/18, pruebas sueltas, tipos, build y diseño.
+- **Guías** actualizadas por orden del propietario: `DESIGN.md`, `dashboard-design`, `LECCIONES_Y_METODO.md`, `AGENTS.md` y `datos-por-pantalla.md`.
+
 ## Varias cuentas de Apify — 2026-12-25
 
 - **Petición del propietario**: «asegúrate que pueda añadir todas las cuentas de apify que quiera». Detalle en `docs/diseno/cambios/cuentas-apify.md`.
 - **Cambios** (*tested*): `lib/apifyAccounts.ts`, `/api/admin/apify-accounts`, `ApifyAccounts.tsx`; `startRun`, la recogida y el reparto diario usan la cuenta de cada portal; el tope guardado se compara solo con el gasto de la principal.
-- **Migración** `20261225_apify_accounts.sql` (*tested* en un Postgres 16 local, con `tests/db/apify_accounts.sql`): **sin aplicar en la base real**, espera el sí del propietario. Sin ella todo sigue como antes.
+- **Migración** `20261225_apify_accounts.sql` (*tested* en un Postgres 16 local, con `tests/db/apify_accounts.sql`): **aplicada en la base real** el 2026-12-25 con su sí; RLS activa y sin acceso para `anon`/`authenticated` (*verified*). PR #305 publicada.
 - **Pruebas** (*tested*, servicios simulados): `flow.mjs` 69/69, `ui.mjs` 34/34, `interactive.mjs` 18/18, pruebas sueltas, tipos, build y diseño.
 - **Límites**: sin probar con una segunda cuenta real. Apify prohíbe varias cuentas personales sin su autorización (condiciones, 4.3).
 

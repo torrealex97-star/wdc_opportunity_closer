@@ -147,3 +147,14 @@ Cada línea nació de una medida real. Si una regla cambia, se cambia aquí en l
 20. **Coste declarado antes de desplegar y cambio mínimo:** 1 término = 1 petición; actualiza `fetchCost`/`TOTAL_COST` y el test (RemotoJOB pasó de 188 a 190). Si solo cambia la consulta, conserva el código de la fuente para no romper el cruce con el catálogo del panel (caso `jobicy-marketing`).
 21. **Mide en pasada real y mira el cruce entre fuentes:** un arreglo puede coincidir con otra fuente que cae a 0 en la misma pasada (Jobicy en `run-9ae57db1` dejó el total en 27/30 aunque RemotoJOB ya daba 9). Se juzga por fuente y por total; una fuente que parpadea se cambia por un filtro dirigido si existe, no se retira.
 
+## 8. Aprendizajes del rediseño y del gasto (diciembre de 2026)
+
+1. **La app corre en dos servidores con secretos distintos.** El dominio público lo sirve Cloudflare; el proceso diario corre en Vercel, con otro `CRON_SECRET`. Nada que firme uno y valide el otro puede depender de un secreto de entorno: se firma con algo guardado en la base. Caso real (25-dic): los avisos de Apify de las búsquedas diarias se rechazaban y los resultados esperaban horas (80 de 251 tardaron más de 10 minutos en 30 días).
+2. **«Pendientes» se lee por estado, no entre las últimas N filas.** Mirando solo las 30 últimas ejecuciones, las antiguas quedaban abiertas y reservando 1 US$ cada una.
+3. **Cerrar trabajo antiguo no puede lanzar gasto nuevo.** El buscador de repuesto solo entra para lo del último día.
+4. **El tope de gasto lo fija el propietario y se lee de la base (`paid_budget`),** nunca de un texto de prueba, una captura o la memoria. Las pruebas usan 5 US$; el valor real es otro. Los datos de ejemplo no se citan como reales.
+5. **Varias cuentas de Apify:** cada portal gasta de una sola, con su tope, y no se salta a otra al agotarse. Las condiciones de Apify (punto 4.3) prohíben varias cuentas personales sin su autorización: no se construye rotación automática.
+6. **Una función que necesita una tabla nueva se publica antes que la tabla:** sin ella, la app sigue igual que antes y lo dice. La migración se prueba en un Postgres local y se aplica con el sí del propietario.
+7. **Antes de repetir pruebas, comprueba que no queda vivo tu servidor anterior:** servía la versión vieja y daba fallos falsos.
+8. **Una prueba que mira «el primero de la lista» se rompe si la app añade otro por delante** (un repuesto, un reintento). Guarda la referencia al objeto.
+9. **Una cifra rara en una captura se investiga antes de arreglar la app:** el error 500 de Panel de fuentes salía de los datos inventados, no del código.
