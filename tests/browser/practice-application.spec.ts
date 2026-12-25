@@ -1,4 +1,4 @@
-import { test, expect } from './stubs';
+import { test, expect, showScenarios } from './stubs';
 
 // La vista de alumna lanza una búsqueda al montar, y esa búsqueda se guarda como ejecución en el motor:
 // se simula en toda la prueba para no escribir en el estado compartido entre workers.
@@ -53,11 +53,10 @@ test('la sala practica la entrevista de una candidatura con su anuncio', async (
   await page.getByRole('button', { name: 'Entrevistas' }).click();
   const panel = page.getByRole('region', { name: 'Practica una candidatura tuya' });
   await expect(panel).toBeVisible();
-  const profileTick = panel.getByRole('checkbox', { name: /Usar mi formulario base/ });
+  const profileTick = panel.getByRole('checkbox', { name: /Que también conozca mi experiencia/ });
   await expect(profileTick).not.toBeChecked();
-  await panel.getByLabel('Candidatura').selectOption(application.id);
   await profileTick.check();
-  await panel.getByRole('button', { name: 'Entrevista de esta oferta' }).click();
+  await panel.getByRole('button', { name: 'Ensayar entrevista' }).click();
   // La sala se titula con la oferta concreta, no con el caso genérico.
   await expect(page.getByRole('heading', { name: 'Closer de ventas', level: 1 })).toBeVisible();
   await expect(page.getByText('Acme · Conversación basada en el anuncio público que estás trabajando.')).toBeVisible();
@@ -120,6 +119,7 @@ test('el dictado se registra como práctica por voz, con su duración', async ({
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Entrevistas' }).click();
+  await showScenarios(page);
   await page.locator('.practice-card').first().getByRole('button', { name: 'Practicar' }).click();
   await page.getByRole('button', { name: 'Dictar la respuesta' }).click();
   await expect(page.getByLabel('Tu respuesta')).toHaveValue(/he cerrado doce mil euros/);

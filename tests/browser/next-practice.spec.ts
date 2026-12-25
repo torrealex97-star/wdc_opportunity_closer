@@ -37,9 +37,11 @@ test('la sala recomienda la siguiente práctica con su motivo y la arranca', asy
   // El motivo nombra el eje más flojo con datos suficientes y el tiempo sin practicar.
   await expect(card).toContainText(/Tu eje más flojo es «Cierre» \(40\/100 en 4 prácticas\)/);
   await expect(card).toContainText(/Llevas \d+ días sin practicar/);
-  const title = (await card.getByRole('heading', { level: 2 }).innerText()).trim();
-  await card.getByRole('button', { name: 'Practicar esta' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+  const offered = await card.innerText();
+  await card.getByRole('button', { name: /^Empezar/ }).click();
+  // La sala que se abre es la que se recomendaba, no otra.
+  await expect(card).toHaveCount(0);
+  expect(offered).toContain((await page.getByRole('heading', { level: 1 }).innerText()).trim());
 });
 
 test('competencias separa cada sala y pone «—» con menos de 3 datos', async ({ page }) => {
