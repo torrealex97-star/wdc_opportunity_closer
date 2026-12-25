@@ -1,3 +1,11 @@
+## Llamadas de práctica y entrevista — 2026-12-25
+
+- Sala de llamada, voces de España por personaje, guion hablado y entrevista con la oferta de la alumna; ficha en `docs/diseno/cambios/lote-5-llamadas.md`.
+- **Estado real** (*inspected*, solo lectura): el agente grababa y conservaba el audio, sin firma obligatoria y con un modelo retirado; 0 llamadas. La cuenta de ElevenLabs conectada está en el plan gratuito: 15 minutos de llamada al mes.
+- **Corregido** (*tested*, servicios simulados): la app pone al día el agente antes de llamar y no llama si no confirma que no graba. En el agente real ocurrirá en la primera llamada o al pulsar «Poner al día ahora» en Voz.
+- **Pruebas** (*tested*): `voiceagent.mjs` 7/7, `voicecall.mjs` 5/5, `ui.mjs` 37/37. Ninguna llamada real.
+- **Decide el propietario:** plan de ElevenLabs, contrato de encargado con ese proveedor y revisión legal del texto de privacidad.
+
 ## Rediseño: Correos — 2026-12-25
 
 - La pantalla dice a quién no le llegó y qué hacer; ficha en `docs/diseno/cambios/lote-4-correos.md`.

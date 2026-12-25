@@ -2,15 +2,16 @@ import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { getSecret } from '../../../../lib/integrations';
 import { createAgent } from '../../../../lib/voiceElevenlabs';
+import { agentBody, ensureAgent } from '../../../../lib/voiceAgent';
 import { recordVoiceEvent } from '../../../../lib/voiceEvents';
-import { AGENT_OVERRIDES_BODY } from '../../../../lib/voiceSession';
-import { writeVoiceSettings } from '../../../../lib/voiceSettings';
+import { effectiveVoiceSettings, readVoiceSettingsState, writeVoiceSettings } from '../../../../lib/voiceSettings';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 // «Crear el agente de voz»: crea en ElevenLabs, con la clave guardada en APIs, UN agente con los cambios por sesión activados (cada personaje
 // se envía al abrir la llamada) y guarda su id en los ajustes. Así el propietario no tiene que tocar el panel de ElevenLabs.
+// Si ya hay agente, lo pone al día en vez de crear otro; solo se crea uno nuevo si ElevenLabs dice que aquel ya no existe.
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
   const auth = await authenticate(request);
@@ -18,7 +19,18 @@ export async function POST(request: NextRequest) {
   if (auth.admin.role !== 'owner') return Response.json({ detail: 'Solo el propietario crea el agente de voz.' }, { status: 403 });
   const key = await getSecret('elevenlabs');
   if (!key) return Response.json({ detail: 'Guarda antes la clave de ElevenLabs en APIs.' }, { status: 422 });
-  const created = await createAgent(key, 'WDC · Sala de práctica', AGENT_OVERRIDES_BODY);
+  const state = await readVoiceSettingsState();
+  if (!state.readable) return Response.json({ detail: 'No se han podido leer los ajustes de voz. Prueba otra vez.' }, { status: 503 });
+  const current = effectiveVoiceSettings(state.row).elevenlabsAgentId;
+  if (current) {
+    const updated = await ensureAgent(key, current, { force: true });
+    if (updated.ok) return withCookies(Response.json({ ok: true, agent_id: current, updated: true }, { headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
+    if (updated.status !== 404) {
+      await recordVoiceEvent('elevenlabs_agents', updated.kind, updated.detail);
+      return Response.json({ detail: `No se ha podido poner al día: ${updated.detail}`, reason: updated.kind }, { status: 502 });
+    }
+  }
+  const created = await createAgent(key, agentBody());
   if (!created.ok) {
     await recordVoiceEvent('elevenlabs_agents', created.kind, created.detail);
     return Response.json({ detail: `ElevenLabs no ha creado el agente: ${created.detail}`, reason: created.kind }, { status: 502 });

@@ -24,3 +24,10 @@ export const test = base.extend<{ unstubbedWrites: string[] }>({
 });
 
 export { expect };
+
+// Las situaciones de práctica van plegadas bajo la recomendación: se abren si aún no lo están.
+export async function showScenarios(page: import('@playwright/test').Page) {
+  const fold = page.getByTestId('all-scenarios');
+  await fold.waitFor();
+  if (await fold.getAttribute('open') === null) await fold.locator('summary').click();
+}

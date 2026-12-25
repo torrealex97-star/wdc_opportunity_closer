@@ -9,15 +9,29 @@ import { monthSummary, usedSecondsToday } from '../../../../../lib/voiceUsage';
 import { effectiveVoiceSettings, readVoiceSettings, voiceEnv } from '../../../../../lib/voiceSettings';
 import { currentCascade, recordVoiceEvent, secretFor } from '../../../../../lib/voiceEvents';
 import { signedUrl } from '../../../../../lib/voiceElevenlabs';
-import { elevenOverrides, signTicket, voiceSuffix } from '../../../../../lib/voiceSession';
+import { elevenOverrides, signTicket } from '../../../../../lib/voiceSession';
+import { ensureAgent, STOCK_VOICE } from '../../../../../lib/voiceAgent';
+import { CAST } from '../../../../../lib/voiceCast';
+import { loadPracticeContext, type PracticeContext } from '../../../../../lib/practiceContext';
+import { loadPracticeConfig } from '../../../../../lib/practiceRubricStore';
 import { estimateUsd } from '../../../../../lib/voiceProvider';
 import { classifyOpenSessions, closeSession, openSession, readOpenSessions } from '../../../../../lib/voiceSessions';
 import { recordVoiceUsage } from '../../../../../lib/voiceUsage';
 import { scenarioById } from '../../../../../components/practiceScenarios';
-import { buildPersonaPrompt } from '../../../practice/prompts';
+import { buildVoicePrompt, voiceOpening } from '../../../practice/prompts';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Lo hablado antes de un corte, para retomarlo. Lo manda el navegador: se acota y solo cuenta como conversación. */
+function readHistory(value: unknown): Array<{ role: 'user' | 'coach'; content: string }> {
+  if (!Array.isArray(value)) return [];
+  return value.slice(-16).flatMap(item => {
+    const { role, content } = (item ?? {}) as { role?: unknown; content?: unknown };
+    return (role === 'user' || role === 'coach') && typeof content === 'string' && content.trim() ? [{ role: role as 'user' | 'coach', content: content.replace(/\s+/g, ' ').trim().slice(0, 400) }] : [];
+  });
+}
 
 // Abre una conversación de voz continua para la sala de práctica. Comprueba interruptor, consentimiento, topes (diario y mensual) y proveedor
 // sano; devuelve la URL firmada, el guion del personaje y un boleto firmado. Si algo falla, `fallback: 'browser'` dice a la interfaz que siga
@@ -29,9 +43,18 @@ export async function POST(request: NextRequest) {
   const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return reply({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403);
-  const body = await jsonObject(request) as { scenario_id?: unknown };
+  const body = await jsonObject(request) as { scenario_id?: unknown; application_id?: unknown; include_profile?: unknown; history?: unknown; stock_voice?: unknown };
   const scenario = typeof body.scenario_id === 'string' ? scenarioById(body.scenario_id) : null;
   if (!scenario) return reply({ detail: 'Situación no válida.' }, 422);
+
+  // Con una candidatura suya, quien entrevista conoce el anuncio. Se comprueba que es suya antes de gastar nada.
+  let context: PracticeContext | null = null;
+  if (body.application_id !== undefined && body.application_id !== null) {
+    if (typeof body.application_id !== 'string' || !uuid.test(body.application_id)) return reply({ detail: 'Candidatura no válida.' }, 422);
+    const loaded = await loadPracticeContext(auth.student.user_id, body.application_id, body.include_profile === true);
+    if (!loaded.ok) return reply({ detail: loaded.detail, reason: 'candidatura' }, loaded.status);
+    context = loaded.context;
+  }
 
   const status = await voiceStatus(row.id);
   if (!status.enabled) return reply({ detail: 'La voz no está disponible ahora mismo.', reason: status.reason, fallback: 'browser' }, 403);
@@ -60,17 +83,26 @@ export async function POST(request: NextRequest) {
   const key = await secretFor('elevenlabs_agents');
   if (!key) return reply({ detail: 'No se pudo leer la clave de ElevenLabs.', fallback: 'browser' }, 503);
 
+  const agent = await ensureAgent(key, agentId);
+  if (!agent.ok) {
+    await recordVoiceEvent('elevenlabs_agents', agent.kind, `Al preparar el agente: ${agent.detail}`);
+    return reply({ detail: 'El proveedor de voz no ha respondido.', reason: agent.kind, fallback: 'browser' }, 502);
+  }
   const url = await signedUrl(key, agentId);
   if (!url.ok) {
     await recordVoiceEvent('elevenlabs_agents', url.kind, url.detail);
     return reply({ detail: 'El proveedor de voz no ha respondido.', reason: url.kind, fallback: 'browser' }, 502);
   }
 
-  const role = scenario.kind === 'entrevista' ? 'entrevistador' : 'cliente';
-  const prompt = buildPersonaPrompt(scenario, 1, null) + voiceSuffix(role);
+  const history = readHistory(body.history), criteria = await loadPracticeConfig();
+  const prompt = buildVoicePrompt(scenario, context, { rubrics: criteria.rubrics, history });
+  const firstMessage = voiceOpening(scenario, context, history.length > 0);
+  // Manda la voz que eligió el propietario; si no, la del reparto. `stock_voice` es el segundo intento, cuando esa voz no abre la llamada.
+  const cast = CAST[scenario.id];
+  const voiceId = body.stock_voice === true ? STOCK_VOICE[cast?.gender ?? 'mujer'] : settings.voiceIds[scenario.id] ?? settings.defaultVoiceId ?? cast?.id;
   const maxSeconds = Math.min(gate.remainingSeconds, settings.dailySeconds);
   const sessionId = await openSession(row.id, 'elevenlabs_agents', maxSeconds);
   if (!sessionId) return reply({ detail: 'No se pudo abrir la llamada.', fallback: 'browser' }, 503);
   const ticket = signTicket({ id: sessionId, sid: row.id, provider: 'elevenlabs_agents', startedAt: Date.now(), maxSeconds });
-  return reply({ provider: 'elevenlabs_agents', signed_url: url.value, overrides: elevenOverrides({ prompt, firstMessage: scenario.opening, voiceId: settings.voiceIds[scenario.id] ?? settings.defaultVoiceId }), max_seconds: maxSeconds, ticket });
+  return reply({ provider: 'elevenlabs_agents', signed_url: url.value, overrides: elevenOverrides({ prompt, firstMessage, voiceId }), max_seconds: maxSeconds, ticket });
 }

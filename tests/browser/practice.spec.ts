@@ -1,4 +1,4 @@
-import { test, expect } from './stubs';
+import { test, expect, showScenarios } from './stubs';
 
 const debrief = {
   summary: 'Has abierto con contexto y has preguntado por el seguimiento. La apertura aún pide demasiada explicación antes de interesar.',
@@ -40,6 +40,7 @@ test.beforeEach(async ({ page }) => {
 const openRoom = async (page: import('@playwright/test').Page, tab = 'Closer · voz') => {
   await page.getByRole('button', { name: 'Práctica' }).click();
   await page.getByRole('tab', { name: tab }).click();
+  await showScenarios(page);
 };
 
 // Si la nota no se puede guardar, se reintenta y se dice: antes se perdía en silencio y la alumna no la veía en su progreso.
@@ -341,6 +342,7 @@ test('las salas separan closer, setter, frío y entrevista, y filtran por catego
   // Las entrevistas están en su propia entrada del menú, no como una pestaña más de práctica.
   await page.getByRole('button', { name: 'Entrevistas' }).click();
   await expect(page.getByRole('tab', { name: 'Closer · voz' })).toHaveCount(0);
+  await showScenarios(page);
   await expect(page.getByRole('tab', { name: 'Entrevista · voz' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.practice-card')).toHaveCount(9);
   await page.getByRole('button', { name: 'Dueño directo', exact: true }).click();

@@ -1848,3 +1848,37 @@ main.is-screen .engine-alert,main.is-screen>.card-meta,.pn>.alert{margin:14px 24
 .cr-people{list-style:none;margin:0;padding:0}.cr-people li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);font-size:14px}.cr-people b{font-weight:600;overflow-wrap:anywhere}.cr-people p{grid-column:1/-1;color:var(--secondary);font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}.cr-people .link-button{justify-self:start;min-height:40px}
 .cr .vz-split>aside{background:none}.cr .vz-split>aside .pn-panel{padding:20px 24px 24px;border-right:0}.cr .pn-filters{margin-bottom:12px}.cr .pn-filters input{min-height:42px;max-width:280px;background:var(--sheet)}
 @media(max-width:760px){.cr-body{padding:16px 14px 24px}.cr>.alert,.cr>.auth-note{margin:14px}.cr .pn-bar h1{display:none}.cr-access{grid-template-columns:auto minmax(0,1fr)}.cr-access button{grid-column:1/-1}.cr .vz-split>aside .pn-panel{padding:18px 14px}}
+
+/* Sala de llamada y entrada a Práctica: una persona, un botón */
+.persona-face.size-xl{height:92px;width:92px;font-size:28px;font-family:var(--font-display,inherit);font-weight:500}
+.vr{max-width:640px;margin:0 auto;width:100%;gap:18px}
+.vr-card{display:grid;gap:18px;justify-items:center;text-align:center;padding:36px 24px 30px;background:var(--sheet);border-radius:var(--radius)}
+.vr-card .voice-call{margin:0;border:0;background:none;width:100%;padding:10px 0 0}
+.vr-who{display:grid;justify-items:center;gap:6px}
+.vr-who h1{font-size:40px;line-height:1.05;margin-top:8px}
+.vr-who p,.vr-context{color:var(--secondary);max-width:46ch;line-height:1.55}
+.vr-context svg{vertical-align:-3px;color:var(--accent)}
+.vr-main{min-height:54px;padding:0 28px;font-size:var(--text-base);display:inline-flex;align-items:center;justify-content:center;gap:10px}
+.vr-hint{font-size:var(--text-xs);color:var(--secondary)}
+.vr-wait{display:flex;align-items:center;gap:10px;color:var(--secondary)}
+.vr-card h2{font-size:26px}
+.vr-actions{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.vr-goals h2{font-size:var(--text-sm);margin-bottom:8px}
+.vr-goals ol{display:grid;gap:7px;padding-left:20px;color:var(--secondary);line-height:1.5}
+.vr-type{justify-self:center}
+.vr-next{display:grid;grid-template-columns:auto 1fr auto;gap:24px;align-items:center;padding:28px;background:var(--accent-soft);border-radius:var(--radius)}
+.vr-next .persona-face{background:var(--sheet)}
+.vr-next h2{font-size:32px;line-height:1.1;margin:4px 0 6px}
+.vr-next p{color:var(--ink);line-height:1.5;max-width:56ch}
+.vr-next .vr-why{color:var(--secondary);font-size:var(--text-sm);margin-top:4px}
+.vr-offers h2{font-size:22px;margin-bottom:6px}
+.vr-offers ul{list-style:none;padding:0;margin:0 0 12px}
+.vr-offers li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--line)}
+.vr-offers li p{display:grid;gap:2px;min-width:0}
+.vr-offers li span{color:var(--secondary);font-size:var(--text-sm)}
+.vr-offers li button{flex-shrink:0;min-height:44px;display:inline-flex;align-items:center;gap:8px}
+.vr-offers .check-label{margin-bottom:8px}
+.vr-all>summary{cursor:pointer;padding:16px 0;border-top:1px solid var(--line);font-weight:600}
+.vr-all>summary small{font-weight:400;color:var(--secondary);margin-left:8px}
+.vr-all[open]>.practice-categories{margin:6px 0 18px}
+@media(max-width:700px){.vr-next{grid-template-columns:auto 1fr;gap:16px;padding:20px}.vr-next .persona-face{height:64px;width:64px;font-size:20px;align-self:start}.vr-next h2{font-size:26px}.vr-next .vr-main{grid-column:1/-1;width:100%}.vr-offers li{align-items:flex-start;flex-direction:column;gap:10px}.vr-offers li button{width:100%;justify-content:center}.vr-card{padding:26px 16px 22px}.vr-main{width:100%}}

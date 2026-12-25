@@ -2,7 +2,7 @@
 // node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/voicesession.mjs
 import assert from 'node:assert/strict';
 process.env.ADMIN_SECRETS_KEY = 'prueba-prueba-prueba-prueba';
-const { signTicket, verifyTicket, ticketSeconds, elevenOverrides, classifyProviderStatus, voiceSuffix, AGENT_OVERRIDES_BODY } = await import('../../apps/web/lib/voiceSession.ts');
+const { signTicket, verifyTicket, ticketSeconds, elevenOverrides, classifyProviderStatus } = await import('../../apps/web/lib/voiceSession.ts');
 let passed = 0, failed = 0;
 const step = async (name, fn) => { try { await fn(); passed++; console.log(`PASS  ${name}`); } catch (err) { failed++; console.log(`FAIL  ${name}\n      ${err.message}`); } };
 const t0 = Date.parse('2026-12-08T10:00:00Z');
@@ -36,12 +36,6 @@ await step('fallos del proveedor: 401/403 clave, 402 y cuota pago, el resto erro
   assert.equal(classifyProviderStatus(402), 'payment');
   assert.equal(classifyProviderStatus(429), 'payment');
   assert.equal(classifyProviderStatus(500), 'error');
-});
-await step('el sufijo de voz exige hablar natural y aceptar interrupciones; el agente se crea con los cambios por sesión permitidos', () => {
-  assert.match(voiceSuffix('cliente'), /interrump/i);
-  assert.match(voiceSuffix('entrevistador'), /entrevist/i);
-  const ov = AGENT_OVERRIDES_BODY.platform_settings.overrides.conversation_config_override;
-  assert.equal(ov.agent.prompt.prompt, true); assert.equal(ov.agent.first_message, true); assert.equal(ov.agent.language, true);
 });
 console.log(`\n${passed}/${passed + failed} pasos OK`);
 if (failed) process.exit(1);
