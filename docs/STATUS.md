@@ -1,3 +1,10 @@
+## Rediseño, lote 1: Resumen y Resultados por fuente — 2026-12-25
+
+- **Petición del propietario**: «Sí, empieza a programar Resumen y Resultados por fuente», según el diseño v4 aprobado. Detalle en `docs/diseno/cambios/lote-1-resumen-y-resultados.md`.
+- **Cambios** (*tested*): `GET /api/admin/insights` (solo lectura, con sesión, sin correos ni identificadores), `lib/insights.ts` (cálculo puro), `components/charts.tsx` (piezas compartidas), las dos pantallas, cabecera con pestañas y un único aviso de motor parado. `qualified-cost` acepta 90 días.
+- **Pruebas** (*tested*, servicios simulados): `flow.mjs` 68/68, `ui.mjs` 33/33 (un paso nuevo), `interactive.mjs` completo, 146 pruebas sueltas de `run.sh` (incluida `insights.mjs`), tipos, build y diseño. Sin desborde horizontal a 1440, 1280, 1024 y 390 px.
+- **Límites**: no verificado con datos reales ni desplegado; pruebas de Python no ejecutadas (faltan dependencias en el entorno y no se tocó Python). Sin PR ni fusión: espera la aprobación del dueño.
+
 ## Code review fase 3: paginación, truncado, fuentes sin dato y validación de cuerpos — 2026-12-20
 
 - **Petición**: corregir con pruebas los hallazgos de la fase 3 del code review (paginación y truncado en `monthSpent` y `loadMetrics`, fuentes sin dato que no son inactivas, paginación/truncado en paneles y backend local, validación de cuerpos y ceros falsos), en una rama acotada y sin tocar archivos ajenos.

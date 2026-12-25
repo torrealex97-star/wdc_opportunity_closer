@@ -20,7 +20,7 @@ const squash = text => String(text).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ')
 await step('login y Resumen: contador del objetivo, pendientes y siguiente paso', async () => {
   await page.goto(BASE + '/admin'); await page.getByLabel('Email').fill('owner@test.dev'); await page.getByLabel('Contraseña').fill('Correcta-12345');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
+  await page.getByRole('heading', { name: 'Resumen', exact: true }).waitFor();
   await page.getByText('Faltan 13').waitFor();
   assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '7');
   // Dos colas separadas: la máquina clasifica los borradores y a la persona le quedan las excepciones.
@@ -30,16 +30,29 @@ await step('login y Resumen: contador del objetivo, pendientes y siguiente paso'
   // Las dos colas se declaran por separado: el total esconde cuál tiene trabajo si no se desglosa.
   assert.match(await exceptionsCard.innerText(), /0 del motor · 0 de fuentes externas/);
   const freeSources = page.getByTestId('summary-free-sources'); await freeSources.waitFor();
-  assert.match((await freeSources.innerText()).replace(/\s+/g, ' '), /66,7 % \(2\/3\) · no supera el 80 %/, 'el objetivo de gratuitas se ve en el Resumen con su cifra real');
-  assert.ok(await page.getByText(/1 fuente\(s\) fallan/).isVisible());
+  await freeSources.getByText(/2 de 3 fuentes/).waitFor();
+  assert.match((await freeSources.innerText()).replace(/\s+/g, ' '), /66,7 %.*No llega a la meta: más del 80 %/, 'el objetivo de gratuitas se ve en el Resumen con su cifra real');
+  assert.equal(await page.getByTestId('kpi-failed').locator('b').innerText(), '1');
+  assert.match(await page.getByTestId('kpi-failed').innerText(), /Fallan: /, 'la fuente caída se nombra');
   assert.equal(await page.getByText(/sin revisar/).count(), 0, 'el resumen ya no pide revisar borradores a mano');
 });
-await step('Resumen: objetivo + 3 cifras + como mucho 3 acciones, y nada de lo movido se queda aquí', async () => {
-  await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
+await step('Resumen: seis cifras, cuatro acciones, filtros que recalculan y nada de lo movido se queda aquí', async () => {
+  await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Resumen', exact: true }).waitFor();
   assert.ok(await page.getByRole('progressbar').isVisible(), 'el objetivo sigue siendo el protagonista');
-  assert.equal(await page.locator('.dash-kpi').count(), 3, 'tres cifras, no seis');
+  assert.equal(await page.locator('.pn-kpi').count(), 6, 'seis cifras en una fila, sin tarjetas');
+  assert.equal(await page.locator('.pn-task').count() <= 5, true, 'lo que toca hacer cabe de un vistazo');
+  // Filtrar no vuelve a pedir datos: recalcula lo que ya está en pantalla, y «Quitar filtros» lo deja como estaba.
+  const live = page.getByTestId('kpi-live').locator('b'); const all = await live.innerText();
+  let asked = 0; const count = q => { if (q.url().includes('/api/admin/insights')) asked += 1; }; page.on('request', count);
+  await page.getByLabel('Mercado', { exact: true }).selectOption('US_LATINO');
+  await page.getByText('Todas, sin filtrar').waitFor();
+  assert.ok(Number(await live.innerText()) <= Number(all), 'con un filtro no puede haber más');
+  await page.getByRole('button', { name: 'Quitar filtros' }).click();
+  assert.equal(await live.innerText(), all); assert.equal(asked, 0, 'filtrar no consulta la base'); page.off('request', count);
+  await page.getByRole('button', { name: 'Hoy', exact: true }).click();
+  assert.match(await page.getByTestId('kpi-sent').innerText(), /Ayer: \d/, 'con «Hoy» se compara con ayer');
+  await page.getByRole('button', { name: '30 días', exact: true }).click();
   for (const id of ['kpi-exceptions', 'summary-money', 'kpi-failed']) await page.getByTestId(id).waitFor();
-  assert.ok(await page.getByTestId('summary-step').count() <= 3, 'como mucho tres acciones');
   // Lo movido ya no compite con la decisión del día.
   for (const id of ['kpi-visible', 'kpi-drafts', 'command-center', 'mission', 'source-control']) {
     assert.equal(await page.getByTestId(id).count(), 0, `${id} ya no vive en el Resumen`);
@@ -148,10 +161,10 @@ await step('Centro de mando: coste por oferta cualificada con comparación y des
 });
 // Vuelve a Resumen como una persona: pulsa el módulo «Centro de mando». Forzar #summary por hash no siempre cambia de pestaña (lo hizo fallar en CI
 // el 2026-11-24, PR #176/#177: la última espera de `source-control` agotaba 30 s). Si la tarjeta no sale, el error dice la pantalla real, no un tiempo agotado mudo.
-// El Resumen es objetivo + 3 cifras + acciones: la señal de que cargó es el titular del objetivo.
+// La señal de que el Resumen cargó es el objetivo de closers en España.
 const toSummary = async page => {
   await page.getByRole('navigation', { name: 'Secciones del panel' }).getByRole('button', { name: 'Centro de mando', exact: true }).click();
-  const hero = page.locator('article.dash-hero');
+  const hero = page.getByTestId('goal');
   await hero.waitFor({ timeout: 15000 }).catch(async () => {
     const where = await page.evaluate(() => ({ hash: location.hash, h1: document.querySelector('h1')?.textContent ?? null, login: !!document.querySelector('.auth-card'), tabs: [...document.querySelectorAll('[role=tab]')].map(t => `${t.textContent}:${t.getAttribute('aria-selected')}`).join('|') }));
     throw new Error(`el objetivo del Resumen no apareció; pantalla: ${JSON.stringify(where)}`);
@@ -752,7 +765,7 @@ await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes
 });
 await step('móvil: Resumen sin scroll horizontal', async () => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
+  await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Resumen', exact: true }).waitFor();
   const wide = await page.evaluate(() => {
     const w = innerWidth, out = [];
     document.querySelectorAll('*').forEach(el => { const r = el.getBoundingClientRect(); const pr = el.parentElement?.getBoundingClientRect(); if ((r.width || r.height) && r.right > w + 1 && (!pr || pr.right <= w + 1)) out.push(`${el.tagName.toLowerCase()}.${(el.className || '').toString().split(' ')[0]} → ${Math.round(r.right)} (ancho ${Math.round(r.width)}, hijo de ${el.parentElement?.className || '—'})`); });
@@ -760,11 +773,14 @@ await step('móvil: Resumen sin scroll horizontal', async () => {
   });
   assert.ok(wide.scrollWidth <= wide.w, `scrollWidth ${wide.scrollWidth} > ${wide.w}: ${wide.out.join(' · ')}`);
 });
-await step('móvil: menú en una sola franja desplazable (no ocupa la pantalla) y Fuentes por tandas con «Mostrar más»', async () => {
+await step('móvil: cabecera compacta con selector de sección (no ocupa la pantalla) y Fuentes por tandas con «Mostrar más»', async () => {
   const sidebarBottom = await page.evaluate(() => document.querySelector('.sidebar').getBoundingClientRect().bottom);
-  assert.ok(sidebarBottom < 260, `la cabecera del panel mide ${Math.round(sidebarBottom)} px en móvil`);
-  const nav = await page.evaluate(() => { const n = document.querySelector('.sidebar nav'); return { scrolls: n.scrollWidth > n.clientWidth, wraps: getComputedStyle(n).flexWrap, overflowX: getComputedStyle(n).overflowX }; });
-  assert.deepEqual(nav, { scrolls: true, wraps: 'nowrap', overflowX: 'auto' });
+  assert.ok(sidebarBottom < 90, `la cabecera del panel mide ${Math.round(sidebarBottom)} px en móvil`);
+  assert.ok(await page.getByRole('button', { name: 'Salir' }).isVisible(), 'cerrar sesión sigue a mano');
+  // El menú es un selector con TODAS las secciones: elegir una lleva a ella.
+  const jump = page.locator('.admin-jump select'); assert.ok(await jump.isVisible());
+  assert.ok(await jump.locator('option').count() >= 12, 'no se pierde ninguna sección en móvil');
+  await jump.selectOption('scorecard'); await page.getByRole('heading', { name: 'Resultados por fuente' }).waitFor();
   await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
   const more = page.getByRole('button', { name: /^Mostrar \d+ más$/ }).first();
   await more.waitFor();
@@ -780,7 +796,7 @@ await step('Resumen: la cola humana suma el motor y las fuentes externas, y llev
   for (const row of state.external.values()) row.editorial_status = 'draft';
   state.external.set('res|1', { id: crypto.randomUUID(), source: 'indeed', external_id: 'res-1', title: 'Closer sin condiciones claras', company: 'Acme', location: 'Madrid, España', url: 'http://127.0.0.1:8792/page/ok', salary: null, description: 'Buscamos closer con experiencia en ventas para el equipo comercial de la empresa', posted_at: new Date().toISOString(), editorial_status: 'needs_review', role: 'closer', spain: true, score: 55, also_seen: [], verified_result: null, first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString() });
   const engineNeeds = state.opps.filter(o => o.editorial_status === 'needs_review').length;
-  await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
+  await openTab(page, 'summary'); await page.getByRole('heading', { name: 'Resumen', exact: true }).waitFor();
   const exceptionsCard = page.getByTestId('kpi-exceptions');
   await exceptionsCard.locator('b').waitFor();
   // Mientras carga, la tarjeta dice «…»: el desglose solo se pinta con las dos colas ya leídas.
@@ -788,10 +804,42 @@ await step('Resumen: la cola humana suma el motor y las fuentes externas, y llev
   // El total incluye la excepción externa: antes solo contaba el motor y la cola real quedaba invisible.
   assert.equal(await exceptionsCard.locator('b').innerText(), String(engineNeeds + 1), 'la tarjeta suma las dos colas');
   assert.equal(await page.getByTestId('kpi-drafts').count(), 0, 'los borradores son trabajo automático: viven en Fuentes');
-  // El aviso abre la cola externa (la que tiene trabajo), no la del motor.
-  await page.getByRole('button', { name: 'Ver excepciones externas' }).click();
-  await page.getByRole('heading', { name: 'Ofertas de España y del mercado en dólares.' }).waitFor();
-  assert.equal(await page.locator('#ex-status').inputValue(), 'needs_review');
+  // La tarjeta abre la Bandeja, donde está la excepción externa (la cola que tiene trabajo).
+  await exceptionsCard.click();
+  await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
+  await page.getByText('Closer sin condiciones claras').first().waitFor();
+});
+
+await step('Resultados por fuente: cifras, comparación, detalle con Escape y gasto que no se reparte a ojo', async () => {
+  const offer = [...state.external.values()].find(row => row.external_id === 'res-1');
+  Object.assign(offer, { editorial_status: 'approved', source: 'jooble', market: 'ES', pay_model: 'mixto', remote: true });
+  state.applications ??= []; const saved = [...state.applications];
+  const app = (n, status) => ({ id: `ins-${n}`, org_id: 'cloud-wdc', user_id: `u-${n % 2}`, offer_ref: `ext-${offer.id}`, status, applied_at: new Date(Date.now() - n * 864e5).toISOString(), created_at: new Date().toISOString() });
+  state.applications.push(app(1, 'applied'), app(2, 'interview'), app(3, 'responded'));
+  const failures = []; const onError = e => failures.push(String(e)); page.on('pageerror', onError);
+  try {
+    await openTab(page, 'scorecard'); await page.getByRole('heading', { name: 'Resultados por fuente' }).waitFor();
+    await page.getByRole('button', { name: 'Actualizar' }).click();
+    const row = page.getByTestId('scorecard-table').locator('tbody tr', { hasText: 'Jooble' });
+    await row.getByText('de 3').waitFor();
+    assert.match(squash(await row.innerText()), /Jooble Gratis \d+ 1 de 3 2 0 — —/, squash(await row.innerText()));
+    await page.getByText(/Pocos datos para decidir/).waitFor();
+    await row.getByRole('button').click();
+    assert.match(squash(await page.getByTestId('scorecard-detail').innerText()), /Jooble Faltan 27 candidaturas/);
+    await page.getByRole('group', { name: 'Comparar por' }).getByRole('button', { name: 'Mercado' }).click();
+    await page.getByTestId('scorecard-table').locator('tbody tr', { hasText: 'España' }).getByText('de 3').waitFor();
+    await page.getByLabel('Puesto', { exact: true }).selectOption('closer');
+    assert.match(await page.getByTestId('score-cost').innerText(), /—[\s\S]*El gasto no se separa así/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('scorecard-table').locator('tbody tr', { hasText: 'España' }).getByRole('button').click();
+    const back = page.getByRole('button', { name: 'Volver', exact: true }); await back.waitFor();
+    await page.keyboard.press('Escape'); await back.waitFor({ state: 'hidden' });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal en móvil');
+    assert.deepEqual(failures, []);
+  } finally {
+    page.off('pageerror', onError); state.applications.length = 0; state.applications.push(...saved);
+    offer.editorial_status = 'needs_review'; await page.setViewportSize({ width: 1280, height: 900 });
+  }
 });
 
 await step('motor en pausa por cuota: el Resumen nombra la causa y pone «—» en vez de un error genérico', async () => {
@@ -800,21 +848,22 @@ await step('motor en pausa por cuota: el Resumen nombra la causa y pone «—» 
   for (const row of state.external.values()) if (row.editorial_status === 'approved' || row.editorial_status === 'published') row.editorial_status = 'draft';
   state.enginePaused = 'allowance';
   await openTab(page, 'summary');
-  await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
+  await page.getByRole('heading', { name: 'Resumen', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Actualizar' }).click();
   // Se espera al aviso con su causa (solo se pinta con la lectura terminada), no a la primera mención de la
   // pausa: esa sale también en el paso «Ver fuentes» mientras las cifras aún están cargando.
-  await page.getByRole('status').filter({ hasText: /pausa por cuota de hosting/ }).waitFor();
+  await page.getByTestId('engine-alert').filter({ hasText: /pausa por cuota de hosting/ }).waitFor();
+  assert.equal(await page.locator('.pn').getByText(/pausa por cuota de hosting/).count(), 0, 'el motor parado se avisa UNA vez, no dos');
   assert.equal(await page.getByText('La consulta falló.').count(), 0, 'la pausa llega explicada, no como error genérico');
-  const goal = page.locator('article.dash-hero');
+  const goal = page.getByTestId('goal');
   assert.match(await goal.innerText(), /—\s*de\s*20/, 'ni un cero inventado ni un «…» que se queda cargando para siempre');
   assert.equal(await goal.getByText('Sin datos', { exact: true }).count(), 1, 'el estado del objetivo se declara, no se inventa');
   assert.equal(await goal.getByText(/Faltan/).count(), 0, 'sin datos no se puede decir cuántas faltan');
   assert.equal(await page.getByRole('progressbar').count(), 0, 'sin datos no hay barra: un 0 % sería un cero falso');
   assert.equal(await page.getByTestId('kpi-exceptions').locator('b').innerText(), '—', 'kpi-exceptions: el hueco se declara');
   assert.equal(await page.getByTestId('kpi-failed').locator('b').innerText(), '—');
-  assert.match(await page.getByTestId('kpi-failed').innerText(), /sin datos del motor cloud/);
-  assert.ok(await page.getByRole('button', { name: 'Ver fuentes' }).isVisible(), 'y el paso lleva a donde se ve el estado real');
+  assert.match(await page.getByTestId('kpi-failed').innerText(), /Sin datos del motor/);
+  assert.ok(await page.getByTestId('summary-free-sources').getByRole('button', { name: 'Ver fuentes' }).isVisible(), 'y el paso lleva a donde se ve el estado real');
   state.enginePaused = null;
 });
 
@@ -822,7 +871,7 @@ await step('avisos del motor: aparece en CUALQUIER pestaña, con su causa, sin t
   state.enginePaused = 'allowance';
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(BASE + '/admin');
-  await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
+  await page.getByRole('heading', { name: 'Resumen', exact: true }).waitFor();
   const banner = page.getByTestId('engine-alert');
   await banner.waitFor(); // el panel abre en Resumen: el aviso no vive dentro de la pestaña Fuentes
   assert.match(await banner.innerText(), /pausa por cuota de hosting/);
@@ -835,12 +884,13 @@ await step('avisos del motor: aparece en CUALQUIER pestaña, con su causa, sin t
   assert.match(await banner.innerText(), /Se detectó el/, 'la comprobación deja fecha de detección, sin inventarla');
   assert.match(await banner.innerText(), /Última comprobación/);
   await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'el aviso no desborda en móvil');
+  const spill = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth ? [] : [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0, 6).map(el => `${el.tagName}.${el.className}`));
+  assert.deepEqual(spill, [], 'el aviso no desborda en móvil');
   await page.setViewportSize({ width: 1280, height: 900 });
   // Con el motor bien el aviso desaparece: un aviso que siempre está no se lee.
   state.enginePaused = null;
   await page.goto(BASE + '/admin');
-  await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
+  await page.getByRole('heading', { name: 'Resumen', exact: true }).waitFor();
   await page.getByTestId('engine-alert').waitFor({ state: 'detached', timeout: 8000 });
   assert.equal(await page.getByTestId('engine-alert').count(), 0);
 });

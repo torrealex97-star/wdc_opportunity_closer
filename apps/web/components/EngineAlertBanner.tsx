@@ -24,7 +24,7 @@ const TITLE: Partial<Record<Status, string>> = {
   down: 'El motor no responde.',
 };
 
-export default function EngineAlertBanner({ go }: { go: () => void }) {
+export default function EngineAlertBanner({ go, tick = 0 }: { go: () => void; tick?: number }) {
   const [report, setReport] = useState<Report | null>(null);
   const [unreachable, setUnreachable] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -38,7 +38,7 @@ export default function EngineAlertBanner({ go }: { go: () => void }) {
       setUnreachable(false);
     } catch { setUnreachable(true); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, tick]);
 
   async function check() {
     setBusy(true); setNote('');

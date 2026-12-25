@@ -62,6 +62,7 @@ export const METRIC_OWNERS: MetricOwner[] = [
   { id: 'es-con-perfiles-extra', label: 'Visibles en España (con perfiles extra)', owner: 'Fuentes · Mercados', definition: 'La misma búsqueda incluyendo los perfiles extra (AE, SDR, mando). No es «servible» y el nombre lo dice.' },
   { id: 'servible', label: DERIVED_MEASURES.servible.label, owner: 'Fuentes · Control de fuentes', definition: DERIVED_MEASURES.servible.definition },
   { id: 'pendiente-revisar', label: 'Pendiente de revisar', owner: 'Bandeja', definition: 'Sin clasificar + necesita criterio humano, con el número de cada cola al lado (motor y externas).' },
-  { id: 'anuncios-vivos', label: 'Anuncios vivos', owner: 'Fuentes · Resultados por fuente', definition: 'Ofertas del catálogo por fuente que el motor sigue sirviendo o mantiene vigentes.' },
+  { id: 'ofertas-vivas', label: 'Ofertas vivas', owner: 'Resumen', definition: 'Ofertas de fuentes externas aprobadas o publicadas que no han caducado. No incluye el catálogo propio del motor.' },
+  { id: 'anuncios-vivos', label: 'Anuncios vivos', owner: 'APIs · Rendimiento por portal', definition: 'Ofertas del catálogo por fuente que el motor sigue sirviendo o mantiene vigentes.' },
   { id: 'coste-por-aprobada', label: 'Coste por aprobada', owner: 'Fuentes · Control de fuentes', definition: 'Coste registrado de la fuente dividido por sus aprobadas, con las dos cifras de la misma ventana.' },
 ];

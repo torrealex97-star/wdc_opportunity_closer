@@ -1,27 +1,21 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowRight, LoaderCircle, RefreshCcw, ServerCrash, Wallet } from 'lucide-react';
-import { int, pct as fmtPct, usd } from '../lib/fmt';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronRight, LoaderCircle, RefreshCcw } from 'lucide-react';
+import { Bars, Change, DimFilters, Gauge, Kpi, Legend, Meter, Note, Panel, Rows, Segment, toggle } from './charts';
+import { date, int, pct as fmtPct, usd } from '../lib/fmt';
+import { countBy, daily, dayIso, dimLabel, hasFilters, inPeriod, matches, outcome, people, sourceInfo, weekly, type DimKey, type Filters, type Insights } from '../lib/insights';
 import { studentQuery, type StudentQuery } from '../lib/studentQuery';
 import { summarizeFreeSources } from '../lib/platformHealth';
 
-// Resumen: una pantalla, una pregunta — «¿vamos a llegar y qué toco ahora?». Objetivo + 3 cifras + cola +
-// cómo mucho 3 acciones. El centro de mando, la misión, el control de fuentes y el reparto del catálogo
-// viven en Fuentes: son tablas por fuente, no la decisión del día (propuesta del panel, incremento 2).
+// Resumen: «¿vamos a llegar y qué toco ahora?». Seis cifras con su cambio, lo que espera a una persona y los gráficos
+// que lo explican. Los filtros recalculan todo en el navegador (`lib/insights`), sin volver a consultar. El motor parado
+// se avisa UNA vez, en la franja común del panel (`EngineAlertBanner`): aquí solo queda «—» donde falta el dato.
 export const TARGET_CLOSERS_ES = 20;
 // Solo lo que esta pantalla lee: la tabla por fuente y el reparto del catálogo viven en Fuentes.
-type Overview = { external?: { pending: number; counts?: Record<string, number> | null }; engine: Record<string, unknown> | null; engine_reason?: 'allowance' | 'timeout' | 'down' | null; free_sources?: unknown; sources: Array<{ code: string; name: string; run_status: string | null }> };
+type Overview = { external?: { pending: number; counts?: Record<string, number> | null }; engine: Record<string, unknown> | null; free_sources?: unknown; sources: Array<{ code: string; name: string; run_status: string | null }> };
 type Student = { items: Array<{ id: string }> };
-type Go = (tab: 'inbox' | 'quick' | 'external' | 'apify' | 'review' | 'catalog' | 'sources' | 'apis' | 'engine') => void;
+type Go = (tab: 'inbox' | 'apify' | 'review' | 'sources' | 'apis' | 'students') => void;
 
-// Por qué el motor no da datos. Una pausa de cuota de plataforma NO es una caída: se levanta sola cuando la
-// cuota del mes se reinicia, y decir «no responde» a secas obligaba a adivinar qué hacer.
-const ENGINE_CAUSE: Record<string, string> = {
-  allowance: 'está en pausa por cuota de hosting (la plataforma responde 429)',
-  timeout: 'no responde a tiempo (más de 20 s)',
-  down: 'no responde',
-};
-const ENGINE_SHORT: Record<string, string> = { allowance: 'pausa de cuota', timeout: 'no responde', down: 'no responde' };
 const SEARCH = '/api/backend/opportunities/search';
 
 async function get<T>(url: string, init?: RequestInit): Promise<T> {
@@ -63,24 +57,27 @@ async function readMoney(): Promise<Money> {
   return { qualified, target, gap, spent, cap, why: why.join(' · ') };
 }
 
-export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLost: () => void }) {
+export default function SummaryTab({ go, onSessionLost, onRefresh }: { go: Go; onSessionLost: () => void; onRefresh?: () => void }) {
   const [closers, setClosers] = useState<number | null>(null);
   // null = no se pudo leer (se muestra «—», nunca 0): la cola del motor y la de fuentes externas son distintas.
   const [engineCounts, setEngineCounts] = useState<Record<string, number> | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [data, setData] = useState<Insights | null>(null);
+  const [money, setMoney] = useState<Money | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
-  const [money, setMoney] = useState<Money | null>(null);
+  const [days, setDays] = useState(30);
+  const [filters, setFilters] = useState<Filters>({});
   const load = useCallback(() => {
     setBusy(true); setError(''); setMoney(null);
     void readMoney().then(setMoney);
     // Cada consulta es independiente: si una falla, el resto del resumen se muestra igual.
     const errors: string[] = [];
     const safe = <T,>(p: Promise<T>) => p.catch((err: Error & { engine?: boolean }) => { if (!err.engine) errors.push(err.message); return null; });
-    Promise.all([safe(search('closer')), safe(get<{ counts: Record<string, number> }>('/api/admin/opportunities?limit=1')), safe(get<Overview>('/api/admin/overview'))])
+    const insights = safe(get<Insights>('/api/admin/insights')).then(setData);
+    Promise.all([safe(search('closer')), safe(get<{ counts: Record<string, number> }>('/api/admin/opportunities?limit=1')), safe(get<Overview>('/api/admin/overview')), insights])
       .then(([c, o, ov]) => {
-        // Una lectura fallida deja el hueco en «—», no el número de la carga anterior: con el motor en pausa,
-        // conservar las cifras viejas hacía que el Resumen pareciera al día y escondía la pausa.
+        // Una lectura fallida deja el hueco en «—», no el número de la carga anterior.
         setClosers(c ? c.items.length : null);
         setEngineCounts(o ? o.counts : null);
         setOverview(ov);
@@ -90,100 +87,96 @@ export default function SummaryTab({ go, onSessionLost }: { go: Go; onSessionLos
   }, [onSessionLost]);
   useEffect(load, [load]);
 
-  // Un motor que no responde no son «0 ofertas»: el hueco va con «—» y su causa, y las cifras que sí se pueden
-  // leer (fuentes externas, claves, alumnas) se siguen enseñando.
-  const engineKnown = !!overview && overview.engine !== null;
-  const engineCause = overview && !overview.engine ? ENGINE_CAUSE[overview.engine_reason ?? 'down'] : '';
-  const engineShort = overview && !overview.engine ? ENGINE_SHORT[overview.engine_reason ?? 'down'] ?? 'sin datos' : '';
-  const closersKnown = closers !== null;
-  const visible = closers ?? 0;
-  const pct = Math.min(100, Math.round((visible / TARGET_CLOSERS_ES) * 100));
-  // Las excepciones humanas viven en DOS sitios: el catálogo del motor y las fuentes externas. Contar solo
-  // el motor escondía la cola real (102 externas invisibles mientras la tarjeta decía 63).
-  const extCounts = overview?.external?.counts ?? null;
-  const engineExceptions = engineCounts ? engineCounts.needs_review ?? 0 : null;
-  const extExceptions = extCounts ? extCounts.needs_review ?? 0 : null;
-  // Una suma con un sumando desconocido no es un total: si falta una cola, el número es «—» y se dice cuál falta.
-  const exceptions = engineExceptions !== null && extExceptions !== null ? engineExceptions + extExceptions : null;
-  const extPending = overview?.external?.pending ?? 0;
-  const missing = [engineCounts === null ? `motor${engineShort ? ` (${engineShort})` : ''}` : '', extCounts === null ? 'fuentes externas' : ''].filter(Boolean);
-  const gap = !busy && missing.length ? `sin datos: ${missing.join(' y ')}` : '';
-  const failed = overview?.sources.filter(s => s.run_status === 'failed') ?? [];
-  const free = summarizeFreeSources(overview?.free_sources);
-  const reached = visible >= TARGET_CLOSERS_ES;
-  const steps: Array<{ text: string; action: string; tab: Parameters<Go>[0] }> = [];
-  // Cada aviso lleva a la cola que de verdad tiene trabajo; antes siempre abría la del motor.
-  if (engineCause) steps.push({ text: `El motor ${engineCause}: ofertas y catálogo van con «—»; el resto sigue funcionando.`, action: 'Ver fuentes', tab: 'sources' });
-  if (extExceptions) steps.push({ text: `${extExceptions} oferta(s) externas esperan criterio humano. Revisa solo esas.`, action: 'Ver excepciones externas', tab: 'external' });
-  if (engineExceptions) steps.push({ text: `${engineExceptions} oferta(s) del motor esperan criterio humano.`, action: 'Ver excepciones del motor', tab: 'review' });
-  if (extPending > 0) steps.push({ text: `${extPending} borrador(es) externos esperan la pasada automática. No hace falta revisarlos a mano.`, action: 'Clasificar ahora', tab: 'external' });
-  if (failed.length) steps.push({ text: `${failed.length} fuente(s) fallan en la última recogida: ${failed.slice(0, 3).map(f => f.name).join(', ')}${failed.length > 3 ? '…' : ''}.`, action: 'Ver fuentes', tab: 'sources' });
-  if (!busy && free?.cumple === false && free.pct !== null) steps.push({ text: `Gratuitas: ${free.dando ?? '—'}/${free.total ?? '—'} dan ofertas (${fmtPct(free.pct, 1)}); objetivo, más del 80 %.`, action: 'Ver fuentes', tab: 'sources' });
-  // «No quedan ofertas por revisar» solo se puede afirmar con las DOS colas leídas y en cero: con el motor
-  // caído el total es «—», y decir que no queda nada sería justo lo contrario de lo que pasa.
-  if (!reached && exceptions === 0 && extPending === 0 && !!overview) steps.push({ text: 'No hay más ofertas en cola. Para crecer, lanza Apify o guarda claves de InfoJobs, Adzuna y Jooble.', action: 'Abrir Apify', tab: 'apify' });
-  if (reached && !steps.length) steps.push({ text: 'Objetivo cumplido. Prueba la vista de alumna para ver cómo queda.', action: 'Probar ofertas', tab: 'catalog' });
-  // Tres como mucho: la cuarta acción de una pantalla de decisión es ruido, y las demás están en Fuentes.
-  const top = steps.slice(0, 3);
+  const view = useMemo(() => {
+    const now = data ? new Date(data.generated_at) : new Date();
+    const offers = data?.offers?.filter(row => matches(row, filters)) ?? null;
+    const apps = data?.apps?.filter(row => matches(row, filters)) ?? null;
+    const span = Math.max(7, days), day = (ago: number) => date(dayIso(ago, now), 'Europe/Madrid');
+    const of = <T extends { a: number }>(rows: T[] | null, back: number) => rows?.filter(row => inPeriod(row.a, days, back)) ?? [];
+    const paid = daily(offers?.filter(row => sourceInfo(row.s).paid) ?? [], span), free = daily(offers?.filter(row => !sourceInfo(row.s).paid) ?? [], span);
+    return {
+      offers, apps, live: offers?.filter(row => row.live) ?? null, news: of(offers, 0), newsBefore: of(offers, 1), sent: of(apps, 0), sentBefore: of(apps, 1),
+      // Sin historial completo del periodo anterior, comparar daría una subida falsa.
+      comparable: data?.history_days != null && data.history_days >= days * 2 - 1,
+      newsTrend: daily(offers ?? [], span), appsTrend: weekly(apps ?? [], 8),
+      perDay: paid.map((n, i) => ({ short: day(span - 1 - i), tip: `${day(span - 1 - i)}: ${n} de pago y ${free[i]} gratis`, values: [n, free[i]] })),
+      perWeek: weekly(apps ?? [], 12).map((n, i) => ({ short: day((11 - i) * 7 + 6), tip: `${i === 11 ? 'Últimos 7 días' : `Semana del ${day((11 - i) * 7 + 6)}`}: ${n}`, values: [n] })),
+    };
+  }, [data, filters, days]);
 
-  return <section aria-label="Resumen" className="dash">
-    {error && <div className="alert error" role="alert"><span>{error}</span></div>}
-    {!busy && engineCause && <div className="alert" role="status"><span>El motor {engineCause}. Las ofertas y el catálogo del motor van con «—»; el resto de secciones se lee con normalidad.</span></div>}
-    <div className="admin-toolbar" style={{ justifyContent: 'flex-end' }}><button disabled={busy} onClick={load}>{busy ? <LoaderCircle size={15} className="spin" /> : <RefreshCcw size={15} />} Actualizar</button></div>
-    <article className="dash-hero">
-      <div>
-        <span className="eyebrow">OBJETIVO · CLOSER · ESPAÑA · 10 DÍAS</span>
-        <h2>¿Llegamos a {TARGET_CLOSERS_ES} ofertas buenas en España?</h2>
-        <p className="hero-lead">Lo que ve una alumna hoy con su perfil por defecto: aprobadas o publicadas y con las reglas del motor.</p>
-        {closersKnown
-          ? <div role="progressbar" aria-valuemin={0} aria-valuemax={TARGET_CLOSERS_ES} aria-valuenow={visible} aria-label="Progreso hacia el objetivo" className="hero-bar" style={{ marginTop: 14 }}>
-            <div className={reached ? 'is-reached' : undefined} style={{ width: `${pct}%` }} /></div>
-          : <p className="card-meta" style={{ marginTop: 14 }}>{busy ? 'Leyendo el catálogo…' : 'Sin datos del motor: el progreso no se puede medir ahora mismo.'}</p>}
-        <div className="hero-meta">
-          <span className={reached ? 'status ok' : 'status'}>{!closersKnown ? (busy ? '…' : 'Sin datos') : reached ? 'Cumplido' : `Faltan ${Math.max(0, TARGET_CLOSERS_ES - visible)}`}</span>
-        </div>
-      </div>
-      <div className="hero-figure"><strong>{closers ?? (busy ? '…' : '—')}</strong><span>de {TARGET_CLOSERS_ES}</span></div>
-      <div className="hero-free">
-        <span className="eyebrow">FUENTES GRATUITAS DANDO OFERTAS</span>
-        <p data-testid="summary-free-sources">
-          {busy ? 'Leyendo…' : free && free.pct !== null
-            ? <><strong>{fmtPct(free.pct, 1)}</strong> ({free.dando ?? '—'}/{free.total ?? '—'}) · {free.cumple === true ? 'supera el 80 %' : free.cumple === false ? 'no supera el 80 %' : 'sin veredicto'}{free.windowPct !== null ? ` · 7 días: ${fmtPct(free.windowPct, 1)}` : ''}</>
-            : free ? <>— sin tasa{free.alerta ? `: ${free.alerta}` : ''}</> : overview ? '— el motor no publica el dato de fuentes gratuitas.' : '— sin datos del motor.'}
-        </p>
-        {free && free.pct !== null && <div className={`hero-free-bar ${free.cumple === false ? 'is-below' : ''}`} aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, free.pct))}%` }} /></div>}
-      </div>
-    </article>
-    <div className="dash-kpis">
-      <article className="dash-kpi" data-testid="kpi-exceptions">
-        <span className="kpi-badge is-alert" aria-hidden="true"><AlertTriangle size={18} /></span>
-        <b>{show(exceptions, busy)}</b>
-        <span className="kpi-label">pendientes de revisar</span>
-        <p className="card-meta">{busy ? 'Leyendo las dos colas…' : `${engineExceptions ?? '—'} del motor · ${extExceptions ?? '—'} de fuentes externas${gap ? ` · ${gap}` : ''}`}</p>
-        <button type="button" onClick={() => go('external')}>Revisar excepciones</button>
-      </article>
-      <article className="dash-kpi" data-testid="summary-money">
-        <span className="kpi-badge" aria-hidden="true"><Wallet size={18} /></span>
-        <b>{money === null ? '…' : money.qualified === null ? '—' : money.qualified}</b>
-        <span className="kpi-label">{money?.target != null ? `cualificadas hoy (24 h) de ${money.target}` : 'cualificadas hoy (24 h)'}</span>
-        <p className="card-meta">{money === null ? 'Leyendo el objetivo y el gasto…' : money.gap === null ? 'Hueco desconocido: no se lanzan vías de pago.' : money.gap > 0 ? `Faltan ${money.gap}: el cron sigue con vías de pago.` : 'Objetivo cubierto: hoy no se gasta más.'}</p>
-        <p className="card-meta">Gasto del mes: {money === null ? '…' : money.spent === null ? '—' : `${usd(money.spent)}${money.cap !== null ? ` de ${usd(money.cap)} de topes` : ''}`}{money?.why ? ` · ${money.why}` : ''}</p>
-        <button type="button" onClick={() => go('apis')}>Ver APIs y topes</button>
-      </article>
-      <article className="dash-kpi" data-testid="kpi-failed">
-        <span className="kpi-badge is-alert" aria-hidden="true"><ServerCrash size={18} /></span>
-        <b>{overview ? (engineKnown ? failed.length : '—') : '…'}</b>
-        <span className="kpi-label">fuentes con fallo {!overview || engineKnown ? `de ${overview?.sources.length ?? '…'} en el motor cloud` : 'sin datos del motor cloud'}</span>
-        <button type="button" onClick={() => go('sources')}>Estado de fuentes</button>
-      </article>
+  const now = outcome(view.sent), before = outcome(view.sentBefore), today = days === 1;
+  const wait = busy && !data;
+  const offerKpi = (value: number) => wait ? '…' : view.offers ? int(value) : '—';
+  const appKpi = (value: number) => wait ? '…' : view.apps ? int(value) : '—';
+  const appSub = (value: number, prev: number) => wait ? 'Leyendo…' : view.apps ? <Change now={value} before={prev} today={today} /> : 'No se pudo leer';
+  const liveBy = (key: DimKey) => view.live
+    ? <Rows rows={countBy(view.live, row => row[key] ?? '').map(([id, value]) => ({ key: id, label: dimLabel(key, id), value }))} picked={filters[key]} onPick={id => setFilters(old => toggle(old, key, id))} />
+    : <Note>{wait ? 'Leyendo…' : 'No se pudo leer'}</Note>;
+
+  // Las dudas humanas viven en DOS sitios (motor y fuentes externas). Una suma con un sumando desconocido no es un total.
+  const extCounts = overview?.external?.counts ?? null;
+  const engineDoubts = engineCounts ? engineCounts.needs_review ?? 0 : null, extDoubts = extCounts ? extCounts.needs_review ?? 0 : null;
+  const doubts = engineDoubts !== null && extDoubts !== null ? engineDoubts + extDoubts : null;
+  const failed = overview?.engine ? overview.sources.filter(source => source.run_status === 'failed') : null;
+  const students = data?.students ?? null;
+  const free = summarizeFreeSources(overview?.free_sources);
+  const reached = closers !== null && closers >= TARGET_CLOSERS_ES;
+  const tasks: Array<{ id: string; value: number | null; title: string; sub: string; tab: Parameters<Go>[0] }> = [
+    { id: 'kpi-no-entry', value: students && students.total - students.entered, title: 'Alumnas sin entrar', sub: 'Están de alta y aún no han activado su acceso', tab: 'students' },
+    { id: 'kpi-idle', value: students && students.entered - students.applied, title: 'Entraron y no aplican', sub: 'Todavía no han enviado ninguna candidatura', tab: 'students' },
+    { id: 'kpi-exceptions', value: doubts, title: 'Ofertas por decidir', sub: `${engineDoubts ?? '—'} del motor · ${extDoubts ?? '—'} de fuentes externas`, tab: extDoubts || !engineDoubts ? 'inbox' : 'review' },
+    { id: 'kpi-failed', value: failed && failed.length, title: 'Fuentes por arreglar', sub: failed === null ? 'Sin datos del motor' : failed.length ? `Fallan: ${failed.slice(0, 2).map(source => source.name).join(', ')}${failed.length > 2 ? '…' : ''}` : `Ninguna de ${overview?.sources.length ?? 0} falla`, tab: 'sources' },
+  ];
+  // «Buscar más» solo se propone con las dos colas leídas y vacías: con una sin leer no se puede afirmar que no queda nada.
+  if (!busy && closers !== null && !reached && doubts === 0) tasks.push({ id: 'kpi-more', value: TARGET_CLOSERS_ES - closers, title: 'Ofertas que faltan para la meta', sub: 'No queda nada por decidir: lanza una búsqueda', tab: 'apify' });
+
+  return <section aria-label="Resumen" className="pn">
+    <div className="pn-bar"><h1>Resumen</h1>
+      <Segment label="Periodo" options={[[1, 'Hoy'], [7, '7 días'], [30, '30 días']]} value={days} onChange={setDays} />
+      <DimFilters filters={filters} onChange={setFilters} />
+      <button type="button" className="pn-refresh" disabled={busy} aria-label="Actualizar" title="Actualizar" onClick={() => { load(); onRefresh?.(); }}>{busy ? <LoaderCircle size={17} className="spin" /> : <RefreshCcw size={17} />}</button></div>
+    {error && <div className="alert error" role="alert"><span>{error}</span><button type="button" onClick={load}>Reintentar</button></div>}
+    {data?.truncated && <p className="pn-hint" role="status">Hay más datos de los que se pueden leer de una vez: las cifras son un mínimo.</p>}
+    <div className="pn-kpis">
+      <Kpi testId="kpi-live" label="Ofertas vivas" value={offerKpi(view.live?.length ?? 0)} sub="Se puede aplicar hoy" />
+      <Kpi testId="kpi-new" label="Buenas nuevas" value={offerKpi(view.news.length)} sub={wait ? 'Leyendo…' : view.offers ? <Change now={view.news.length} before={view.comparable ? view.newsBefore.length : null} today={today} /> : 'No se pudo leer'} series={view.newsTrend} />
+      <Kpi testId="kpi-applying" label="Alumnas que aplican" value={appKpi(people(view.sent))} sub={appSub(people(view.sent), people(view.sentBefore))} />
+      <Kpi testId="kpi-sent" label="Candidaturas" value={appKpi(now.sent)} sub={appSub(now.sent, before.sent)} series={view.appsTrend} />
+      <Kpi testId="kpi-interviews" label="Entrevistas" value={appKpi(now.interviews)} sub={appSub(now.interviews, before.interviews)} />
+      <Kpi testId="kpi-offers" label="Ofertas recibidas" value={appKpi(now.offers)} sub={appSub(now.offers, before.offers)} />
     </div>
-    <h2 className="section-title">Qué hacer ahora</h2>
-    <div className="card-grid" style={{ gridTemplateColumns: '1fr' }}>{busy && !top.length
-      ? <article className="source-card"><p className="card-meta">Leyendo…</p></article>
-      : top.map((s, i) => <article className="source-card dash-step" key={`${s.tab}-${i}`} data-testid="summary-step"><span className="step-index" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span><p>{s.text}</p><button className="primary" style={{ whiteSpace: 'nowrap' }} onClick={() => go(s.tab)}>{s.action} <ArrowRight size={14} /></button></article>)}</div>
-    <p className="card-meta">Más detalle en <button type="button" className="link-button" onClick={() => go('sources')}>Fuentes</button>.</p>
+    <div className="pn-split">
+      <div className="pn-side"><section className="pn-tasks" aria-label="Qué hacer ahora"><h2>Qué hacer ahora</h2>
+        {tasks.map(task => <button type="button" key={task.id} data-testid={task.id} className={task.value === 0 ? 'pn-task is-done' : 'pn-task'} onClick={() => go(task.tab)}>
+          <b>{busy && task.value === null ? '…' : task.value ?? '—'}</b><span><strong>{task.title}</strong><small>{busy && task.value === null ? 'Leyendo…' : task.sub}</small></span><ChevronRight size={16} aria-hidden="true" /></button>)}</section>
+        <Panel title="Dinero y objetivo de hoy" testId="summary-money">
+          {money === null ? <Note>Leyendo el objetivo y el gasto…</Note> : <div className="pn-rows">
+            <Meter label="Gasto del mes" value={money.spent} max={money.cap} text={money.spent !== null && money.cap !== null ? `${usd(money.spent).replace(/\s*US\$$/, '')} de ${usd(money.cap)}` : usd(money.spent)} />
+            <Meter label="Cualificadas hoy (24 h)" value={money.qualified} max={money.target} text={`${money.qualified ?? '—'}${money.target !== null ? ` de ${money.target}` : ''}`} />
+            <p className="pn-sub">{money.why || (money.gap === null ? 'Sin saber cuánto falta no se gasta más.' : money.gap > 0 ? `Faltan ${money.gap}: siguen las búsquedas de pago.` : 'Objetivo cubierto: hoy no se gasta más.')}</p></div>}
+          <button type="button" className="pn-link" onClick={() => go('apis')}>Ver APIs y topes</button></Panel>
+        <Panel title="Fuentes gratis que dan ofertas" testId="summary-free-sources">
+          {busy ? <Note>Leyendo…</Note> : free && free.pct !== null ? <div className="pn-rows">
+            <Meter label={`${free.dando ?? '—'} de ${free.total ?? '—'} fuentes`} value={free.pct} max={100} text={fmtPct(free.pct, 1)} />
+            <p className="pn-sub">{free.cumple === true ? 'Supera la meta del 80 %' : free.cumple === false ? 'No llega a la meta: más del 80 %' : 'Sin veredicto todavía'}{free.windowPct !== null ? ` · 7 días: ${fmtPct(free.windowPct, 1)}` : ''}</p></div>
+            : <Note>{free?.alerta || 'Sin datos del motor'}</Note>}
+          <button type="button" className="pn-link" onClick={() => go('sources')}>Ver fuentes</button></Panel></div>
+      <div className="pn-charts">
+        <Panel title={today ? 'Ofertas buenas por día · 7 días' : 'Ofertas buenas por día'} wide legend={<Legend items={['De pago', 'Gratis']} />}>
+          {view.offers ? <Bars rows={view.perDay} label="Ofertas buenas por día" empty="Ninguna oferta buena con estos filtros" /> : <Note>{wait ? 'Leyendo…' : 'No se pudo leer'}</Note>}</Panel>
+        <Panel title="Meta: closer en España" testId="goal">
+          <Gauge value={closers} target={TARGET_CLOSERS_ES} label="Ofertas de closer en España, publicadas en los últimos 10 días" />
+          <p className="pn-center"><span className={reached ? 'status ok' : 'status bad'}>{closers === null ? (busy ? 'Leyendo…' : 'Sin datos') : reached ? 'Cumplido' : `Faltan ${TARGET_CLOSERS_ES - closers}`}</span></p>
+          <p className="pn-sub pn-center">Lo que ve una alumna: últimos 10 días</p></Panel>
+        <Panel title="De alta a oferta" legend={hasFilters(filters) ? <span className="pn-sub">Todas, sin filtrar</span> : undefined}>
+          {students ? <Rows empty="Todavía no hay alumnas dadas de alta" rows={[['total', 'Dadas de alta'], ['entered', 'Han entrado'], ['applied', 'Han aplicado'], ['interview', 'Con entrevista'], ['offer', 'Con oferta recibida']].map(([key, label]) => ({ key, label, value: students[key as keyof typeof students] }))} /> : <Note>{wait ? 'Leyendo…' : 'No se pudo leer'}</Note>}</Panel>
+        <Panel title="Vivas por mercado">{liveBy('m')}</Panel>
+        <Panel title="Vivas por cobro">{liveBy('p')}</Panel>
+        <Panel title="Candidaturas por semana">
+          {view.apps ? <Bars rows={view.perWeek} label="Candidaturas enviadas por semana" height={150} ticks={4} empty={hasFilters(filters) ? 'Ninguna candidatura con estos filtros' : 'Aún no se ha enviado ninguna. Empieza por que las alumnas activen su acceso.'} /> : <Note>{wait ? 'Leyendo…' : 'No se pudo leer'}</Note>}</Panel>
+        <Panel title="Vivas por puesto">{liveBy('r')}</Panel>
+        <Panel title="Vivas por modalidad">{liveBy('w')}</Panel>
+      </div>
+    </div>
   </section>;
 }
-
-// Un hueco no es un cero: sin lectura, «…» mientras carga y «—» después.
-function show(value: number | null, busy: boolean) { return busy ? '…' : value === null ? '—' : value; }

@@ -29,7 +29,7 @@ export type FunnelRow = {
 };
 /** Rango del Centro de mando: días de la ventana y filtros opcionales de categoría (perfil) y mercado. */
 export type RangeFilter = { days: number; role?: string | null; market?: FunnelMarket | null };
-export const RANGE_DAYS = [1, 7, 30, 365] as const;
+export const RANGE_DAYS = [1, 7, 30, 90, 365] as const;
 export type RangeBlock = {
   days: number; role: string | null; market: FunnelMarket | null;
   new: number; withdrawn: number; approved: number; human: number; visible: number;

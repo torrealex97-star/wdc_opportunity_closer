@@ -501,6 +501,10 @@ await step('métricas (panel): exige sesión y devuelve 14 días con coste y dec
   assert.equal((await call('/api/admin/source-scorecard', { cookies: false })).status, 401);
   const scorecard = await call('/api/admin/source-scorecard');
   assert.ok([200, 503].includes(scorecard.status), `scorecard ${scorecard.status}`);
+  // Resumen y Resultados: cerrado sin sesión y, con ella, sin correos ni identificadores de alumna.
+  assert.equal((await call('/api/admin/insights', { cookies: false })).status, 401);
+  const insights = await call('/api/admin/insights'); assert.equal(insights.status, 200);
+  assert.doesNotMatch(JSON.stringify(insights.json), /@|"user_id"|"email"|ext-/);
   assert.equal(r.json.days.length, 14); assert.ok(Array.isArray(r.json.perTier) && Array.isArray(r.json.perSource) && r.json.review.minutes === null && 'cost_per_good' in r.json.apify);
 });
 await step('embudo (panel): exige sesión y devuelve totales, filas por fuente×mercado y entradas brutas', async () => {

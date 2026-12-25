@@ -250,6 +250,8 @@ const TABS: Array<{ id: Tab; label: string; group: Group; icon: React.ReactNode;
 export default function AdminShell() {
   const [state, setState] = useState<'checking' | 'out' | 'in' | 'unconfigured'>('checking');
   const [me, setMe] = useState<Me | null>(null);
+  // «Actualizar» también vuelve a mirar el motor: el aviso no puede quedarse con el estado de antes.
+  const [tick, setTick] = useState(0);
   const [tab, setTab] = useState<Tab>('summary');
   // Última pantalla visitada de cada módulo: pulsar el módulo vuelve a donde estabas.
   const [lastIn, setLastIn] = useState<Partial<Record<Group, Tab>>>({});
@@ -300,6 +302,7 @@ export default function AdminShell() {
   if (state === 'unconfigured') return <div className="auth-wrap"><div className="auth-card"><Brand /><h1>Acceso sin configurar</h1><p>Faltan las variables de Supabase (URL, clave pública y service role) en el servidor de este despliegue.</p></div></div>;
   if (state === 'out' || !me) return <Login onLogin={m => { setMe(m); setState('in'); }} />;
   const current = TABS.find(t => t.id === tab)!;
+  const screen = tab === 'summary' || tab === 'scorecard';
   return <div className="shell" data-surface="admin" data-tab={tab}>
     <aside className="sidebar">
       <Brand />
@@ -324,18 +327,20 @@ export default function AdminShell() {
         <button onClick={logout}><LogOut size={14} /> Salir</button></div>
     </aside>
     <div className="main-shell">
-      <header className="topbar"><div>Women Digital Closer <ChevronRight size={14} /> <strong>{current.label}</strong></div>
+      <header className="topbar">
+        {/* Las pantallas del módulo son las pestañas de la cabecera; con una sola, su nombre. */}
+        <div className="admin-tabs" role="tablist" aria-label={`Pantallas de ${current.group}`}>
+          {(current.group === 'Equipo' ? [current] : TABS.filter(t => t.group === current.group && !t.hidden)).map(t => <button key={t.id} type="button" role="tab" aria-selected={t.id === tab || t.label === current.label} onClick={() => go(t.id)}>{t.label}</button>)}
+        </div>
         <label className="admin-jump">Sección<select value={tab} onChange={e => go(e.target.value as Tab)}>{GROUPS.map(group => <optgroup label={group} key={group}>{TABS.filter(t => t.group === group && !t.hidden).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}</select></label>
         <a className="local-badge" href="/" target="_blank" rel="noopener noreferrer" aria-label="Ver la app de alumnas" title="Ver la app de alumnas"><BriefcaseBusiness size={14} /> Ver la app</a></header>
-      <main>
-        {current.group !== 'Equipo' && TABS.filter(t => t.group === current.group && !t.hidden).length > 1 && <div className="practice-rooms" role="tablist" aria-label={`Pantallas de ${current.group}`} style={{ marginBottom: 16 }}>
-          {TABS.filter(t => t.group === current.group && !t.hidden).map(t => <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} className={`practice-room-tab ${t.id === tab ? 'is-active' : ''}`} onClick={() => go(t.id)}>{t.icon}{t.label}</button>)}
-        </div>}
-        <div className="page-heading"><div><span className="eyebrow">{current.eyebrow}</span><h1>{current.title}</h1><p>{current.lead}</p></div></div>
+      <main className={screen ? 'is-screen' : undefined}>
+        {/* Las pantallas ya rediseñadas traen su propia barra (título, periodo y filtros). */}
+        {!screen && <div className="page-heading"><div><span className="eyebrow">{current.eyebrow}</span><h1>{current.title}</h1><p>{current.lead}</p></div></div>}
         {/* El aviso del motor vive aquí, no dentro de una pestaña: si el motor se pausa o deja de responder,
             el operador lo ve en cualquiera de ellas sin ir a buscarlo a «Fuentes». */}
-        <EngineAlertBanner go={() => go('sources')} />
-        {tab === 'summary' && <SummaryTab go={go} onSessionLost={lost} />}
+        <EngineAlertBanner go={() => go('sources')} tick={tick} />
+        {tab === 'summary' && <SummaryTab go={go} onSessionLost={lost} onRefresh={() => setTick(n => n + 1)} />}
         {(tab === 'inbox' || tab === 'quick' || tab === 'review') && <InboxTab
           view={tab === 'quick' ? 'bloque' : tab === 'review' ? 'motor' : 'externas'}
           go={view => go(view === 'bloque' ? 'quick' : view === 'motor' ? 'review' : 'inbox')}
@@ -348,7 +353,7 @@ export default function AdminShell() {
         {tab === 'companies' && <CompanyPages owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'voice' && <VoicePanel onSessionLost={lost} goApis={() => go('apis')} />}
         {tab === 'apis' && <ApisTab owner={me.role === 'owner'} onSessionLost={lost} />}
-        {tab === 'scorecard' && <SourceScorecard onSessionLost={lost} />}
+        {tab === 'scorecard' && <SourceScorecard onSessionLost={lost} go={go} />}
         {tab === 'students' && <StudentsTab owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'emails' && <EmailsTab owner={me.role === 'owner'} onSessionLost={lost} go={go} me={me} />}
         {tab === 'practice' && <PracticeSettings onSessionLost={lost} />}

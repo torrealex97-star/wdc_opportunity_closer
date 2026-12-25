@@ -362,6 +362,7 @@ export function startMocks({ authPort, enginePort }) {
       else if (q.or?.includes('ilike')) { const term = decodeURIComponent(q.or.match(/title\.ilike\.\*([^*]*)\*/)?.[1] ?? '').toLowerCase(); rows = rows.filter(r => `${r.title} ${r.company ?? ''}`.toLowerCase().includes(term)); }
       if (req.method === 'PATCH') { for (const r of rows) Object.assign(r, body); return send(res, 200, rows); }
       if (q.order?.startsWith('id.asc')) rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      else if (q.order?.startsWith('first_seen_at.asc')) rows.sort((a, b) => String(a.first_seen_at ?? '').localeCompare(String(b.first_seen_at ?? '')));
       else if (q.order?.startsWith('score.desc')) rows.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || String(b.posted_at ?? '').localeCompare(String(a.posted_at ?? '')));
       else rows.sort((a, b) => String(b.posted_at ?? '').localeCompare(String(a.posted_at ?? '')));
       const offset = Number(q.offset) || 0, limit = Number(q.limit) || 200, slice = rows.slice(offset, offset + limit);
