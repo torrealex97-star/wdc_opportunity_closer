@@ -228,6 +228,13 @@ export function startMocks({ authPort, enginePort }) {
     }
     // Voz: consumo y incidencias de proveedor (tablas `voice_usage` y `voice_provider_events`); vacías, como la base recién migrada.
     if (url.pathname === '/rest/v1/voice_usage') return send(res, 200, req.method === 'GET' ? (state.voiceUsage ?? []) : null);
+    if (url.pathname === '/rest/v1/voice_sessions' && req.method === 'GET') return send(res, 200, state.voiceSessions ?? []);
+    if (url.pathname === '/rest/v1/student_voice_consent' && req.method === 'GET') return send(res, 200, state.voiceConsents ?? []);
+    if (url.pathname === '/rest/v1/voice_settings') {
+      if (state.voiceSettingsDown) return send(res, 503, {});
+      if (req.method === 'GET') return send(res, 200, state.voiceSettings ? [state.voiceSettings] : []);
+      state.voiceSettings = { ...state.voiceSettings, ...body }; return send(res, 201, null);
+    }
     if (url.pathname === '/rest/v1/voice_provider_events') return send(res, req.method === 'GET' ? 200 : 201, req.method === 'GET' ? (state.voiceEvents ?? []) : null);
     // Modo del revisor IA (tabla `ai_review_settings`): una fila por organización.
     if (url.pathname === '/rest/v1/ai_review_settings') {
@@ -569,7 +576,8 @@ export function startMocks({ authPort, enginePort }) {
       const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
       if (req.method === 'POST') { state.emailLog.unshift({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body }); return send(res, 201, null); }
       const gte = q.created_at?.startsWith('gte.') ? decodeURIComponent(q.created_at.slice(4)) : null;
-      const rows = state.emailLog.filter(r => (!eqv('org_id') || r.org_id === eqv('org_id')) && (!eqv('template_key') || r.template_key === eqv('template_key')) && (!eqv('recipient') || r.recipient === eqv('recipient')) && (!gte || r.created_at >= gte)).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      const keys = q.template_key?.startsWith('in.(') ? q.template_key.slice(4, -1).split(',') : null;
+      const rows = state.emailLog.filter(r => (!keys || keys.includes(r.template_key)) && (!eqv('org_id') || r.org_id === eqv('org_id')) && (!eqv('template_key') || r.template_key === eqv('template_key')) && (!eqv('recipient') || r.recipient === eqv('recipient')) && (!gte || r.created_at >= gte)).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
       const offset = Number(q.offset) || 0, limit = Number(q.limit) || 10;
       return send(res, 200, rows.slice(offset, offset + limit));
     }

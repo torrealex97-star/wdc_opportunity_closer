@@ -72,6 +72,10 @@ export async function sendTemplatedEmail({
   return { ...sent, subject: message.subject };
 }
 
+// Lo que sale por el correo de Supabase también se anota: si no, el panel diría que esa alumna nunca recibió nada.
+const logSupabaseSend = (key: EmailKey, email: string) =>
+  logEmailSend({ template_key: key, recipient: email, subject: 'Enlace de acceso', kind: 'send', status: 'sent', detail: 'Enviado con el correo propio de Supabase.' }).catch(() => false);
+
 export type AccessSendResult = { ok: boolean; via: 'resend' | 'supabase' | 'none'; detail: string };
 
 /**
@@ -97,12 +101,14 @@ export async function sendStudentAccessEmail({
     // Si Resend rechaza el envío (clave caducada, dominio sin verificar…), la alumna no se queda sin enlace:
     // se intenta el correo propio de Supabase y se declara por dónde salió.
     const fallback = await sendRecovery(email, redirectTo).catch(() => false);
+    if (fallback) await logSupabaseSend(key, email);
     return fallback
       ? { ok: true, via: 'supabase', detail: `Resend falló (${out.detail}); enviado con el correo propio de Supabase.` }
       : { ok: false, via: 'none', detail: out.detail };
   }
   const sent = await sendRecovery(email, redirectTo).catch(() => false);
   if (sent) {
+    await logSupabaseSend(key, email);
     return {
       ok: true, via: 'supabase',
       detail: link ? 'Enviado con el correo propio de Supabase (sin clave de Resend).' : 'Enviado con el correo propio de Supabase (no se pudo generar el enlace propio).',

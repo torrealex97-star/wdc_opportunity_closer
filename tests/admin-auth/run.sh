@@ -62,6 +62,8 @@ node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests
 # Probar ofertas: lo que vería un perfil de prueba y por qué no ve el resto, con las reglas de la app de alumnas.
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/preview.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/apiboard.mjs
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/voiceboard.mjs
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/emailboard.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/companyboard.mjs
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/loginlimit.mjs
 # Cifras por fuente: las cuenta la base (count=exact), sin traer la tabla ni cortarse en 5.000.

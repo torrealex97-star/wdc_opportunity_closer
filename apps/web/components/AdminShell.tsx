@@ -301,7 +301,7 @@ export default function AdminShell() {
   if (state === 'unconfigured') return <div className="auth-wrap"><div className="auth-card"><Brand /><h1>Acceso sin configurar</h1><p>Faltan las variables de Supabase (URL, clave pública y service role) en el servidor de este despliegue.</p></div></div>;
   if (state === 'out' || !me) return <Login onLogin={m => { setMe(m); setState('in'); }} />;
   const current = TABS.find(t => t.id === tab)!;
-  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies' || tab === 'external' || tab === 'inbox' || tab === 'quick' || tab === 'review' || tab === 'catalog' || tab === 'apis';
+  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies' || tab === 'external' || tab === 'inbox' || tab === 'quick' || tab === 'review' || tab === 'catalog' || tab === 'apis' || tab === 'voice' || tab === 'emails';
   return <div className="shell" data-surface="admin" data-tab={tab}>
     <aside className="sidebar">
       <Brand />
@@ -349,7 +349,7 @@ export default function AdminShell() {
         {tab === 'engine' && <SourcesEngine onSessionLost={lost} go={go} />}
         {tab === 'sources' && <SourcesTab onSessionLost={lost} onOpenApis={() => go('apis')} owner={me.role === 'owner'} go={tab => go(tab)} />}
         {tab === 'companies' && <CompanyPages owner={me.role === 'owner'} onSessionLost={lost} />}
-        {tab === 'voice' && <VoicePanel onSessionLost={lost} goApis={() => go('apis')} />}
+        {tab === 'voice' && <VoicePanel owner={me.role === 'owner'} onSessionLost={lost} goApis={() => go('apis')} />}
         {tab === 'apis' && <ApisTab owner={me.role === 'owner'} onSessionLost={lost} goApify={() => go('apify')} />}
         {tab === 'scorecard' && <SourceScorecard onSessionLost={lost} go={go} />}
         {tab === 'students' && <StudentsTab owner={me.role === 'owner'} onSessionLost={lost} />}

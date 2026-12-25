@@ -7,7 +7,7 @@ import { readVoiceSettings, effectiveVoiceSettings } from './voiceSettings';
 
 // Incidencias de proveedor de voz (tabla `voice_provider_events`) y la decisión de cascada con los datos reales.
 export async function readVoiceEvents(limit = 60): Promise<VoiceEvent[] | null> {
-  const response = await serviceRest(`voice_provider_events?org_id=eq.${ORG}&select=provider,kind,created_at&order=created_at.desc&limit=${limit}`).catch(() => null);
+  const response = await serviceRest(`voice_provider_events?org_id=eq.${ORG}&select=provider,kind,detail,created_at&order=created_at.desc&limit=${limit}`).catch(() => null);
   const rows = response?.ok ? await response.json().catch(() => null) : null;
   return Array.isArray(rows) ? rows as VoiceEvent[] : null;
 }

@@ -3,7 +3,7 @@ import { authenticate, originBlocked, withCookies } from '../../../../lib/adminA
 import { jsonObject } from '../../../../lib/jsonBody';
 import { providersWith } from '../../../../lib/voiceProvider';
 import { PRACTICE_SCENARIOS } from '../../../../components/practiceScenarios';
-import { effectiveVoiceSettings, parseVoiceSettingsInput, readVoiceSettings, writeVoiceSettings } from '../../../../lib/voiceSettings';
+import { effectiveVoiceSettings, parseVoiceSettingsInput, readVoiceSettingsState, writeVoiceSettings } from '../../../../lib/voiceSettings';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -21,7 +21,8 @@ const reply = (auth: { setCookies: string[] }, body: unknown, status = 200) => w
 export async function GET(request: NextRequest) {
   const { auth, error } = await gate(request, false);
   if (error) return error;
-  const row = await readVoiceSettings();
+  const { readable, row } = await readVoiceSettingsState();
+  if (!readable) return reply(auth!, { detail: 'No se pudieron leer los ajustes de voz. No se cambia nada hasta poder leerlos.' }, 503);
   const e = effectiveVoiceSettings(row);
   return reply(auth!, {
     enabled: e.enabled, monthly_usd: e.monthlyUsd, daily_minutes: e.dailySeconds / 60, elevenlabs_agent_id: e.elevenlabsAgentId, source: e.source,
@@ -36,6 +37,7 @@ export async function PUT(request: NextRequest) {
   if (error) return error;
   const parsed = parseVoiceSettingsInput(await jsonObject(request));
   if (!parsed.ok) return Response.json({ detail: parsed.error }, { status: 422 });
+  if (!(await readVoiceSettingsState()).readable) return Response.json({ detail: 'No se pudieron leer los ajustes actuales: no se guarda encima.' }, { status: 503 });
   const saved = await writeVoiceSettings(parsed.value, auth!.admin.email);
   return saved.ok ? reply(auth!, { ok: true }) : Response.json({ detail: saved.error }, { status: 503 });
 }

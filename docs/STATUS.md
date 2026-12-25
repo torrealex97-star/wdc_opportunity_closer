@@ -1,3 +1,17 @@
+## Rediseño: Correos — 2026-12-25
+
+- La pantalla dice a quién no le llegó y qué hacer; ficha en `docs/diseno/cambios/lote-4-correos.md`.
+- **Estado real** (*inspected*, solo lectura): 44 invitadas sin ningún correo de acceso en el registro. Enviarlo es decisión del propietario.
+- **Fallo corregido** (*tested*): los correos enviados por la vía de reserva no se registraban.
+- **Pruebas** (*tested*, servicios simulados): `emailboard.mjs` 5/5, `ui.mjs` 37/37, `interactive.mjs` 18/18, `flow.mjs` 71/71.
+
+## Rediseño: Voz — 2026-12-25
+
+- La pantalla dice si las llamadas funcionan y qué falta; ficha en `docs/diseno/cambios/lote-4-voz.md`.
+- **Estado real** (*inspected*, solo lectura): voz encendida, agente guardado, 6 permisos y ninguna llamada nunca. La última prueba de la clave de ElevenLabs falló el 2026-12-07 y no se ha repetido; la prueba se corrigió después para claves con permisos limitados. Falta que el propietario pulse «Probar» en APIs.
+- **Fallos corregidos** (*tested*): decía que se usaría el proveedor más barato, pero las llamadas solo van por ElevenLabs; con los ajustes sin leer se podía guardar encima; guardar fijaba todos los precios.
+- **Pruebas** (*tested*, servicios simulados): `voiceboard.mjs` 4/4, `ui.mjs` 37/37, `interactive.mjs` 18/18, `flow.mjs` 71/71, sueltas, tipos, build y diseño. Sin mirar con la sesión real ni hacer una llamada real.
+
 ## Rediseño: APIs — 2026-12-25
 
 - Una lista con gasto, tope y clave de cada API, lo que pide atención primero y su ficha para arreglarlo; ficha en `docs/diseno/cambios/lote-4-apis.md`. `SpendControl` desaparece: su función está en la ficha.
