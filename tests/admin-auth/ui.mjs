@@ -421,7 +421,7 @@ await step('Probar ofertas: el perfil cambia lo que vería, cada oculta tiene su
     // La misma tarjeta que ve la alumna: cobro, lugar y texto, no solo el título.
     const card = list.locator('.opportunity-card').filter({ hasText: 'Closer de prueba' }); assert.match(squash(await card.innerText()), /Empresa p-uno.*Madrid, España.*no publica importe.*Buscamos una persona/i); await card.getByRole('button', { name: 'Leer más' }).click(); await card.getByRole('button', { name: 'Recoger' }).waitFor();
     await page.getByRole('button', { name: 'Setter', exact: true }).click(); await seen('14 de 15'); await list.getByText('Setter de prueba').waitFor();
-    await page.getByRole('button', { name: 'Closer', exact: true }).click(); await list.getByText('Closer de prueba').waitFor({ state: 'detached' }); assert.equal(await n('seen'), '1 de 15', 'las de closer pasan a ocultas, no desaparecen');
+    await page.getByRole('button', { name: 'Closer', exact: true }).click(); await seen('1 de 15'); await list.getByText('Closer de prueba').waitFor({ state: 'detached' }); assert.equal(await n('hidden'), '14', 'las de closer pasan a ocultas, no desaparecen');
     await page.getByTestId('preview').locator('xpath=following-sibling::div').locator('summary').filter({ hasText: 'Catálogo completo del motor' }).click(); await page.locator('#catalog-status').waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   } finally { state.external.clear(); for (const [id, row] of kept) state.external.set(id, row); }
