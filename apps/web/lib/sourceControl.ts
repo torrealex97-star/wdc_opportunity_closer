@@ -35,6 +35,8 @@ export type ControlItem = {
   /** Solo se calcula si coste y cualificadas salen de la misma muestra acumulada; si no, `null` con su causa en el panel. */
   cost_basis: 'muestra_acumulada' | null;
   route: { id: string; label: string; provider: string } | null;
+  /** Fuente del motor: `collected` y `qualified` son su catálogo de hoy, no lo recogido en la ventana. */
+  engine: boolean;
 };
 export type ControlSummary = {
   total: number; qualified: number; counts: Record<ControlState, number>; todo: ControlItem[]; items: ControlItem[];
@@ -80,7 +82,7 @@ export function classify(input: ControlInput): ControlItem {
   const costBasis = costUsd !== null && sampleApproved !== null;
   const costPerQualified = costBasis && sampleApproved > 0 ? Math.round((costUsd / sampleApproved) * 1e4) / 1e4 : null;
   const base = { source, name, kind, reasons, drafts, cost_usd: costUsd, cost_per_qualified: costPerQualified,
-    cost_basis: costPerQualified === null ? null : 'muestra_acumulada' as const, route: input.route ?? null };
+    cost_basis: costPerQualified === null ? null : 'muestra_acumulada' as const, route: input.route ?? null, engine: Boolean(engine) };
   const collected = engine ? engine.catalog : input.seen7;
   const qualified = engine ? engine.eligible : input.approved7;
   const blocked = BLOCKED[source];
@@ -137,3 +139,6 @@ export function summarize(inputs: ControlInput[]): ControlSummary {
   const total = items.length;
   return { total, qualified: counts.cualificadas, counts, todo, items, headline: total === 0 ? 'No hay fuentes que medir.' : `${counts.cualificadas} de ${total} fuentes dan ofertas cualificadas.` };
 }
+
+/** Lo que el Panel de fuentes usa de `/api/admin/source-control`. */
+export type SourceControlPayloadLite = Pick<ControlSummary, 'items'>;

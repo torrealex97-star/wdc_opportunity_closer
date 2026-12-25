@@ -1,6 +1,6 @@
 # Lote 1 · Resumen y Resultados por fuente (2026-12-25)
 
-Pendiente de aprobación del dueño: sin fusionar ni publicar. Capturas con datos inventados en `lote-1-resumen-y-resultados/`.
+Fusionado en la PR #302 y publicado el 2026-12-25. Capturas con datos inventados en `lote-1-resumen-y-resultados/`.
 
 ## Qué cambia
 - **Resumen:** seis cifras con su cambio frente al periodo anterior, «Qué hacer ahora», y gráficos de ofertas buenas por día, meta de España, recorrido de alumnas, candidaturas por semana y ofertas vivas por mercado, cobro, puesto y modalidad.

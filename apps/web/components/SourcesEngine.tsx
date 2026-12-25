@@ -1,75 +1,132 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { LoaderCircle, RefreshCcw } from 'lucide-react';
-import sourceCatalog from '../lib/sourceCatalog.json';
-import { routesForCatalog, type CatalogLite } from '../lib/sourceRoutes';
-import { KIND_LABEL, kindOf, type SourceKind } from '../lib/sourceKinds';
-import { int as num, usd } from '../lib/fmt';
-import { partitionEngineRows } from '../lib/sourceEngineView';
+import { ArrowLeft, LoaderCircle, RefreshCcw, Search } from 'lucide-react';
+import { Bars, Kpi, Note, Panel, Rows, Segment, Spark, SpendLine } from './charts';
+import { date, dec, int, month, pct, usd } from '../lib/fmt';
+import { dayIso, DIMS, sourceInfo } from '../lib/insights';
+import { madridDay } from '../lib/madridWeek';
+import { REASONS, type SourceControlPayloadLite } from '../lib/sourceControl';
+import { BOARD_DAYS, boardRows, DECISION, goodByDay, monthSpend, ORDER, reasonsOf, RULES, type Board, type Decision, type Row } from '../lib/sourceBoard';
 
-// Motor de fuentes: UNA tabla de todas las fuentes, separada en De pago / Gratuitas / Empresas. Cada fila: cómo está conectada (con su causa), qué
-// ha recogido y aprobado, y cuánto ha costado. Un hueco es «—» con su causa, nunca 0. Las acciones (probar la vía, conectarla) están en «Fuentes».
-type Health = { state: 'conectada' | 'sin_via' | 'sin_clave' | 'mal_conectada' | 'sin_programar' | 'sin_juzgar'; cause: string; next: string };
-type Row = { source: string; seen: number | null; approved: number | null; cost_usd: number | null; health: Health | null; state: 'sin_dato' | 'sin_conclusion' | 'medida' };
-type Payload = { target: number; rows: Row[]; cost_note: string | null; health_note: string | null; engine_note: string | null; engine_run: { day: string | null; status: string | null } | null };
-const CATALOG = sourceCatalog as unknown as CatalogLite[];
-const BY_SOURCE = routesForCatalog(CATALOG);
-const NAME = new Map(CATALOG.map(entry => [entry.code, entry.name]));
-const KINDS: SourceKind[] = ['pago', 'gratuitas', 'empresas'];
-const HEALTH: Record<Health['state'], { text: string; cls: string }> = {
-  conectada: { text: 'Conectada', cls: 'status ok' }, sin_via: { text: 'Sin vía verificada', cls: 'status' }, sin_clave: { text: 'Falta clave o saldo', cls: 'status bad' },
-  mal_conectada: { text: 'Mal conectada', cls: 'status bad' }, sin_programar: { text: 'Sin programar', cls: 'status bad' }, sin_juzgar: { text: 'Ofertas sin juzgar', cls: 'status bad' },
-};
+// Panel de fuentes: en qué fuente invertir, cuál arreglar y cuál parar. Solo mide y recomienda; los cambios se hacen en la pantalla de cada tipo.
+type Tab = 'sources' | 'apify' | 'companies';
+const KIND = { pago: 'De pago', gratuitas: 'Gratis', empresas: 'Empresas' } as const;
+const ACTION: Record<Row['kind'], { label: string; tab: Tab }> = { pago: { label: 'Gestionar en Búsqueda automática', tab: 'apify' }, gratuitas: { label: 'Gestionar en Fuentes', tab: 'sources' }, empresas: { label: 'Gestionar en Empresas', tab: 'companies' } };
+const reason = (why: string) => { const text = REASONS[why]?.label ?? why.replace(/_/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
+const ago = (days: number | null) => days === null ? '—' : days === 0 ? 'Hoy' : days === 1 ? 'Ayer' : `Hace ${int(days)} días`;
 
+async function read<T>(url: string): Promise<T> {
+  const response = await fetch(url, { cache: 'no-store' });
+  const body = await response.json().catch(() => ({})) as T & { detail?: string };
+  if (!response.ok) throw Object.assign(new Error(body.detail ?? 'No se pudo cargar.'), { status: response.status });
+  return body;
+}
 
-export default function SourcesEngine({ onSessionLost, go }: { onSessionLost: () => void; go: (tab: 'sources' | 'apify' | 'companies') => void }) {
-  const [data, setData] = useState<Payload | null>(null);
-  const [error, setError] = useState('');
+export default function SourcesEngine({ onSessionLost, go }: { onSessionLost: () => void; go: (tab: Tab) => void }) {
+  const [board, setBoard] = useState<Board | null>(null);
+  const [control, setControl] = useState<SourceControlPayloadLite | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(true);
-  const [kind, setKind] = useState<SourceKind>('pago');
-  const [showEmpty, setShowEmpty] = useState(false);
+  const [days, setDays] = useState(BOARD_DAYS);
+  const [kind, setKind] = useState('');
+  const [market, setMarket] = useState('');
+  const [role, setRole] = useState('');
+  const [text, setText] = useState('');
+  const [decision, setDecision] = useState<Decision | ''>('');
+  const [picked, setPicked] = useState('');
+  const [open, setOpen] = useState(false);
+
   const load = useCallback(() => {
-    setBusy(true); setError('');
-    fetch('/api/admin/source-sample', { cache: 'no-store' }).then(async r => {
-      const d = await r.json().catch(() => ({}));
-      if (r.status === 401 || r.status === 403) onSessionLost();
-      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'No se pudo leer el estado de las fuentes.');
-      setData(d as Payload);
-    }).catch((e: Error) => { setData(null); setError(e.message); }).finally(() => setBusy(false));
+    setBusy(true); setErrors([]);
+    const fail = (e: Error & { status?: number }) => { if (e.status === 401 || e.status === 403) onSessionLost(); setErrors(old => [...new Set([...old, e.message])]); };
+    void Promise.all([read<Board>('/api/admin/source-board').then(setBoard).catch(fail), read<SourceControlPayloadLite>('/api/admin/source-control').then(setControl).catch(fail)]).finally(() => setBusy(false));
   }, [onSessionLost]);
   useEffect(load, [load]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close);
+  }, [open]);
 
-  const rows = useMemo(() => (data?.rows ?? []).map(row => ({ ...row, kind: kindOf(CATALOG.find(entry => entry.code === row.source) ?? { code: row.source, category: null }, BY_SOURCE.get(row.source) ?? []), via: (BY_SOURCE.get(row.source) ?? [])[0]?.label ?? 'Sin vía verificada' })), [data]);
-  const count = (k: SourceKind) => rows.filter(row => row.kind === k).length;
-  const mine = rows.filter(row => row.kind === kind);
-  // Sin dato no es inactiva: las fuentes que no se pudieron contar se ven siempre y no se esconden como «cero».
-  // Solo las que sí recogieron cero se pliegan, y siguen a un clic con su causa.
-  const { active, unknown, idle } = partitionEngineRows(mine);
-  const shown = showEmpty ? [...unknown, ...active, ...idle] : [...unknown, ...active];
-  const ACTION: Record<SourceKind, { label: string; tab: 'sources' | 'apify' | 'companies' }> = { pago: { label: 'Probar y programar en «Búsqueda automática»', tab: 'apify' }, gratuitas: { label: 'Ver sus vías en «Fuentes»', tab: 'sources' }, empresas: { label: 'Gestionar en «Empresas»', tab: 'companies' } };
+  const filtered = Boolean(market || role);
+  const now = useMemo(() => board ? new Date(board.generated_at) : new Date(), [board]);
+  const empty = useMemo<Board>(() => ({ generated_at: '', groups: null, runs: null, queries: null, spend: null, cap_usd: 0, truncated: false }), []);
+  const all = useMemo(() => !board && !control ? [] : boardRows(board ?? empty, control?.items ?? null, days, { m: market, r: role }, source => sourceInfo(source).name, source => sourceInfo(source).paid), [board, control, empty, days, market, role]);
+  const rows = useMemo(() => { const find = text.trim().toLocaleLowerCase('es'); return all.filter(row => (!kind || row.kind === kind) && (!find || row.name.toLocaleLowerCase('es').includes(find))); }, [all, kind, text]);
+  const tally = (value: Decision) => rows.filter(row => row.decision === value).length;
+  // Las que nunca han recogido no estorban: están a un toque, en «Sin estrenar».
+  const shown = rows.filter(row => decision ? row.decision === decision : row.decision !== 'nueva');
+  const group = all.find(row => row.source === picked) ?? shown[0] ?? null;
+  const names = new Set(rows.map(row => row.source));
+  const groups = (board?.groups ?? []).filter(g => names.has(g.s) && g.a < days && (!market || g.m === market) && (!role || g.r === role));
 
-  return <section aria-label="Motor de fuentes" data-testid="sources-engine">
-    <div role="tablist" aria-label="Tipo de fuente" className="practice-rooms" style={{ marginBottom: 16 }}>
-      {KINDS.map(k => <button key={k} type="button" role="tab" aria-selected={kind === k} className={`practice-room-tab ${kind === k ? 'is-active' : ''}`} onClick={() => setKind(k)}>{KIND_LABEL[k]}{data && <span className="card-meta" style={{ margin: '0 0 0 6px' }}>{count(k)}</span>}</button>)}
-    </div>
-    {error && <div className="alert error" role="alert"><span>{error}</span> <button onClick={load} disabled={busy}><RefreshCcw size={14} /> Reintentar</button></div>}
-    {data?.cost_note && <p className="inline-hint" role="status">{data.cost_note}</p>}
-    {data?.health_note && <p className="inline-hint" role="status">{data.health_note}</p>}
-    {kind === 'gratuitas' && data?.engine_note && <p className="inline-hint" role="status" data-testid="engine-note">{data.engine_note}{data.engine_run ? ` Último run del motor: ${data.engine_run.day ?? '—'} (${data.engine_run.status ?? 'sin estado'}).` : ''}</p>}
-    {busy && !data ? <p className="muted" role="status"><LoaderCircle size={14} className="spin" /> Leyendo el estado de las fuentes…</p> : data && <>
-      <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
-        <p className="card-meta" style={{ margin: 0 }}>{kind === 'pago' ? 'Fuentes que solo se consiguen pagando. El coste es el registrado hasta hoy; con menos de 1.000 recogidas no se concluye si rinden.' : kind === 'gratuitas' ? 'Feeds y APIs sin coste por petición. Sin coste no es «sin importancia»: son las que más aportan al objetivo del día.' : 'Bolsas de empleo de empresas (ATS) y páginas propias.'}</p>
-        <button type="button" onClick={() => go(ACTION[kind].tab)}>{ACTION[kind].label}</button>
+  const dated = rows.filter(row => !row.snapshot), known = Boolean(board?.groups);
+  const total = (pick: (row: Row) => number | null) => dated.reduce((n, row) => n + (pick(row) ?? 0), 0);
+  const good = total(row => row.good), seen = total(row => row.seen), spent = total(row => row.spend), runs = total(row => row.runs), failed = total(row => row.failed), quota = total(row => row.quota);
+  const money = !filtered && Boolean(board?.spend);
+  const giving = rows.filter(row => row.snapshot ? (row.good ?? 0) > 0 : row.lastGood !== null && row.lastGood < 7).length, opened = rows.filter(row => row.decision !== 'nueva').length;
+  const wait = busy && !board ? '…' : '—';
+  const day = (n: number) => date(dayIso(n, now), 'Europe/Madrid');
+  const daily = (values: number[]) => values.map((n, i) => ({ short: day(values.length - 1 - i), tip: `${day(values.length - 1 - i)}: ${n} buenas`, values: [n] }));
+  const purse = board ? monthSpend(board.spend, madridDay(now)) : null;
+  const value = rows.filter(row => row.perDollar !== null).sort((a, b) => (b.perDollar ?? 0) - (a.perDollar ?? 0));
+  const wasted = rows.filter(row => (row.spend ?? 0) > 0 && row.good === 0);
+  const queries = (board?.queries ?? []).filter(query => query.s === group?.source).sort((a, b) => b.fresh - a.fresh).slice(0, 8);
+  const pick = (source: string) => { setPicked(source); setOpen(true); };
+
+  return <section aria-label="Panel de fuentes" className="pn" data-testid="sources-engine">
+    <div className="pn-bar"><h1>Panel de fuentes</h1>
+      <Segment label="Periodo" options={[[7, '7 días'], [30, '30 días']]} value={days} onChange={setDays} />
+      <div className="pn-filters">
+        <select aria-label="Tipo de fuente" className={kind ? 'is-on' : undefined} value={kind} onChange={e => setKind(e.target.value)}><option value="">Gratis y de pago</option>{Object.entries(KIND).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+        <select aria-label="Mercado" className={market ? 'is-on' : undefined} value={market} onChange={e => setMarket(e.target.value)}><option value="">Mercado</option>{DIMS.m.options.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+        <select aria-label="Puesto" className={role ? 'is-on' : undefined} value={role} onChange={e => setRole(e.target.value)}><option value="">Puesto</option>{DIMS.r.options.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+        <label className="so-find"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Buscar fuente" placeholder="Buscar fuente" value={text} onChange={e => setText(e.target.value)} /></label>
+        {(kind || filtered || text) && <button type="button" className="pn-clear" onClick={() => { setKind(''); setMarket(''); setRole(''); setText(''); }}>Quitar filtros</button>}</div>
+      <button type="button" className="pn-refresh" disabled={busy} aria-label="Actualizar" title="Actualizar" onClick={load}>{busy ? <LoaderCircle size={17} className="spin" /> : <RefreshCcw size={17} />}</button></div>
+    {errors.map(error => <div key={error} className="alert error" role="alert"><span>{error}</span><button type="button" onClick={load}>Reintentar</button></div>)}
+    {board?.truncated && <p className="pn-hint" role="status">Hay más datos de los que se pueden leer de una vez: las cifras son un mínimo.</p>}
+    <div className="pn-detail-split">
+      <div>
+        <div className="pn-kpis is-five">
+          <Kpi testId="engine-good" label="Ofertas buenas" value={known ? int(good) : wait} sub={known ? `de ${int(seen)} recogidas` : busy ? 'Leyendo…' : 'No se pudo leer'} series={goodByDay(groups, days)} />
+          <Kpi testId="engine-hit" label="Aciertos" value={known && seen ? pct(good / seen * 100) : wait} sub="de lo recogido sirve" />
+          <Kpi testId="engine-cost" label="Coste por buena" value={money && good && spent ? dec(spent / good, 2) : wait} of={money && good && spent ? 'US$' : undefined} sub={filtered ? 'El gasto no se separa así' : money ? `Gasto: ${usd(spent)}` : busy ? 'Leyendo…' : 'No se pudo leer el gasto'} />
+          <Kpi testId="engine-fails" label="Búsquedas que fallan" value={board?.runs ? int(failed) : wait} of={board?.runs ? `de ${int(runs)}` : undefined} sub={!board?.runs ? busy ? 'Leyendo…' : 'No se pudo leer' : quota ? `${int(quota)} por falta de saldo` : failed ? 'Ninguna por falta de saldo' : 'Todas terminaron bien'} />
+          <Kpi testId="engine-giving" label="Dando buenas" value={known && control ? int(giving) : wait} of={known && control ? `de ${int(opened)}` : undefined} sub="en los últimos 7 días" />
+        </div>
+        <div className="pn-charts">
+          <Panel title="Qué compra 1 US$" legend={<span className="pn-sub">ofertas buenas</span>} testId="engine-value">
+            {filtered ? <Note>El gasto se anota por fuente: quita mercado y puesto para verlo</Note> : <>
+              <Rows rows={value.slice(0, 7).map(row => ({ key: row.source, label: row.name, value: Math.round(row.perDollar ?? 0) }))} picked={group?.source} onPick={pick} empty={busy ? 'Leyendo…' : money ? 'Sin gasto con resultado en este periodo' : 'No se pudo leer el gasto'} />
+              {wasted.length > 0 && <p className="pn-sub so-wasted"><strong>{usd(wasted.reduce((n, row) => n + (row.spend ?? 0), 0))} sin ninguna buena:</strong> {wasted.map(row => row.name).join(', ')}</p>}</>}</Panel>
+          <Panel title={`Gasto de ${month(madridDay(now)).replace(/\s.*$/, '')}`} testId="engine-spend">{purse && board ? <SpendLine {...purse} cap={board.cap_usd} /> : <Note>{busy ? 'Leyendo…' : 'No se pudo leer el gasto'}</Note>}</Panel>
+          <Panel title="Por qué se descartan" testId="engine-reasons">{known ? <Rows rows={reasonsOf(groups).slice(0, 5).map(row => ({ key: row.why, label: reason(row.why), value: row.n }))} empty="Nada descartado con estos filtros" /> : <Note>{busy ? 'Leyendo…' : 'No se pudo leer'}</Note>}</Panel>
+        </div>
+        <div className="pn-compare"><Segment label="Decisión" options={[['', `Todas ${rows.length - tally('nueva')}`], ...ORDER.filter(id => tally(id)).map(id => [id, `${DECISION[id]} ${tally(id)}`] as [Decision, string])] as Array<[Decision | '', string]>} value={decision} onChange={next => { setDecision(next); setPicked(''); }} /></div>
+        <div className="pn-table"><table data-testid="engine-table">
+          <caption className="sr-only">Fuentes con sus ofertas buenas, coste y decisión recomendada</caption>
+          <thead><tr><th scope="col">Fuente</th><th scope="col" className="is-left">Buenas de recogidas</th><th scope="col" className="is-left is-extra">Tendencia</th><th scope="col" className="is-extra">Vivas</th><th scope="col" className="is-extra">Última buena</th><th scope="col" className="is-extra">US$ por buena</th><th scope="col" className="is-left">Decisión</th></tr></thead>
+          <tbody>{shown.map(row => <tr key={row.source} data-source={row.source} className={group?.source === row.source ? 'is-on' : undefined} onClick={() => pick(row.source)}>
+            <th scope="row"><button type="button" aria-pressed={group?.source === row.source}>{row.name}</button><small>{KIND[row.kind]}{row.snapshot ? ' · catálogo de hoy' : ''}</small></th>
+            <td className="is-left"><span className="so-hit"><span className="pn-track" aria-hidden="true"><i style={{ width: `${row.seen && row.good ? row.good / row.seen * 100 : 0}%` }} /></span><span><b>{int(row.good)}</b> <span className="pn-sub">de {int(row.seen)}</span></span></span></td>
+            <td className="is-left is-extra">{row.trend.some(Boolean) ? <Spark values={row.trend} /> : '—'}</td>
+            <td className="is-extra">{int(row.live)}</td><td className="is-extra">{ago(row.lastGood)}</td>
+            <td className="is-extra">{row.perGood !== null ? dec(row.perGood, 2) : row.kind !== 'pago' && !row.spend ? 'Gratis' : '—'}</td>
+            <td className="is-left"><span className={`so-pill is-${row.decision}`}>{DECISION[row.decision]}</span></td></tr>)}
+            {!shown.length && <tr className="is-label"><td colSpan={7}><Note>{busy ? 'Leyendo…' : errors.length ? 'No se pudo leer' : 'Ninguna fuente con estos filtros'}</Note></td></tr>}</tbody></table></div>
+        <p className="pn-sub so-rule">La decisión mira siempre los últimos {BOARD_DAYS} días. Una fuente de pago no se propone parar con menos de {int(RULES.toStop)} recogidas. Solo recomienda: nada cambia hasta que lo decidas tú.</p>
       </div>
-      {unknown.length > 0 && <p className="inline-hint" role="status" data-testid="engine-unknown">Hay {unknown.length} fuente(s) sin dato: no se pudo contar lo recogido y no se tratan como cero. Se muestran con «—» y su causa.</p>}
-      {!shown.length ? <p className="empty">{mine.length ? `Ninguna fuente de este tipo ha recogido todavía (${mine.length}). Ábrelas abajo para ver por qué.` : 'No hay fuentes de este tipo.'}</p>
-        : <div className="table-wrap"><table className="data-table" data-testid="engine-table"><caption className="card-meta" style={{ textAlign: 'left' }}>{KIND_LABEL[kind]}: conexión, recogidas, aprobadas y coste por fuente</caption>
-          <thead><tr><th scope="col">Fuente</th><th scope="col">Conexión</th><th scope="col" className="num">Recogidas</th><th scope="col" className="num">Aprobadas</th><th scope="col" className="num">Coste</th></tr></thead>
-          <tbody>{shown.map(row => <tr key={row.source} data-source={row.source}>
-            <th scope="row" style={{ fontWeight: 400 }}><strong>{NAME.get(row.source) ?? row.source}</strong><span className="card-meta" style={{ display: 'block' }}>{row.via}</span></th>
-            <td>{row.health ? <><span className={HEALTH[row.health.state].cls}>{HEALTH[row.health.state].text}</span><span className="card-meta" style={{ display: 'block' }}>{row.health.cause}{row.health.state === 'conectada' ? '' : ` Siguiente paso: ${row.health.next}`}</span></> : '—'}</td>
-            <td className="num">{num(row.seen)}{row.seen === null && <span className="card-meta" style={{ display: 'block' }}>sin dato: no es cero</span>}</td><td className="num">{num(row.approved)}</td><td className="num">{usd(row.cost_usd)}</td></tr>)}</tbody></table></div>}
-      {idle.length > 0 && <label className="check-label" style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12 }}><input type="checkbox" checked={showEmpty} onChange={e => setShowEmpty(e.target.checked)} /> Mostrar las {idle.length} que aún no han recogido nada (con su causa)</label>}
-    </>}
+      <aside className={open ? 'pn-detail is-open' : 'pn-detail'} aria-label="Detalle de la fuente" data-testid="engine-detail">{group && <>
+        <div className="pn-detail-head"><button type="button" className="pn-back" onClick={() => setOpen(false)}><ArrowLeft size={18} aria-hidden="true" /> Volver</button>
+          <h2>{group.name}</h2><span className={`so-pill is-${group.decision}`}>{DECISION[group.decision]}</span><p>{group.because}</p></div>
+        {group.item && !group.item.done && <section><h3>Siguiente paso</h3><p className="so-text">{group.item.next}</p>{group.item.cause !== group.because && <p className="pn-sub">{group.item.cause}</p>}</section>}
+        {!group.snapshot && <section><h3>Buenas por día</h3>{group.trend.some(Boolean) ? <Bars rows={daily(group.trend)} label={`Ofertas buenas por día de ${group.name}`} height={96} ticks={4} empty="" /> : <Note>Ninguna en este periodo</Note>}</section>}
+        {group.reasons.length > 0 && <section><h3>Por qué se descartan</h3><Rows rows={group.reasons.slice(0, 5).map(row => ({ key: row.why, label: reason(row.why), value: row.n }))} /></section>}
+        {group.runs > 0 && <section><h3>Sus búsquedas</h3><p className="so-text"><b>{int(group.runs - group.failed)}</b> de {int(group.runs)} terminaron bien{group.quota ? `; ${int(group.quota)} no arrancaron por falta de saldo` : ''}.</p>
+          {queries.length > 0 && <><h3 className="so-sub">Ofertas nuevas por búsqueda</h3><Rows rows={queries.map(query => ({ key: query.q, label: `${query.q} (${query.runs})`, value: query.fresh }))} empty="Ninguna trajo ofertas nuevas" /><p className="pn-sub">Últimos {BOARD_DAYS} días. Entre paréntesis, las veces que se lanzó.</p></>}</section>}
+        <div className="pn-detail-foot"><button type="button" className="primary" onClick={() => go(ACTION[group.kind].tab)}>{ACTION[group.kind].label}</button></div>
+      </>}</aside>
+    </div>
   </section>;
 }

@@ -44,7 +44,6 @@ process.env.ADMIN_PUBLIC_URL = 'https://app.test.dev';
 const { monthSpent } = await import('../../apps/web/lib/apify.ts');
 const { loadMetrics } = await import('../../apps/web/lib/metrics.ts');
 const { countsByStatus } = await import('../../apps/web/lib/external.ts');
-const { partitionEngineRows } = await import('../../apps/web/lib/sourceEngineView.ts');
 const { jsonObject } = await import('../../apps/web/lib/jsonBody.ts');
 const { POST: adminRecover } = await import('../../apps/web/app/api/admin/auth/recover/route.ts');
 
@@ -91,19 +90,6 @@ await step('countsByStatus: sin Content-Range o con total inválido devuelve nul
   assert.equal(await countsByStatus(), null);
   mode = 'paged';
   assert.deepEqual(await countsByStatus(), {});
-});
-
-await step('SourcesEngine: una fuente sin dato no es una fuente inactiva', async () => {
-  const rows = [
-    { source: 'sin-dato', seen: null, cost_usd: null },
-    { source: 'cero', seen: 0, cost_usd: 0 },
-    { source: 'activa', seen: 8, cost_usd: 0 },
-    { source: 'gasto-sin-recogida', seen: null, cost_usd: 2 },
-  ];
-  const grouped = partitionEngineRows(rows);
-  assert.deepEqual(grouped.active.map(r => r.source).sort(), ['activa', 'gasto-sin-recogida']);
-  assert.deepEqual(grouped.unknown.map(r => r.source), ['sin-dato']);
-  assert.deepEqual(grouped.idle.map(r => r.source), ['cero']);
 });
 
 await step('jsonObject: un cuerpo null/lista/primitivo o JSON roto se trata como objeto vacío, sin lanzar', async () => {
