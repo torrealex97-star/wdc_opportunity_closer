@@ -301,7 +301,7 @@ export default function AdminShell() {
   if (state === 'unconfigured') return <div className="auth-wrap"><div className="auth-card"><Brand /><h1>Acceso sin configurar</h1><p>Faltan las variables de Supabase (URL, clave pública y service role) en el servidor de este despliegue.</p></div></div>;
   if (state === 'out' || !me) return <Login onLogin={m => { setMe(m); setState('in'); }} />;
   const current = TABS.find(t => t.id === tab)!;
-  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies' || tab === 'external';
+  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies' || tab === 'external' || tab === 'inbox' || tab === 'quick' || tab === 'review';
   return <div className="shell" data-surface="admin" data-tab={tab}>
     <aside className="sidebar">
       <Brand />
@@ -340,9 +340,8 @@ export default function AdminShell() {
             el operador lo ve en cualquiera de ellas sin ir a buscarlo a «Fuentes». */}
         <EngineAlertBanner go={() => go('sources')} tick={tick} />
         {tab === 'summary' && <SummaryTab go={go} onSessionLost={lost} onRefresh={() => setTick(n => n + 1)} />}
-        {(tab === 'inbox' || tab === 'quick' || tab === 'review') && <InboxTab
+        {(tab === 'inbox' || tab === 'quick' || tab === 'review') && <InboxTab key={tab}
           view={tab === 'quick' ? 'bloque' : tab === 'review' ? 'motor' : 'externas'}
-          go={view => go(view === 'bloque' ? 'quick' : view === 'motor' ? 'review' : 'inbox')}
           owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'external' && <RulesTab owner={me.role === 'owner'} onSessionLost={lost} go={go} />}
         {tab === 'apify' && <ApifyTab owner={me.role === 'owner'} onSessionLost={lost} goApis={() => go('apis')} />}

@@ -32,9 +32,9 @@ export function Panel({ title, legend, wide, testId, children }: { title: string
 }
 export const Legend = ({ items }: { items: string[] }) => <span className="pn-legend">{items.map((item, i) => <span key={item}><i className={`pn-c${i}`} />{item}</span>)}</span>;
 /** Bloque secundario plegado: su contenido no se monta (ni pide datos) hasta abrirlo. */
-export function Fold({ title, sub, onOpen, children }: { title: string; sub: string; onOpen?: () => void; children: Node }) {
-  const [seen, setSeen] = useState(false);
-  return <details onToggle={e => { if (e.currentTarget.open && !seen) { setSeen(true); onOpen?.(); } }}><summary>{title}<small>{sub}</small></summary>{seen && <div>{children}</div>}</details>;
+export function Fold({ title, sub, open = false, onOpen, children }: { title: string; sub: string; open?: boolean; onOpen?: () => void; children: Node }) {
+  const [seen, setSeen] = useState(open);
+  return <details open={open} onToggle={e => { if (e.currentTarget.open && !seen) { setSeen(true); onOpen?.(); } }}><summary>{title}<small>{sub}</small></summary>{seen && <div>{children}</div>}</details>;
 }
 export const Note = ({ children }: { children: Node }) => <p className="pn-note">{children}</p>;
 
