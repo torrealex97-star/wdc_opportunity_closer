@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { showScenarios } from './stubs';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -311,6 +312,7 @@ test('el panel guarda de verdad, sobrevive a la recarga y ese peso cambia la not
   await page.goto(base);
   await page.getByRole('button', { name: 'Práctica' }).click();
   await page.getByRole('tab', { name: 'Closer · voz' }).click();
+  await showScenarios(page);
   await page.locator('.practice-card').first().getByRole('button', { name: 'Practicar' }).click();
   const reply = page.getByLabel('Tu respuesta');
   await reply.fill('Hola Marta, te llamo porque he visto que perdéis seguimientos.');
