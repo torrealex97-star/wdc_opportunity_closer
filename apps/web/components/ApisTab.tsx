@@ -1,147 +1,122 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
-import { KeyRound, LoaderCircle, PlugZap, Trash2 } from 'lucide-react';
-import { cost, money, unit, usd } from '../lib/money';
-import { providerBreakdown, providerTotals, type SourceRow } from '../lib/sourceScorecard';
-import SpendControl from './SpendControl';
-import WaterfallPanel from './WaterfallPanel';
-import SourceSample from './SourceSample';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, LoaderCircle, PlugZap, RefreshCcw, Trash2 } from 'lucide-react';
+import { apiRows, GROUPS, pace, type ApiGroup, type ApiKey, type ApiRow, type Connection, type SpendPayload } from '../lib/apiBoard';
+import { date, dateTime, int } from '../lib/fmt';
+import { usd } from '../lib/money';
+import { Fold, Kpi, Note, Segment } from './charts';
 import PlatformHealth from './PlatformHealth';
+import ProviderReturns from './ProviderReturns';
+import SourceSample from './SourceSample';
+import WaterfallPanel from './WaterfallPanel';
 
-type Connection = { provider: string; name: string; configured: boolean; last4: string | null; updated_by: string | null; updated_at: string | null; last_test_at: string | null; last_test_ok: boolean | null; last_test_detail: string | null };
-import { dateTime as fmt, dec } from '../lib/fmt';
-// Gasto y rendimiento ya medidos para cada proveedor (mismo dato que «Resultados por fuente», agrupado
-// por quién cobra). La ruta del marcador es la que lee Apify, el respaldo de SerpApi y el tipo del BCE.
-type PerfPayload = {
-  rows: SourceRow[];
-  truncated: boolean;
-  cost: { fx: { eur_per_usd: number; source: 'EUR_PER_USD' | 'BCE'; date: string | null } | null; error: string | null; unattributed_usd: number | null; note: string };
+const PURPOSE: Record<string, string> = {
+  apify: 'Buscadores para portales que no dejan entrar de otra forma', serpapi: 'Respaldo de Google Jobs', brightdata: 'Google Jobs y páginas de empresa', jsearch: 'Google Jobs, segunda vía', rapidapi: 'LinkedIn, Indeed y otros portales',
+  tavily: 'Busca ofertas en la web con IA', zenrows: 'Abre páginas que bloquean robots', scrapingbee: 'Abre páginas que bloquean robots', infojobs: 'Ofertas de InfoJobs', adzuna: 'Ofertas de Adzuna', jooble: 'Ofertas de Jooble en España',
+  groq: 'Clasifica y resume ofertas', openai: 'Analiza ofertas y da voz a la práctica', elevenlabs: 'Voz de la práctica', deepgram: 'Voz de la práctica', resend: 'Envía los correos',
 };
-import { int } from '../lib/fmt';
-const SPEND = new Set(['brightdata', 'jsearch', 'zenrows', 'scrapingbee']);
-// Lo que cuesta UNA prueba real de cada proveedor que cobra por petición, para no anunciar 0,002 a uno que cobra 0,0025.
-const PROBE_COST: Record<string, string> = { brightdata: '0,0015', jsearch: '0,0025', zenrows: '0,002', scrapingbee: '0,002' };
-const PURPOSE: Record<string, string> = { apify: 'Actores de Apify para portales sin API.', serpapi: 'Respaldo de Google Jobs; el cron la usa para cubrir portales sin API (~0,275 USD/día).', groq: 'Clasificación y resúmenes con IA (proveedor por defecto).', openai: 'Análisis individual de ofertas con IA.',
-  infojobs: 'API oficial de InfoJobs. Formato: client_id:client_secret.', adzuna: 'API de Adzuna. Formato: app_id:app_key.', brightdata: 'Google Jobs y Web Unlocker. API key o API key:zona SERP (la zona se detecta sola); «Probar» hace 1 búsqueda real (~0,0015 USD).', zenrows: 'HTML con anti-bot donde ya hay extractor JSON-LD/RSS (~0,002 USD por página).', scrapingbee: 'HTML con anti-bot donde ya hay extractor JSON-LD/RSS (~0,002 USD por página).', resend: 'Correo y avisos al propietario si el motor se pausa o cae; nunca a alumnas. El correo entrante sigue sin construirse.', jooble: 'API de Jooble (clave gratuita por país en es.jooble.org/api/about; la de jooble.org solo trae EE. UU.).' };
+const KEY: Record<ApiKey, string> = { sin_clave: 'Sin conectar', sin_probar: 'Clave sin probar', valida: 'Clave válida', falla: 'La clave falla' };
+const ORIGIN = { tabla: 'El tope lo fijasteis vosotros', propietario: 'El tope lo fijasteis vosotros', entorno: 'El tope viene del servidor', defecto: 'El tope es el de fábrica, nadie lo ha cambiado' } as const;
+type Show = 'todas' | ApiGroup;
 
-async function api<T>(init?: RequestInit, query = ''): Promise<T> {
-  const response = await fetch(`/api/admin/connections${query}`, { headers: { 'Content-Type': 'application/json' }, ...init });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof (data as { detail?: string }).detail === 'string' ? (data as { detail: string }).detail : 'La operación falló.');
-  return data as T;
+async function call<T>(url: string, fallback: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, { cache: 'no-store', headers: { 'Content-Type': 'application/json' }, ...init });
+  const body = await response.json().catch(() => ({})) as T & { detail?: string };
+  if (!response.ok) throw Object.assign(new Error(typeof body.detail === 'string' ? body.detail : fallback), { status: response.status });
+  return body;
 }
 
-export default function ApisTab({ owner, onSessionLost }: { owner: boolean; onSessionLost: () => void }) {
-  const [items, setItems] = useState<Connection[]>([]);
-  const [secrets, setSecrets] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string | null>('load');
-  const [perf, setPerf] = useState<PerfPayload | null>(null);
-  const [perfError, setPerfError] = useState('');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const load = useCallback(() => {
-    api<{ connections: Connection[] }>().then(d => { setItems(d.connections); setError(''); })
-      .catch(err => { if ((err as Error).message.includes('Sesión')) onSessionLost(); setError((err as Error).message); })
-      .finally(() => setBusy(null));
+export default function ApisTab({ owner, onSessionLost, goApify }: { owner: boolean; onSessionLost: () => void; goApify: () => void }) {
+  const [items, setItems] = useState<Connection[] | null>(null), [spend, setSpend] = useState<SpendPayload | null>(null);
+  const [error, setError] = useState(''), [spendError, setSpendError] = useState(''), [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState('load'), [show, setShow] = useState<Show>('todas');
+  const [picked, setPicked] = useState(''), [open, setOpen] = useState(false), [secret, setSecret] = useState(''), [cap, setCap] = useState('');
+  const turn = useRef(0);
+  // Las claves y el gasto se leen por separado: si uno falla, el otro se sigue viendo.
+  const load = useCallback(async () => {
+    const mine = ++turn.current; setBusy('load');
+    const [keys, money] = await Promise.allSettled([call<{ connections: Connection[] }>('/api/admin/connections', 'No se pudieron leer las claves.'), call<SpendPayload>('/api/admin/spend', 'No se pudo leer el gasto del mes.')]);
+    if (mine !== turn.current) return;
+    for (const result of [keys, money]) if (result.status === 'rejected' && [401, 403].includes((result.reason as { status?: number }).status ?? 0)) onSessionLost();
+    setItems(keys.status === 'fulfilled' ? keys.value.connections : null); setError(keys.status === 'rejected' ? (keys.reason as Error).message : '');
+    setSpend(money.status === 'fulfilled' ? money.value : null); setSpendError(money.status === 'rejected' ? (money.reason as Error).message : '');
+    setBusy('');
   }, [onSessionLost]);
-  useEffect(load, [load]);
-  // El gasto no se estima: se lee el importe ya registrado. Si falla, la tarjeta lo dice y no pinta 0.
-  useEffect(() => {
-    fetch('/api/admin/source-scorecard', { cache: 'no-store' })
-      .then(async response => {
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          if (response.status === 401 || response.status === 403) onSessionLost();
-          throw new Error(typeof (body as { detail?: string }).detail === 'string' ? (body as { detail: string }).detail : 'No se pudo leer el gasto por proveedor.');
-        }
-        setPerf(body as PerfPayload);
-      })
-      .catch((err: Error) => setPerfError(err.message));
-  }, [onSessionLost]);
-  // Proveedor = quien cobra por traer las ofertas: `apify-*`, `serpapi-*` y las claves oficiales. Las
-  // fuentes gratuitas del motor no tienen proveedor y no entran en esta tabla.
-  const providers = perf ? providerBreakdown(perf.rows, items.map(c => ({ provider: c.provider, name: c.name, configured: c.configured }))) : [];
-  const perfTotals = providerTotals(providers);
-  async function run(provider: string, action: () => Promise<string>) {
-    setBusy(provider); setError(''); setNotice('');
-    try { setNotice(await action()); load(); } catch (err) { setError((err as Error).message); setBusy(null); }
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, []);
+
+  const rows = useMemo(() => apiRows(items ?? [], spend), [items, spend]), list = rows.filter(r => show === 'todas' || r.group === show);
+  const on = list.filter(r => r.configured), off = list.filter(r => !r.configured), row = list.find(r => r.provider === picked) ?? list[0];
+  const all = spend ? pace(spend.global.spent_usd, spend.global.cap_usd) : null, broken = rows.filter(r => r.key === 'falla'), short = rows.filter(r => r.configured && (r.pace?.ends || r.pace?.empty));
+  const wait = busy === 'load' ? '…' : '—', names = (some: ApiRow[]) => some.map(r => r.name).join(', ');
+
+  async function run(what: string, action: () => Promise<string>) {
+    setBusy(what); setError(''); setNotice('');
+    try { const text = await action(); await load(); setNotice(text); } catch (e) { setError((e as Error).message); setBusy(''); }
   }
-  return <section aria-label="APIs y conexiones">
-    <p className="card-meta" style={{ marginTop: 0, marginBottom: 20, maxWidth: 760 }}>Claves cifradas en servidor: solo se ven los últimos 4 caracteres. Guardar no gasta; «Probar» es gratis en APIs oficiales y hace <strong>una</strong> petición real (~0,0015–0,002 USD) en Bright Data, ZenRows y ScrapingBee.</p>
-    <PlatformHealth onSessionLost={onSessionLost} />
-    <WaterfallPanel owner={owner} onSessionLost={onSessionLost} />
-    <SpendControl owner={owner} onSessionLost={onSessionLost} />
-    <SourceSample onSessionLost={onSessionLost} />
-    <h2 className="section-title">Gasto y rendimiento por proveedor</h2>
-    <p className="card-meta" style={{ marginTop: 0, maxWidth: 760 }}>Gasto real ya registrado por proveedor (Apify y respaldo de SerpApi). «—» = sin importe o sin tipo de cambio, no gratis. El coste por envío y entrevista reparte ese gasto entre las candidaturas de sus ofertas.</p>
-    {perfError
-      ? <div className="alert error" role="alert"><span>{perfError}</span></div>
-      : !perf || busy === 'load'
-        ? <p className="muted"><LoaderCircle size={14} className="spin" /> Leyendo gasto registrado y candidaturas…</p>
-        : <>
-          <div className="source-dashboard" data-testid="provider-dashboard">
-            <article className="dash-kpi is-money"><span className="eyebrow">GASTO REGISTRADO</span><strong>{money(perfTotals.cost_eur)}{perfTotals.cost_partial ? '*' : ''}</strong><p>{usd(perfTotals.cost_usd)} registrados · {perfTotals.funded} de {perfTotals.providers} proveedores con importe</p></article>
-            <article className="dash-kpi"><span className="eyebrow">€ POR ENVÍO</span><strong>{unit(perfTotals.per_send_eur)}</strong><p>Coste registrado entre {int(perfTotals.sent)} enviadas (incluye las de fuentes gratuitas)</p></article>
-            <article className="dash-kpi"><span className="eyebrow">€ POR ENTREVISTA</span><strong>{unit(perfTotals.per_interview_eur)}</strong><p>{int(perfTotals.interviews)} entrevistas y ofertas de esas candidaturas</p></article>
-          </div>
-          <div className="scorecard-scroll" style={{ marginBottom: 22 }}>
-            <table className="scorecard-table" data-testid="provider-table">
-              <caption>Histórico por proveedor. Coste desde `apify_runs.cost_usd` y notas de SerpApi; las claves oficiales salen en «—».</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Proveedor</th>
-                  <th scope="col">Clave</th>
-                  <th scope="col" title="Importe ya registrado, convertido a euros con el tipo del BCE">Gasto (€)</th>
-                  <th scope="col" title="Anuncios vivos que trajeron sus fuentes">Vivos</th>
-                  <th scope="col">Enviadas</th>
-                  <th scope="col">Entrevistas</th>
-                  <th scope="col" title="Gasto registrado dividido por candidaturas enviadas a sus ofertas">€ / envío</th>
-                  <th scope="col" title="Gasto registrado dividido por entrevistas (incluye ofertas)">€ / entrevista</th>
-                </tr>
-              </thead>
-              <tbody>
-                {providers.map(row => <tr key={`provider-${row.provider}`}>
-                  <th scope="row">{row.name}{row.sources ? <span className="card-meta" style={{ display: 'block' }}>{row.sources} fuente{row.sources === 1 ? '' : 's'}</span> : null}</th>
-                  <td>{row.configured ? <span className="status ok">Con clave</span> : <span className="status">Sin clave</span>}</td>
-                  <td title={row.cost_reason === 'sin_coste' ? 'Sin importe registrado para este proveedor (no significa que sea gratis).' : row.cost_reason === 'sin_tipo_de_cambio' ? `Registrado ${usd(row.cost_usd)}, pero falta el tipo de cambio para pasarlo a euros.` : undefined}>{cost(row.cost_eur)}{row.cost_partial && row.cost_eur !== null ? '*' : ''}</td>
-                  <td>{int(row.ingested)}</td>
-                  <td>{row.sent}</td>
-                  <td>{row.interviews}</td>
-                  <td title={row.cost_eur === null ? 'Sin gasto registrado: no hay importe que repartir.' : row.sent === 0 ? 'Sin envíos: no hay denominador.' : undefined}>{unit(row.per_send_eur)}</td>
-                  <td title={row.cost_eur === null ? 'Sin gasto registrado: no hay importe que repartir.' : row.interviews === 0 ? 'Sin entrevistas: no hay denominador.' : undefined}>{unit(row.per_interview_eur)}</td>
-                </tr>)}
-              </tbody>
-            </table>
-          </div>
-          {!providers.some(row => row.cost_usd !== null || row.sent > 0 || row.ingested !== null) && <p className="card-meta">Todavía no hay gasto ni candidaturas atribuibles a un proveedor: la tabla se llenará en cuanto el motor recoja con una API y una alumna envíe desde sus ofertas.</p>}
-          {perf.truncated && <p className="inline-hint">Se leyó hasta el tope de candidaturas: el rendimiento es un mínimo, no el total.</p>}
-          {perf.cost.error && <p className="inline-hint" role="alert">{perf.cost.error}</p>}
-          {perf.cost.unattributed_usd !== null && perf.cost.unattributed_usd > 0 && <p className="card-meta">{usd(perf.cost.unattributed_usd)} de Apify no se pudieron atribuir a una fuente (su actor ya no está en la tabla) y no están en la columna de gasto.</p>}
-          {perfTotals.cost_partial && <p className="card-meta">* Gasto mínimo: alguna ejecución no informó su importe, así que el total real puede ser mayor.</p>}
-          {perf.cost.fx
-            ? <p className="card-meta">Tipo de cambio: 1 USD = {dec(perf.cost.fx.eur_per_usd, 4)} € ({perf.cost.fx.source === 'BCE' ? `BCE${perf.cost.fx.date ? `, ${perf.cost.fx.date}` : ''}` : 'fijado en EUR_PER_USD'}).</p>
-            : <p className="card-meta">Sin tipo de cambio EUR/USD: el gasto queda en dólares registrados y las columnas en € en «—».</p>}
-        </>}
-    <h2 className="section-title">Claves y conexiones</h2>
-    {error && <div className="alert error" role="alert"><span>{error}</span></div>}
-    {notice && <div className="auth-note" role="status" style={{ marginBottom: 20 }}>{notice}</div>}
-    {busy === 'load' ? <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando…</p> : <div className="card-grid">{items.map(c => {
-      // Una prueba que falla no siempre es «clave rechazada»: el detalle dice si fue la clave, la zona o la
-  // respuesta. El rótulo solo dice «Rechazada» cuando Bright Data rechazó de verdad la clave.
-  const state = !c.configured ? ['Sin clave', 'status'] : c.last_test_ok == null ? ['Guardada · sin probar', 'status'] : c.last_test_ok ? ['Válida', 'status ok']
-    : /rechaz[oó] la clave|clave rechazada|formato incorrecto|no parece válida/i.test(c.last_test_detail ?? '') ? ['Rechazada', 'status bad'] : ['Con error', 'status bad'];
-      const spendBlocked = SPEND.has(c.provider) && !owner;
-      return <article className="source-card" key={c.provider}>
-        <div className="card-head"><div><h3>{c.name}</h3><p className="card-meta" style={{ marginTop: 4 }}>{PURPOSE[c.provider]}</p></div><span className={state[1]}>{state[0]}</span></div>
-        {c.configured && <p className="card-meta">Clave …{c.last4}{c.last_test_at ? ` · ${c.last_test_detail} (${fmt(c.last_test_at)})` : ''}{c.updated_by ? ` · cambiada por ${c.updated_by}, ${fmt(c.updated_at)}` : ''}</p>}
-        {SPEND.has(c.provider) && <p className="inline-hint">Probar esta clave hace 1 petición real y se cobra (~{PROBE_COST[c.provider] ?? '0,002'} USD). Guardar no gasta.</p>}
-        <form className="card-form" onSubmit={e => { e.preventDefault(); void run(c.provider, async () => { await api({ method: 'PUT', body: JSON.stringify({ provider: c.provider, secret: secrets[c.provider] }) }); setSecrets(s => ({ ...s, [c.provider]: '' })); return `Clave de ${c.name} guardada.`; }); }}>
-          {owner && <input id={`key-${c.provider}`} type="password" autoComplete="off" placeholder={c.configured ? 'Pegar una clave nueva para sustituirla' : 'Pegar la clave de API'} value={secrets[c.provider] ?? ''} onChange={e => setSecrets(s => ({ ...s, [c.provider]: e.target.value }))} aria-label={`Clave de ${c.name}`} />}
-          {owner && <button className="primary" disabled={busy !== null || !(secrets[c.provider] ?? '').trim()}><KeyRound size={14} /> Guardar</button>}
-          <button type="button" disabled={busy !== null || !c.configured || spendBlocked} title={spendBlocked ? 'Solo el propietario puede hacer una prueba que gasta.' : undefined} onClick={() => void run(c.provider, async () => { const r = await api<{ ok: boolean; detail: string }>({ method: 'POST', body: JSON.stringify({ provider: c.provider }) }); return `${c.name}: ${r.detail}.`; })}>
-            {busy === c.provider ? <LoaderCircle size={14} className="spin" /> : <PlugZap size={14} />} Probar</button>
-          {owner && c.configured && <button type="button" disabled={busy !== null} onClick={() => { if (window.confirm(`¿Borrar la clave de ${c.name}?`)) void run(c.provider, async () => { await api({ method: 'DELETE' }, `?provider=${c.provider}`); return `Clave de ${c.name} borrada.`; }); }}><Trash2 size={14} /> Borrar</button>}
-        </form></article>; })}</div>}
-    {!owner && <p className="muted" style={{ marginTop: 20 }}>Solo el propietario puede guardar o borrar claves.</p>}
-  </section>;
+  const pick = (provider: string) => { setPicked(provider); setOpen(true); setSecret(''); setCap(''); };
+  const line = (r: ApiRow) => <li key={r.provider}><button type="button" data-provider={r.provider} aria-pressed={row?.provider === r.provider} onClick={() => pick(r.provider)}>
+    <span className="ap-row"><span className="bx-letter" aria-hidden="true">{r.name.slice(0, 1)}</span><span className="bx-name">{r.name}<small>{PURPOSE[r.provider]}</small></span>
+      <span className={r.alert ? 'so-pill is-arreglar' : r.key === 'valida' ? 'so-pill is-mas' : 'so-pill'}>{r.alert ?? KEY[r.key]}</span></span>
+    {r.configured && r.money && <span className="ap-use"><span className="pn-track" aria-hidden="true"><i className={r.pace?.empty || r.pace?.ends ? 'is-hot' : undefined} style={{ width: `${r.money.cap_usd > 0 ? Math.min(100, (r.money.spent_usd ?? 0) / r.money.cap_usd * 100) : 0}%` }} /></span>
+      <span>{usd(r.money.spent_usd)}{r.money.partial ? '*' : ''} de {usd(r.money.cap_usd)}</span></span>}</button></li>;
+
+  return <>
+    <section aria-label="APIs y conexiones" className="pn sa ap" data-testid="apis">
+      <div className="pn-bar"><h1>APIs</h1>
+        <Segment<Show> label="Para qué sirven" options={[['todas', 'Todas'], ...Object.entries(GROUPS) as Array<[ApiGroup, string]>]} value={show} onChange={value => { setShow(value); setPicked(''); }} />
+        <button type="button" className="pn-refresh" disabled={busy !== ''} aria-label="Actualizar APIs" title="Actualizar APIs" onClick={() => { setNotice(''); void load(); }}>{busy === 'load' ? <LoaderCircle size={17} className="spin" /> : <RefreshCcw size={17} />}</button></div>
+      {error && <div className="alert error" role="alert"><span>{error}</span><button type="button" onClick={() => void load()}>Reintentar</button></div>}
+      {spendError && <div className="alert error" role="alert"><span>{spendError}</span><button type="button" onClick={() => void load()}>Reintentar</button></div>}
+      {notice && <p className="pn-hint is-ok" role="status">{notice}</p>}
+      {spend && !spend.spent_readable && <p className="pn-hint" role="status">No se pudo leer lo gastado este mes. Mientras no se lea, la app no lanza búsquedas de pago.</p>}
+      {spend && !spend.table_ok && <p className="pn-hint" role="status">No se pudieron leer los topes guardados: se usan los del servidor y ahora no se pueden cambiar.</p>}
+      <div className="pn-kpis is-four">
+        <Kpi testId="ap-spent" label="Gastado este mes" value={all ? usd(all.spent) : wait} of={all ? `de ${usd(all.cap)}` : undefined} sub={all ? all.spent === null ? 'Falta leer algún proveedor' : all.empty ? 'Tope alcanzado: no se gasta más' : `quedan ${usd(Math.max(0, all.cap - all.spent))} entre todos` : 'Sin leer'} />
+        <Kpi testId="ap-forecast" label="Previsto a fin de mes" value={all ? usd(all.forecast === null ? null : Math.round(all.forecast * 100) / 100) : wait} sub={!all || all.forecast === null ? 'Sin leer' : all.empty ? 'ya no puede subir' : all.ends ? `llega al tope el ${date(all.ends)}` : 'no llega al tope'} />
+        <Kpi testId="ap-broken" label="Claves que fallan" value={items ? int(broken.length) : wait} sub={!items ? 'Sin leer' : broken.length ? names(broken) : 'en la última prueba de cada una'} />
+        <Kpi testId="ap-short" label="Se quedan sin tope" value={items && spend?.spent_readable ? int(short.length) : wait} sub={!items || !spend?.spent_readable ? 'Sin leer' : short.length ? names(short) : 'todas llegan a fin de mes'} />
+      </div>
+      <div className="ap-split">
+        <div className="bx-list" data-testid="ap-list">
+          {items && !list.length && <Note>No hay ninguna de este tipo.</Note>}
+          <ul>{on.map(line)}</ul>
+          {off.length > 0 && <><div className="bx-spent"><div><h2>Sin conectar</h2><p className="pn-sub">Pega su clave para empezar a usarlas.</p></div></div><ul className="is-spent">{off.map(line)}</ul></>}
+          {rows.some(r => r.money?.partial) && <p className="pn-sub bx-say">* Como mínimo: alguna búsqueda no dijo cuánto costó.</p>}
+        </div>
+        <aside className={open ? 'pn-detail is-open' : 'pn-detail'} aria-label="Ficha de la API" data-testid="ap-detail">{row && <>
+          <div className="pn-detail-head"><button type="button" className="pn-back" onClick={() => setOpen(false)}><ArrowLeft size={18} aria-hidden="true" /> Volver</button>
+            <h2>{row.name}</h2><p className="so-text">{PURPOSE[row.provider]}</p>
+            <span className={row.key === 'falla' ? 'so-pill is-arreglar' : row.key === 'valida' ? 'so-pill is-mas' : 'so-pill'}>{KEY[row.key]}</span>
+            {row.last_test_at && <p className="pn-sub">Última prueba, {dateTime(row.last_test_at)}: {row.last_test_detail}</p>}</div>
+          {row.money && row.pace && <section><h3>Este mes</h3>
+            <p className="ap-big"><b>{usd(row.money.spent_usd)}{row.money.partial ? '*' : ''}</b> de {usd(row.money.cap_usd)}</p>
+            {row.money.spent_usd !== null && row.money.cap_usd > 0 && <span className="pn-track ap-track" role="progressbar" aria-label={`Uso del tope de ${row.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round(row.money.spent_usd / row.money.cap_usd * 100))}><i className={row.pace.empty || row.pace.ends ? 'is-hot' : undefined} style={{ width: `${Math.min(100, row.money.spent_usd / row.money.cap_usd * 100)}%` }} /></span>}
+            <p className="so-text">{row.money.cap_usd === 0 ? 'Con el tope a cero no gasta nada.' : row.pace.spent === null ? 'No se pudo leer lo gastado: no es cero.' : row.pace.empty ? 'Tope agotado: no busca más hasta el mes que viene.' : row.pace.ends ? `A este ritmo llega al tope el ${date(row.pace.ends)}.` : row.pace.spent === 0 ? 'Aún no ha gastado nada.' : 'A este ritmo llega a fin de mes.'}</p>
+            <p className="pn-sub">{row.money.requests !== null && `${int(row.money.requests)} ${row.money.requests === 1 ? 'petición' : 'peticiones'}. `}{row.money.note.replace(/\.$/, '')}.</p>
+            <p className="pn-sub">{ORIGIN[row.money.cap_source]}{row.money.cap_updated_at ? `, ${dateTime(row.money.cap_updated_at)}` : ''}.</p>
+            {row.provider === 'apify' ? <button type="button" className="link-button" onClick={goApify}>Cambiar el tope y las cuentas en Apify</button>
+              : owner && <form className="ap-form" onSubmit={e => { e.preventDefault(); void run('cap', async () => { const r = await call<{ message?: string }>('/api/admin/spend', 'No se pudo guardar el tope.', { method: 'POST', body: JSON.stringify({ provider: row.provider, monthly_usd: cap }) }); setCap(''); return r.message ?? 'Tope guardado.'; }); }}>
+                <label htmlFor="ap-cap">Tope mensual (US$)<input id="ap-cap" type="number" min={0} max={5000} step="0.5" placeholder={String(row.money.cap_usd)} value={cap} onChange={e => setCap(e.target.value)} /></label>
+                <button disabled={busy !== '' || !cap.trim() || !spend?.table_ok}>{busy === 'cap' ? 'Guardando…' : 'Guardar tope'}</button></form>}</section>}
+          <section><h3>Clave</h3>
+            <p className="so-text">{row.last4 ? `Termina en ${row.last4}` : row.configured ? 'Guardada en el servidor' : 'Todavía no hay clave'}{row.last4 && row.updated_at ? `, guardada el ${dateTime(row.updated_at)}` : ''}</p>
+            {owner ? <form className="ap-form" onSubmit={e => { e.preventDefault(); void run('key', async () => { await call('/api/admin/connections', 'No se pudo guardar la clave.', { method: 'PUT', body: JSON.stringify({ provider: row.provider, secret }) }); setSecret(''); return `Clave de ${row.name} guardada.`; }); }}>
+              <label htmlFor="ap-key">{row.last4 ? 'Cambiarla por otra' : 'Pegar la clave'}<input id="ap-key" type="password" autoComplete="off" aria-label={`Clave de ${row.name}`} value={secret} onChange={e => setSecret(e.target.value)} /></label>
+              <button className="primary" disabled={busy !== '' || !secret.trim()}>{busy === 'key' ? 'Guardando…' : 'Guardar clave'}</button>
+              {row.hint && /[:(]/.test(row.hint) && <p className="pn-sub" id="ap-hint">Formato: {row.hint}</p>}</form> : <p className="pn-sub">Solo el propietario puede guardar o borrar claves.</p>}
+            {row.last4 && <div className="ap-acts"><button type="button" disabled={busy !== '' || (row.paid_probe && !owner)} onClick={() => void run('test', async () => { const r = await call<{ ok: boolean; detail: string }>('/api/admin/connections', 'No se pudo probar la clave.', { method: 'POST', body: JSON.stringify({ provider: row.provider }) }); return `${row.name}: ${r.detail}.`; })}>
+              {busy === 'test' ? <LoaderCircle size={15} className="spin" /> : <PlugZap size={15} aria-hidden="true" />} Probar</button>
+              {owner && <button type="button" disabled={busy !== ''} onClick={() => { if (window.confirm(`¿Borrar la clave de ${row.name}? Dejará de funcionar hasta que pegues otra.`)) void run('delete', async () => { await call(`/api/admin/connections?provider=${row.provider}`, 'No se pudo borrar la clave.', { method: 'DELETE' }); return `Clave de ${row.name} borrada.`; }); }}><Trash2 size={15} aria-hidden="true" /> Borrar</button>}
+              {row.paid_probe && <p className="pn-sub">{owner ? 'Probar hace una búsqueda real y cuesta menos de un céntimo por petición.' : 'Probarla cuesta dinero: solo puede el propietario.'}</p>}</div>}</section>
+        </>}</aside>
+      </div>
+    </section>
+    <div className="sf-extra">
+      <Fold title="Objetivo diario" sub="Cuántas ofertas buscas al día y en qué orden se gasta"><WaterfallPanel owner={owner} onSessionLost={onSessionLost} /></Fold>
+      <Fold title="Qué rinde cada proveedor" sub="Gasto por candidatura enviada y por entrevista"><ProviderReturns items={rows} onSessionLost={onSessionLost} /></Fold>
+      <Fold title="Ofertas reunidas por fuente" sub="Si ya hay bastantes para juzgarla"><SourceSample onSessionLost={onSessionLost} /></Fold>
+      <Fold title="Salud del motor" sub="Última pasada, cuota y comprobaciones técnicas"><PlatformHealth onSessionLost={onSessionLost} /></Fold>
+    </div>
+  </>;
 }

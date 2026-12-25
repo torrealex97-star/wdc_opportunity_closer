@@ -7,7 +7,7 @@ import EngineAlertBanner from './EngineAlertBanner';
 import ApifyTab from './ApifyTab';
 import ApisTab from './ApisTab';
 import VoicePanel from './VoicePanel';
-import CatalogTab from './CatalogTab';
+import PreviewTab from './PreviewTab';
 import { Fold } from './charts';
 import RulesTab from './RulesTab';
 import InboxTab from './InboxTab';
@@ -301,7 +301,7 @@ export default function AdminShell() {
   if (state === 'unconfigured') return <div className="auth-wrap"><div className="auth-card"><Brand /><h1>Acceso sin configurar</h1><p>Faltan las variables de Supabase (URL, clave pública y service role) en el servidor de este despliegue.</p></div></div>;
   if (state === 'out' || !me) return <Login onLogin={m => { setMe(m); setState('in'); }} />;
   const current = TABS.find(t => t.id === tab)!;
-  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies' || tab === 'external' || tab === 'inbox' || tab === 'quick' || tab === 'review';
+  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies' || tab === 'external' || tab === 'inbox' || tab === 'quick' || tab === 'review' || tab === 'catalog' || tab === 'apis';
   return <div className="shell" data-surface="admin" data-tab={tab}>
     <aside className="sidebar">
       <Brand />
@@ -345,12 +345,12 @@ export default function AdminShell() {
           owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'external' && <RulesTab owner={me.role === 'owner'} onSessionLost={lost} go={go} />}
         {tab === 'apify' && <ApifyTab owner={me.role === 'owner'} onSessionLost={lost} goApis={() => go('apis')} />}
-        {tab === 'catalog' && <CatalogTab onSessionLost={lost} />}
+        {tab === 'catalog' && <PreviewTab onSessionLost={lost} />}
         {tab === 'engine' && <SourcesEngine onSessionLost={lost} go={go} />}
         {tab === 'sources' && <SourcesTab onSessionLost={lost} onOpenApis={() => go('apis')} owner={me.role === 'owner'} go={tab => go(tab)} />}
         {tab === 'companies' && <CompanyPages owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'voice' && <VoicePanel onSessionLost={lost} goApis={() => go('apis')} />}
-        {tab === 'apis' && <ApisTab owner={me.role === 'owner'} onSessionLost={lost} />}
+        {tab === 'apis' && <ApisTab owner={me.role === 'owner'} onSessionLost={lost} goApify={() => go('apify')} />}
         {tab === 'scorecard' && <SourceScorecard onSessionLost={lost} go={go} />}
         {tab === 'students' && <StudentsTab owner={me.role === 'owner'} onSessionLost={lost} />}
         {tab === 'emails' && <EmailsTab owner={me.role === 'owner'} onSessionLost={lost} go={go} me={me} />}

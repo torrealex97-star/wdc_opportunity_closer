@@ -184,7 +184,7 @@ const PAGE = 1000;
  * Aprobadas y publicadas vivas, por puntuación, página a página: con una sola lectura de 1.000, las de menor
  * puntuación desaparecían sin avisar. `null` = falta una página, así que no se enseña una lista parcial.
  */
-async function approvedOffers(): Promise<ExternalOffer[] | null> {
+export async function approvedOffers(): Promise<ExternalOffer[] | null> {
   const rows: ExternalOffer[] = [];
   for (;;) {
     const page = await listOffers({ statuses: ['approved', 'published'], byScore: true, onlyLive: true, limit: PAGE, offset: rows.length });
@@ -199,13 +199,23 @@ async function approvedOffers(): Promise<ExternalOffer[] | null> {
  * ofrecer «Aprobar» en ofertas que después no enseñaría a nadie.
  */
 export function studentOffer(o: ExternalOffer, q: Query, now = Date.now()) {
+  const card = studentVerdict(o, q, now);
+  return typeof card === 'string' ? null : card;
+}
+
+/** Por qué una alumna con estos filtros no vería la oferta. */
+export type HiddenReason = 'sin_puesto' | 'otro_puesto' | 'otro_mercado' | 'vieja' | 'idioma' | 'solo_ingles' | 'modalidad' | 'prospeccion';
+
+/** La ficha que vería la alumna o el primer motivo por el que no la ve. */
+export function studentVerdict(o: ExternalOffer, q: Query, now = Date.now()): ReturnType<typeof toOpportunity> | HiddenReason {
   const cutoff = now - q.days * 86400000;
   const role = roleFromTitle(o.title);
-  if (!role || (q.role && role !== q.role)) return null;
-  if (!inMarket(o, q.market)) return null;
-  if (o.posted_at && Date.parse(o.posted_at) < cutoff) return null;
+  if (!role) return 'sin_puesto';
+  if (q.role && role !== q.role) return 'otro_puesto';
+  if (!inMarket(o, q.market)) return 'otro_mercado';
+  if (o.posted_at && Date.parse(o.posted_at) < cutoff) return 'vieja';
   const text = fold(`${o.title} ${o.description ?? ''}`);
-  if (PORTUGUESE.test(text)) return null;
+  if (PORTUGUESE.test(text)) return 'idioma';
   // Con descripción, hacen falta 3 palabras españolas; sin ella (p. ej. LinkedIn sin detalle), basta una en el
   // título más ubicación en España explícita: el idioma se asume solo cuando el resto de señales cuadra.
   const words = spanishWords(text);
@@ -213,13 +223,22 @@ export function studentOffer(o: ExternalOffer, q: Query, now = Date.now()) {
   // El opt-in bilingüe añade inglés, no cualquier idioma (decisión del propietario, 2026-11-18):
   // un anuncio alemán no entra aunque la alumna marque «también bilingües».
   const english = o.description ? englishWords(text) >= 5 : englishWords(text) >= 2;
-  if (!spanish && !(q.include_bilingual && english)) return null;
+  if (!spanish && !(q.include_bilingual && english)) return english ? 'solo_ingles' : 'idioma';
   const offer = toOpportunity(o, role);
   // Los mismos filtros separados del motor, aplicados a la oferta ya construida: la alumna no
   // recibe una presencial cuando pidió remoto, ni una sin prospección declarada cuando pidió outbound.
-  if ((q.modality ?? 'any') !== 'any' && MODALITY_FILTER_KEYS[offer.modality] !== q.modality) return null;
-  if ((q.sales_motion ?? 'any') !== 'any' && offer.sales_motion !== q.sales_motion) return null;
+  if ((q.modality ?? 'any') !== 'any' && MODALITY_FILTER_KEYS[offer.modality] !== q.modality) return 'modalidad';
+  if ((q.sales_motion ?? 'any') !== 'any' && offer.sales_motion !== q.sales_motion) return 'prospeccion';
   return offer;
+}
+
+/**
+ * Lo que ve la alumna, sin republicaciones. Primero sus filtros y después las repetidas: al revés, una copia vieja o de otro
+ * puesto tapaba la buena y no se veía ninguna de las dos.
+ */
+export function visibleToStudent(rows: ExternalOffer[], q: Query, now = Date.now()) {
+  const cards = new Map(rows.flatMap(o => { const card = studentOffer(o, q, now); return card ? [[o, card] as const] : []; }));
+  return dedupeReposted([...cards.keys()]).map(o => ({ o, card: cards.get(o)! }));
 }
 
 export async function externalForStudent(q: Query) {
@@ -227,6 +246,5 @@ export async function externalForStudent(q: Query) {
   // La lista de fuentes pausadas se pide a la vez que la primera página; sin ella no se enseña nada.
   const [all, paused] = await Promise.all([approvedOffers(), pausedSourcesStrict()]);
   if (!all || !paused) return [];
-  const rows = dedupeReposted(all.filter(o => !paused.has(o.source)));
-  return rows.flatMap(o => studentOffer(o, q) ?? []);
+  return visibleToStudent(all.filter(o => !paused.has(o.source)), q).map(row => row.card);
 }

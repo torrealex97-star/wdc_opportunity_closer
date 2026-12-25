@@ -100,13 +100,14 @@ try {
     assert.match(text, /cualificadas hoy \(24 h\)/i, 'la tarjeta nombra el objetivo de hoy: ' + JSON.stringify(text));
     assert.match(text, /Gasto del mes\s+(—|\$|US\$|\d)/, 'el gasto es una cifra en dólares o una raya: ' + JSON.stringify(text));
     await card.getByRole('button', { name: 'Ver APIs y topes' }).click();
-    await page.getByTestId('waterfall').waitFor({ timeout: 15000 });
+    await page.getByTestId('apis').waitFor({ timeout: 15000 });
   });
   await step('APIs: el Objetivo diario muestra lo cualificado de hoy y el plan por etapas, y el propietario cambia el objetivo', async () => {
     state.waterfallRow = null;
     try {
       await page.reload();
       await openTab(page, 'apis');
+      await page.locator('.sf-extra summary').filter({ hasText: 'Objetivo diario' }).click(); await page.locator('.sf-extra summary').filter({ hasText: 'Ofertas reunidas por fuente' }).click(); 
       const panel = page.getByTestId('waterfall');
       await panel.getByRole('heading', { name: 'Objetivo diario y waterfall' }).waitFor();
       await panel.getByTestId('wf-stages').locator('tbody tr').first().waitFor();
@@ -130,23 +131,23 @@ try {
     } finally { state.waterfallRow = null; }
   });
 
-  await step('APIs: el Control de inversión enseña el gasto de TODOS los proveedores y el propietario cambia un tope', async () => {
+  await step('APIs: gasto y tope de cada proveedor, y el propietario cambia un tope', async () => {
     try {
     await page.reload();
     await openTab(page, 'apis');
-    const control = page.getByTestId('spend-control');
-    await control.getByRole('heading', { name: 'Control de inversión' }).waitFor();
-    await control.locator('tbody tr').first().waitFor();
-    assert.equal(await control.locator('tbody tr').count(), 8, 'Apify, Bright Data, JSearch, RapidAPI, SerpApi, Tavily, ZenRows y ScrapingBee en el mismo cuadro');
-    const bright = control.locator('tr[data-provider="brightdata"]');
-    assert.match(await bright.innerText(), /0,0015/, 'el gasto de la prueba de clave ya consta');
-    assert.equal((await bright.locator('td.num').innerText()).trim(), '1', 'cuenta las peticiones');
-    await bright.getByLabel('Tope mensual de Bright Data en USD').fill('2');
-    await bright.getByRole('button', { name: 'Guardar tope de Bright Data' }).click();
-    await control.getByText(/Tope mensual guardado: 2 USD/).waitFor({ timeout: 15000 });
+    const list = page.getByTestId('ap-list'), detail = page.getByTestId('ap-detail');
+    await list.locator('[data-provider]').first().waitFor();
+    assert.equal(await list.locator('[data-provider]').count(), 16, 'todas las APIs, con clave o sin ella');
+    assert.match(await page.getByTestId('ap-spent').innerText(), /de 30,00/, 'manda el tope del mes entre todas, no la suma de topes');
+    await list.locator('[data-provider="brightdata"]').click();
+    await detail.getByRole('heading', { name: 'Bright Data' }).waitFor();
+    assert.match(await detail.innerText(), /1 petición\./, 'la prueba de clave ya consta');
+    await detail.getByLabel('Tope mensual (US$)').fill('2');
+    await detail.getByRole('button', { name: 'Guardar tope' }).click();
+    await page.getByText(/Tope mensual guardado: 2 USD/).waitFor({ timeout: 15000 });
     assert.equal(state.providerBudget.find(row => row.provider === 'brightdata')?.monthly_usd, 2);
-    // El panel recarga tras guardar: se espera al texto nuevo en vez de leer la fila antes de que cambie.
-    await control.locator('tr[data-provider="brightdata"]').getByText(/guardado por el propietario/).waitFor({ timeout: 15000 });
+    await detail.getByText(/El tope lo fijasteis vosotros/).waitFor({ timeout: 15000 });
+    assert.match(await list.locator('[data-provider="brightdata"]').innerText(), /de 2,00/, 'la lista enseña el tope nuevo');
     const overflow = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth, wide: [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 4).map(el => `${el.tagName}.${String(el.className).slice(0, 40)}`) }));
     assert.ok(overflow.scroll <= overflow.inner, `sin scroll horizontal de página: ${JSON.stringify(overflow)}`);
     } finally {
