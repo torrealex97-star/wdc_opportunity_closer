@@ -1,3 +1,9 @@
+## Aplicar, paso a paso — 2026-12-25
+
+- Espacio de la alumna ordenado por el siguiente paso, datos de uno en uno y pregunta al volver del anuncio; ficha en `docs/diseno/cambios/lote-5-aplicar.md`.
+- **Fallo corregido** (*tested*): aplicar desde «Oportunidades» no se registraba. Las «0 enviadas» anteriores significan «sin registro».
+- **Pruebas** (*tested*, servicios simulados): `applykit.mjs` 2/2, `ui.mjs` 37/37, `flow.mjs` 71/71, `interactive.mjs` 18/18.
+
 ## Llamadas de práctica y entrevista — 2026-12-25
 
 - Sala de llamada, voces de España por personaje, guion hablado y entrevista con la oferta de la alumna; ficha en `docs/diseno/cambios/lote-5-llamadas.md`.

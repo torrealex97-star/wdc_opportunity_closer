@@ -698,20 +698,22 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   await alumna.getByLabel('Contraseña nueva').fill('Contraseña-lucia-1'); await alumna.getByLabel('Repite la contraseña').fill('Contraseña-lucia-1');
   await alumna.getByRole('button', { name: 'Guardar contraseña' }).click(); await alumna.getByRole('heading', { name: 'Contraseña guardada' }).waitFor({ timeout: 8000 }).catch(async e => { throw new Error(`${e.message.split('\n')[0]} · pantalla: ${(await alumna.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 300)}`); });
   await alumna.goto(BASE + '/alumna'); await alumna.getByLabel('Email').fill('lucia@alumna.dev'); await alumna.getByLabel('Contraseña').fill('Contraseña-lucia-1');
-  await alumna.getByRole('button', { name: 'Entrar' }).click(); await alumna.getByText('TU PERFIL', { exact: true }).waitFor();
+  await alumna.getByRole('button', { name: 'Entrar' }).click(); await alumna.getByRole('button', { name: 'Guardar perfil' }).waitFor();
+  // Tras el primer perfil, lo demás va plegado: `folds` lo abre para revisarlo.
+  const folds = async () => { await alumna.getByTestId('notices').waitFor(); for (const fold of await alumna.locator('.sp-folds > details:not([open]) > summary').elementHandles()) await fold.click(); };
   assert.ok(await alumna.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal en móvil');
   assert.equal(await alumna.getByRole('button', { name: 'Guardar perfil' }).isDisabled(), true, 'sin consentimiento no se puede guardar');
   // `getByLabel('Nombre')` casa también con «Copiar Nombre y apellidos»: se pide el campo, no la etiqueta suelta.
   await alumna.getByLabel('Nombre', { exact: true }).fill('Lucía'); await alumna.getByRole('checkbox', { name: /closer/i }).first().check();
   await alumna.getByLabel(/Enlace a tu vídeo/).fill('https://drive.google.com/file/d/abc/view');
   await alumna.getByLabel(/Acepto que Women Digital Closer/).check(); await alumna.getByRole('button', { name: 'Guardar perfil' }).click();
-  await alumna.getByText('Perfil guardado.').waitFor();
+  await alumna.getByText('Perfil guardado. Ya puedes aplicar.').waitFor();
   state.external.set('ui|1', { id: '00000000-0000-4000-8000-000000000099', source: 'ui', external_id: '1', title: 'Closer de ventas remoto', company: 'Zeta', location: 'Madrid, España', url: 'https://jobs.example.com/ui1', salary: null, description: 'Buscamos una persona con experiencia en ventas para el equipo comercial de la empresa en España.', posted_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString(), first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), editorial_status: 'approved', role: 'closer', spain: true, score: 70, raw: { is_remote: true }, also_seen: ['google', 'infojobs'] });
-  await alumna.reload(); await alumna.getByTestId('matches').getByText('Closer de ventas remoto').waitFor({ timeout: 8000 });
+  await alumna.reload(); await folds(); await alumna.getByTestId('matches').getByText('Closer de ventas remoto').waitFor({ timeout: 8000 });
   assert.match(await alumna.getByTestId('matches').innerText(), /Remoto/); assert.match(await alumna.getByTestId('matches').innerText(), /No sabemos:/);
   // Atribución honesta: el anuncio se atribuye a la primera fuente y se dice dónde más se vio.
   assert.match(await alumna.getByTestId('matches').innerText(), /Vista también en: google · infojobs/, 'la oferta enseña las otras fuentes de also_seen');
-  await alumna.reload(); await alumna.getByText('TU PERFIL', { exact: true }).waitFor(); await alumna.waitForFunction(() => document.querySelector('#sp-name')?.value === 'Lucía', null, { timeout: 8000 });
+  await alumna.reload(); await folds(); await alumna.waitForFunction(() => document.querySelector('#sp-name')?.value === 'Lucía', null, { timeout: 8000 });
   assert.equal(await alumna.getByLabel(/Enlace a tu vídeo/).inputValue(), 'https://drive.google.com/file/d/abc/view');
   assert.equal(await alumna.getByLabel('Nombre', { exact: true }).inputValue(), 'Lucía');
   // Avisos por email: casilla PROPIA (no la del perfil), sin marcar por omisión; lo que se enseña es lo guardado, y se puede retirar.
@@ -720,19 +722,23 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   assert.equal(await alerts.getByRole('button', { name: 'Guardar avisos' }).isDisabled(), true, 'sin cambiar la casilla no hay nada que guardar');
   await alerts.getByLabel('Quiero recibir estos avisos en mi email de acceso.').check(); await alerts.getByRole('button', { name: 'Guardar avisos' }).click(); await alerts.getByText('Avisos activados.').waitFor();
   assert.equal(state.alertPrefs.filter(r => r.opted_in_at).length, 1, 'el consentimiento quedó guardado');
-  await alumna.reload(); await alumna.getByTestId('student-alerts').getByText('activados', { exact: false }).first().waitFor();
+  await alumna.reload(); await folds(); await alumna.getByTestId('student-alerts').getByText('activados', { exact: false }).first().waitFor();
   assert.equal(await alumna.getByTestId('student-alerts').getByLabel('Quiero recibir estos avisos en mi email de acceso.').isChecked(), true);
   await alumna.getByTestId('student-alerts').getByLabel('Quiero recibir estos avisos en mi email de acceso.').uncheck(); await alumna.getByTestId('student-alerts').getByRole('button', { name: 'Guardar avisos' }).click(); await alumna.getByText('Avisos desactivados.').waitFor();
   assert.equal(state.alertPrefs.filter(r => r.opted_in_at).length, 0, 'retirar el permiso se guarda');
   assert.ok(await alumna.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal en móvil');
   // Candidatura ASISTIDA: formulario base → preparar → revisar y copiar → abrir → «ya la he enviado». La app no envía nada.
-  await alumna.getByTestId('app-form').locator('summary').click();
-  await alumna.getByLabel('Email de contacto').fill('lucia@ejemplo.com'); await alumna.getByLabel('Teléfono').fill('600 11 22 33'); await alumna.getByLabel('Tu CV (enlace a tu Drive)').fill('https://drive.google.com/file/d/cv/view');
-  await alumna.getByLabel('Presentación breve (2-3 frases)').fill('Cierro llamadas high ticket.'); await alumna.getByLabel('Años de experiencia en ventas').fill('3');
+  // Datos para aplicar, de uno en uno: el email de acceso ya viene puesto; un dato que no vale se explica y no avanza.
+  const kit = alumna.getByTestId('apply-kit'); await kit.getByText('Te faltan 9 datos').waitFor(); assert.equal(await kit.getByRole('textbox').inputValue(), 'lucia@alumna.dev');
+  await kit.getByRole('textbox').fill('lucia@ejemplo.com'); await kit.getByRole('button', { name: 'Guardar y seguir' }).click(); await kit.getByText('¿A qué teléfono te llaman?').waitFor();
+  await kit.getByRole('textbox').fill('12'); await kit.getByRole('button', { name: 'Guardar y seguir' }).click(); await kit.getByText('Ese teléfono no parece completo.').waitFor(); await kit.getByRole('button', { name: 'Este, luego' }).click(); await kit.getByText('¿En qué país vives?').waitFor();
+  await alumna.reload(); await folds(); assert.equal(await alumna.getByTestId('app-form').getByLabel('Email de contacto').inputValue(), 'lucia@ejemplo.com', 'lo respondido aparece en el formulario completo');
+  await alumna.getByTestId('app-form').getByLabel('Email de contacto').fill('lucia@ejemplo.com'); await alumna.getByTestId('app-form').getByLabel('Teléfono').fill('600 11 22 33'); await alumna.getByTestId('app-form').getByLabel('Tu CV (enlace a tu Drive)').fill('https://drive.google.com/file/d/cv/view');
+  await alumna.getByTestId('app-form').getByLabel('Presentación breve (2-3 frases)').fill('Cierro llamadas high ticket.'); await alumna.getByTestId('app-form').getByLabel('Años de experiencia en ventas').fill('3');
   await alumna.getByRole('button', { name: 'Guardar formulario' }).click(); await alumna.getByText('Formulario guardado.').waitFor();
   assert.match(await alumna.getByTestId('app-form').locator('summary').innerText(), /completado al \d+ %/); assert.match(await alumna.getByTestId('app-missing').innerText(), /Te falta:/);
   await alumna.getByTestId('matches').getByRole('button', { name: 'Preparar candidatura' }).first().click();
-  await alumna.getByTestId('application').first().waitFor(); const msg = alumna.locator('textarea[id^="msg-"]').first();
+  await alumna.getByTestId('application').first().waitFor(); const msg = alumna.locator('textarea[id^="msg-"]').first(); await alumna.getByTestId('application').first().getByText('Mensaje de candidatura').click();
   assert.match(await msg.inputValue(), /Me llamo Lucía y me interesa el puesto de Closer de ventas remoto/); assert.match(await msg.inputValue(), /Cierro llamadas high ticket\./);
   await msg.fill('Mi mensaje revisado por mí.'); await alumna.getByRole('button', { name: 'Guardar mensaje' }).click(); await alumna.getByText('Mensaje guardado.').waitFor();
   await alumna.getByRole('button', { name: 'Copiar mensaje' }).click(); await alumna.getByText('Mensaje copiado.').waitFor(); assert.equal(await alumna.evaluate(() => navigator.clipboard.readText()), 'Mi mensaje revisado por mí.');
@@ -791,10 +797,21 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   // «Oportunidades» sigue igual (petición del propietario): frase, buscador, radar y ofertas, sin nada nuevo encima.
   await alumna.getByRole('button', { name: 'Oportunidades', exact: true }).click(); await alumna.locator('.student-radar').waitFor();
   assert.equal(await alumna.getByTestId('today').count(), 0, 'Oportunidades no lleva «Tu día»');
+  // Aplicar desde «Oportunidades» deja rastro solo: se anota al abrir el anuncio y, al volver, se le pregunta si la envió. Con su sesión, no sin ella.
+  state.external.set('ui|3', { ...state.external.get('ui|1'), id: '00000000-0000-4000-8000-000000000097', external_id: '3', title: 'Setter para clínica en remoto', company: 'Sigma', url: 'https://jobs.example.com/ui3' });
+  await alumna.reload(); await alumna.locator('.student-radar').waitFor(); await alumna.getByRole('button', { name: /siguiente/i }).click(); await alumna.locator('.opportunity-card', { hasText: 'Sigma' }).first().getByRole('button', { name: 'Ver oportunidad' }).click();
+  const prepared = alumna.waitForResponse(r => r.url().includes('/api/student/applications') && r.request().method() === 'PATCH');
+  const [portal] = await Promise.all([alumnaCtx.waitForEvent('page'), alumna.getByRole('link', { name: /Aplicar en/ }).click()]); await portal.close(); await prepared;
+  assert.equal(state.applications.find(a => a.offer_title === 'Setter para clínica en remoto')?.status, 'opened', 'abrir el anuncio la anota');
+  await alumna.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+  const follow = alumna.getByTestId('apply-follow'); await follow.getByRole('heading', { name: '¿La has enviado?' }).waitFor(); await follow.getByRole('button', { name: 'Copiar Email' }).click(); assert.equal(await alumna.evaluate(() => navigator.clipboard.readText()), 'lucia@ejemplo.com');
+  if (process.env.SHOT5) await alumna.screenshot({ path: process.env.SHOT5 });
+  await follow.getByRole('button', { name: 'Sí, enviada' }).click(); await party.waitFor(); assert.match(await party.innerText(), /3\s*de 5[\s\S]*Enviadas en total\s*3/); const mine = state.applications.find(a => a.offer_title === 'Setter para clínica en remoto'); assert.equal(mine.status, 'applied');
+  assert.equal(await party.getByRole('link', { name: 'Ensayar su entrevista' }).getAttribute('href'), `/?tab=entrevista&candidatura=${mine.id}`); await party.getByRole('link', { name: 'Ensayar su entrevista' }).click(); await alumna.getByText(/Setter para clínica en remoto/).first().waitFor(); await alumna.waitForFunction(() => location.search === '?tab=entrevista');
   // Tablero: la alumna está en su paso, con su semana; la ficha lo detalla y filtra sin perderla.
   await page.getByRole('button', { name: 'Actualizar', exact: true }).click();
-  const applying = page.getByTestId('board-applying'); await applying.getByText('lucia', { exact: true }).click(); assert.match(await applying.innerText(), /Ya le responden[\s\S]*2 de 5/);
-  assert.match(await page.getByTestId('student-detail').innerText(), /Enviadas en total\s*2[\s\S]*Prácticas en 30 días\s*1[\s\S]*Última actividad\s*Hoy/);
+  const applying = page.getByTestId('board-applying'); await applying.getByText('lucia', { exact: true }).click(); assert.match(await applying.innerText(), /Ya le responden[\s\S]*3 de 5/);
+  assert.match(await page.getByTestId('student-detail').innerText(), /Enviadas en total\s*3[\s\S]*Prácticas en 30 días\s*1[\s\S]*Última actividad\s*Hoy/);
   await page.getByRole('button', { name: 'Gráficos', exact: true }).click(); await page.getByRole('button', { name: /Ya le responden/ }).click(); assert.equal(await page.getByLabel('Qué le pasa', { exact: true }).inputValue(), 'answered', 'tocar una barra filtra');
   await page.getByRole('button', { name: 'Quitar filtros' }).click(); await page.getByRole('button', { name: 'Formación', exact: true }).click();
   await Promise.all([page.waitForResponse(r => r.url().includes('/api/admin/students?days=7') && r.ok()), page.getByRole('button', { name: 'Últimos 7 días' }).click()]);
@@ -804,7 +821,7 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   assert.match(await board.innerText(), /Hace falta que al menos 5 alumnas/, 'con una sola alumna no hay distribución de notas');
   await board.getByTestId('followup').waitFor(); assert.match(await board.getByTestId('followup').innerText(), /Pendientes de acompañar|por acompañar/, 'la tarjeta de acompañamiento existe');
   assert.match(await board.getByTestId('retention').innerText(), /Elige 30 o 90 días/, 'con 7 días no se mide la retención');
-  assert.match(await board.innerText(), /Respuesta de las empresas[\s\S]*Tasa de respuesta\s*50 %/); await board.getByTestId('refer').waitFor();
+  assert.match(await board.innerText(), /Respuesta de las empresas[\s\S]*Tasa de respuesta\s*33 %/); await board.getByTestId('refer').waitFor();
   await board.getByTestId('placement-gap').waitFor(); assert.match(await board.getByTestId('placement-gap').innerText(), /No se mide todavía/);
   if (process.env.SHOT3) await board.screenshot({ path: process.env.SHOT3 });
   assert.match(await board.getByRole('heading', { level: 2 }).first().innerText(), /\d+ de \d+ han practicado/, 'el titular dice la conclusión');
@@ -814,7 +831,7 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   if (process.env.SHOT4) await board.screenshot({ path: process.env.SHOT4 });
   await page.setViewportSize({ width: 1280, height: 900 });
   const row = page.locator('tbody tr', { hasText: 'lucia@alumna.dev' }); await row.getByText('1 · media 72').waitFor(); assert.match(await row.innerText(), /1\/12/);
-  await alumna.goto(BASE + '/alumna'); await alumna.getByText('TU PERFIL', { exact: true }).waitFor();
+  await alumna.goto(BASE + '/alumna'); await folds();
   await alumna.getByRole('button', { name: 'Salir' }).click(); await alumna.getByRole('heading', { name: 'Tu espacio' }).waitFor();
 });
 await step('Resumen: bloque «Misión» con KPIs, tendencia, anomalías, ajustes, por fuente y por término; huecos con «—»; error con reintento', async () => {

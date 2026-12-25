@@ -9,6 +9,7 @@ import StudentProgress from './StudentProgress';
 import StudentSuccess from './StudentSuccess';
 import StudentTraining from './StudentTraining';
 import DailyQuote from './DailyQuote';
+import ApplyFollow, { useApplyFollow } from './ApplyFollow';
 import { ROLE_LABELS, ROLE_OPTIONS } from '../lib/vocabulary';
 import { studentQuery, studentQueryFromParams, savedStudentQuery } from '../lib/studentQuery';
 import { applyTo, date, hostOf, jobTitle, motionText, OfferCard, PayBlock, type Offer } from './OfferCard';
@@ -100,6 +101,7 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
   // catálogo compartido del operador). El motor admin mantiene su marcador propio.
   const [localSaves, setLocalSaves] = useState<string[]>([]);
   const [page, setPage] = useState(1);
+  const follow = useApplyFollow();
   const sequence = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const resultsRef = useRef<HTMLElement>(null);
@@ -111,6 +113,8 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
     const tab = new URLSearchParams(window.location.search).get('tab');
     if (tab === 'formacion') setTraining(true);
     else if (tab === 'practica') setPractice('closer');
+    else if (tab === 'entrevista') { setPractice('entrevista'); setPracticeMode('entrevista'); }
+    else if (tab === 'progreso') setProgress(true);
   }, []);
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -154,6 +158,8 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
   useEffect(() => {
     if (detail && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [detail]);
+  // Al volver de aplicar, la ficha se cierra: si no, taparía la pregunta y la celebración.
+  useEffect(() => { if (follow.app) dialog.current?.close(); }, [follow.app]);
   // Una sola puerta de aplicación: el formulario y el radar escriben el mismo estado real.
   function applyQuery(next: Query) {
     setQuery(next); setApplied(next);
@@ -247,6 +253,7 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
         </>}
       </main>
     </div>
-    <dialog ref={dialog} onClose={() => setDetail(null)} onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>{detail && <div className="detail"><div className="detail-top"><span className="eyebrow">TU SIGUIENTE PASO</span><button className="icon-button" aria-label="Cerrar oportunidad" onClick={() => dialog.current?.close()}><X size={20} /></button></div><p className="job-company">{detail.company}</p><h2>{jobTitle(detail)}</h2><p className="role-chip detail-role">{detail.role_label}</p>{detail.caution && <div className="offer-caution is-detail" role="note"><ShieldAlert size={16} /><div><strong>{detail.caution.title}</strong><ul>{detail.caution.flags.map(flag => <li key={flag}>{flag}</li>)}</ul><p>{detail.caution.note}</p></div></div>}<PayBlock offer={detail} /><p>{detail.modality} · {detail.location} · {detail.language}{detail.sales_motion ? ` · ${motionText(detail.sales_motion)}` : ''}</p><h3>Lo que cuenta la empresa</h3><div className="description">{detail.description}</div><div className="provenance"><span>Publicada: {date(detail.published_at)}</span><span>Publicación de {detail.source_name}. Confirma que el proceso siga abierto antes de enviar tu candidatura.</span></div><div className="detail-actions"><a className="primary" href={applyTo(detail)} target="_blank" rel="noopener noreferrer">Aplicar en {hostOf(applyTo(detail))}<ArrowUpRight size={16} /></a>{detail.company_url && <a className="link-button" href={detail.company_url} target="_blank" rel="noopener noreferrer">Web publicada en el anuncio ({hostOf(detail.company_url)})<ArrowUpRight size={14} /></a>}<button disabled={saving === detail.id} onClick={() => void star(detail)}><Bookmark size={16} />{isStarred(detail) ? 'Quitar de guardadas' : 'Guardar oportunidad'}</button></div>{(detail.contact?.emails?.length || detail.contact?.phones?.length) ? <div className="contact-published"><h3>Contacto publicado en el anuncio</h3>{!!detail.contact?.emails?.length && <p>Email: {detail.contact.emails.join(' · ')}</p>}{!!detail.contact?.phones?.length && <p>Teléfono: {detail.contact.phones.join(' · ')}</p>}<p className="inline-hint">Tal como lo publica la empresa en el anuncio. WDC no lo completa ni lo verifica.</p></div> : null}<p className="inline-hint">Abrir el enlace no envía tu candidatura: se envía en el portal o en la web de la empresa.</p></div>}</dialog>
+    <dialog ref={dialog} onClose={() => setDetail(null)} onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>{detail && <div className="detail"><div className="detail-top"><span className="eyebrow">TU SIGUIENTE PASO</span><button className="icon-button" aria-label="Cerrar oportunidad" onClick={() => dialog.current?.close()}><X size={20} /></button></div><p className="job-company">{detail.company}</p><h2>{jobTitle(detail)}</h2><p className="role-chip detail-role">{detail.role_label}</p>{detail.caution && <div className="offer-caution is-detail" role="note"><ShieldAlert size={16} /><div><strong>{detail.caution.title}</strong><ul>{detail.caution.flags.map(flag => <li key={flag}>{flag}</li>)}</ul><p>{detail.caution.note}</p></div></div>}<PayBlock offer={detail} /><p>{detail.modality} · {detail.location} · {detail.language}{detail.sales_motion ? ` · ${motionText(detail.sales_motion)}` : ''}</p><h3>Lo que cuenta la empresa</h3><div className="description">{detail.description}</div><div className="provenance"><span>Publicada: {date(detail.published_at)}</span><span>Publicación de {detail.source_name}. Confirma que el proceso siga abierto antes de enviar tu candidatura.</span></div><div className="detail-actions"><a className="primary" href={applyTo(detail)} target="_blank" rel="noopener noreferrer" onClick={() => follow.track(detail.id)}>Aplicar en {hostOf(applyTo(detail))}<ArrowUpRight size={16} /></a>{detail.company_url && <a className="link-button" href={detail.company_url} target="_blank" rel="noopener noreferrer">Web publicada en el anuncio ({hostOf(detail.company_url)})<ArrowUpRight size={14} /></a>}<button disabled={saving === detail.id} onClick={() => void star(detail)}><Bookmark size={16} />{isStarred(detail) ? 'Quitar de guardadas' : 'Guardar oportunidad'}</button></div>{(detail.contact?.emails?.length || detail.contact?.phones?.length) ? <div className="contact-published"><h3>Contacto publicado en el anuncio</h3>{!!detail.contact?.emails?.length && <p>Email: {detail.contact.emails.join(' · ')}</p>}{!!detail.contact?.phones?.length && <p>Teléfono: {detail.contact.phones.join(' · ')}</p>}<p className="inline-hint">Tal como lo publica la empresa en el anuncio. WDC no lo completa ni lo verifica.</p></div> : null}<p className="inline-hint">Abrir el enlace no envía tu candidatura: se envía en el portal o en la web de la empresa.</p></div>}</dialog>
+    <ApplyFollow app={follow.app} onClose={follow.close} />
   </div>;
 }

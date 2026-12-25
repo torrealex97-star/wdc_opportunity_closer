@@ -346,6 +346,15 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     if (item) begin(item, { applicationId: application.id, title: application.offer_title, company: application.offer_company, includeProfile: useProfile && canUseProfile });
   }
 
+  // «Ensayar su entrevista», desde una candidatura: abre la sala de esa oferta sin que tenga que buscarla.
+  const wanted = useRef<string | null>(null);
+  useEffect(() => { wanted.current = new URLSearchParams(window.location.search).get('candidatura'); }, []);
+  useEffect(() => {
+    const item = prepared.find(entry => entry.id === wanted.current);
+    if (!item) return;
+    wanted.current = null; window.history.replaceState(null, '', '/?tab=entrevista'); startPrepared(item, 'entrevista');
+  });
+
   if (view === 'formulario') return <div className="practice"><StudentQualificationForm onBack={() => setView('scenarios')} /></div>;
   // La revisión de una llamada es su propia entrada del menú: dentro de la práctica solo se llega por esa
   // sección, no como una pestaña más de las salas.

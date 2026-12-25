@@ -1,6 +1,7 @@
 import { ORG, scrub } from './external';
 import { serviceRest } from './supabaseAuth';
 import { getProfile } from './students';
+import { KIT, isAnswered } from './applyKit';
 
 // Formulario base de la alumna (incremento 3.2): la FUENTE ÚNICA de los datos con los que se rellena cualquier formulario de
 // candidatura. Hoy lo copia ELLA y envía ELLA. El consentimiento de «autorrelleno futuro» es APARTE, revocable y NO se usa
@@ -11,6 +12,8 @@ export const CONTRACTS = { employee: 'Contrato laboral', freelance: 'Autónoma /
 export const ANSWER_KEYS = { why_this_role: 'Por qué quiero este puesto', biggest_win: 'Mi mayor logro en ventas', handle_objection: 'Cómo gestiono una objeción', remote_experience: 'Mi experiencia trabajando en remoto' } as const;
 export const LANGUAGE_CODES = ['es', 'en', 'pt', 'fr', 'de', 'it', 'ca'] as const;
 export const AUTOFILL_CONSENT_VERSION = 'v2-borrador'; // texto legal pendiente de revisión
+
+const INVALID: Record<string, string> = { email: 'Ese email no parece completo.', tel: 'Ese teléfono no parece completo.', url: 'Pega el enlace entero: empieza por https://', number: 'Pon un número entero, de 0 a 60.', date: 'Elige una fecha.', choice: 'Elige una opción.' };
 
 export type AppProfile = {
   contact_email: string | null; phone: string | null; linkedin_url: string | null; cv_url: string | null; country_residence: string | null;
@@ -80,6 +83,16 @@ export async function saveAppProfile(userId: string, input: ReturnType<typeof sa
   if (!Array.isArray(rows) || !rows[0]) return { ok: false, status: 503, detail: 'No se pudo guardar el formulario.' };
   const { user_id: _u, org_id: _o, updated_at: _t, ...profile } = rows[0]; void _u; void _o; void _t;
   return { ok: true, profile };
+}
+
+// Una respuesta suelta («Mis datos, de uno en uno»): cambia solo ese campo y conserva lo demás y su permiso. Si no vale, se dice por qué.
+export async function saveAppField(userId: string, key: unknown, value: unknown): Promise<SaveResult> {
+  const field = KIT.find(q => q.key === key);
+  if (!field) return { ok: false, status: 422, detail: 'Dato no válido.' };
+  const current = await getAppProfile(userId);
+  const next = sanitizeAppProfile({ ...(current ?? {}), [field.key]: value, autofill_consent: Boolean(current?.autofill_consent_at) });
+  if (!next || !isAnswered(next, field.key)) return { ok: false, status: 422, detail: INVALID[field.type] ?? 'Escribe algo antes de seguir.' };
+  return saveAppProfile(userId, next);
 }
 
 export async function eraseAppProfile(userId: string): Promise<boolean> {

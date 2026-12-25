@@ -1,7 +1,9 @@
 import { NextRequest } from 'next/server';
 import { originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { authenticateStudent } from '../../../../lib/studentAuth';
-import { AUTOFILL_CONSENT_VERSION, ANSWER_KEYS, CONTRACTS, LEVELS, WORK_AUTH, completeness, eraseAppProfile, getAppProfile, saveAppProfile, sanitizeAppProfile } from '../../../../lib/applicationProfile';
+import { AUTOFILL_CONSENT_VERSION, ANSWER_KEYS, CONTRACTS, LEVELS, WORK_AUTH, completeness, eraseAppProfile, getAppProfile, saveAppField, saveAppProfile, sanitizeAppProfile, type AppProfile, type SaveResult } from '../../../../lib/applicationProfile';
+import { refreshDrafts } from '../../../../lib/applications';
+import { jsonObject } from '../../../../lib/jsonBody';
 import { getProfile } from '../../../../lib/students';
 
 export const dynamic = 'force-dynamic';
@@ -24,13 +26,27 @@ export async function GET(request: NextRequest) {
   return reply(auth!, { profile, completeness: completeness(profile, base?.video_url ?? null), base_consent: Boolean(base?.consent_at), autofill_consent_version: AUTOFILL_CONSENT_VERSION, options });
 }
 
+async function saved(auth: { student: { user_id: string }; setCookies: string[] }, before: AppProfile | null, out: SaveResult) {
+  if (!out.ok) return Response.json({ detail: out.detail }, { status: out.status });
+  const uid = auth.student.user_id;
+  const [base, drafts] = await Promise.all([getProfile(uid), refreshDrafts(uid, before, out.profile).catch(() => 0)]);
+  return reply(auth, { ok: true, profile: out.profile, completeness: completeness(out.profile, base?.video_url ?? null), drafts_updated: drafts });
+}
+
 export async function PUT(request: NextRequest) {
   const { auth, error } = await gate(request, true);
   if (error) return error;
-  const out = await saveAppProfile(auth!.student.user_id, sanitizeAppProfile(await request.json().catch(() => null)));
-  if (!out.ok) return Response.json({ detail: out.detail }, { status: out.status });
-  const base = await getProfile(auth!.student.user_id);
-  return reply(auth!, { ok: true, profile: out.profile, completeness: completeness(out.profile, base?.video_url ?? null) });
+  const uid = auth!.student.user_id, before = await getAppProfile(uid);
+  return saved(auth!, before, await saveAppProfile(uid, sanitizeAppProfile(await request.json().catch(() => null))));
+}
+
+// Un solo dato: { key, value }.
+export async function PATCH(request: NextRequest) {
+  const { auth, error } = await gate(request, true);
+  if (error) return error;
+  const uid = auth!.student.user_id, body = await jsonObject(request) as { key?: unknown; value?: unknown };
+  const before = await getAppProfile(uid);
+  return saved(auth!, before, await saveAppField(uid, body.key, body.value));
 }
 
 export async function DELETE(request: NextRequest) {
