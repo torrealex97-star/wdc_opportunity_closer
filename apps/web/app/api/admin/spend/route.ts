@@ -1,9 +1,10 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { jsonObject } from '../../../../lib/jsonBody';
-import { apifyToken, mainSpent } from '../../../../lib/apify';
+import { apifyToken, mainSpent, monthSpent } from '../../../../lib/apify';
 import { listConnections } from '../../../../lib/integrations';
 import { readBudget } from '../../../../lib/paidBudget';
+import { globalCapUsd, globalCheck } from '../../../../lib/spendFloor';
 import { isMetered, setProviderCap, spendOverview } from '../../../../lib/providerCaps';
 
 export const dynamic = 'force-dynamic';
@@ -26,8 +27,8 @@ const reply = (auth: { setCookies: string[] }, body: unknown, status = 200) => w
 export async function GET(request: NextRequest) {
   const { auth, error } = await gate(request, false);
   if (error) return error;
-  const [overview, connections, apifySpent, apifyBudget, token] = await Promise.all([
-    spendOverview(), listConnections(), mainSpent(), readBudget(), apifyToken(),
+  const [overview, connections, apifySpent, apifyBudget, token, apifyAll] = await Promise.all([
+    spendOverview(), listConnections(), mainSpent(), readBudget(), apifyToken(), monthSpent().catch(() => null),
   ]);
   const keys = new Set((connections ?? []).map(row => row.provider));
   return reply(auth!, {
@@ -35,6 +36,8 @@ export async function GET(request: NextRequest) {
     table_ok: overview.table_ok,
     spent_readable: overview.spent_readable,
     keys_readable: connections !== null,
+    // El tope que de verdad corta: todos los proveedores y todas las cuentas de Apify juntos.
+    global: { cap_usd: globalCapUsd(), spent_usd: globalCheck([...overview.rows.map(row => row.spent_usd), apifyAll], globalCapUsd()).spent },
     providers: overview.rows.map(row => ({ ...row, configured: connections === null ? null : keys.has(row.provider) })),
     apify: {
       configured: Boolean(token),

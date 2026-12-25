@@ -162,3 +162,5 @@ Cada línea nació de una medida real. Si una regla cambia, se cambia aquí en l
 - **«Descarta mucho» no es «descarta de más».** Para saberlo se vuelve a juzgar lo descartado sin esa regla y con todas las demás; solo cuenta lo que entraría.
 - **No ofrezcas una acción que no tendría efecto.** Antes de poner «Aprobar», comprueba con las mismas reglas de la alumna si alguien la vería; si no, dilo y ofrece lo que sí sirve. Y distingue lo perdido de lo que aún puede arreglarse solo (una descripción que falta).
 - **Filtra antes de quitar repetidas.** Si se agrupan antes, la copia que se conserva puede ser la que luego se descarta, y se pierden las dos.
+- **Una prueba espera al dato, no a que algo desaparezca.** Una tarjeta puede salir de la página antes de que llegue el recálculo; en un equipo lento la prueba lee la cifra anterior y falla sola.
+- **Lo que cuesta dinero lo dice el servidor.** La pantalla de APIs tenía copiada a mano la lista de claves cuya prueba se paga y se quedó sin RapidAPI. Una lista así se envía desde donde se aplica la regla.

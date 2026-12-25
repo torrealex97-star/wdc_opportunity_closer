@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
   if (!rows) return Response.json({ detail: 'No se pudo leer las conexiones.' }, { status: 503 });
   const connections = Object.entries(PROVIDERS).map(([provider, spec]) => {
     const row = rows.find(r => r.provider === provider);
-    return { provider, name: spec.name, configured: Boolean(row), last4: row?.last4 ?? null, updated_by: row?.updated_by ?? null, updated_at: row?.updated_at ?? null,
+    return { provider, name: spec.name, hint: spec.hint, paid_probe: SPEND_PROBES.has(provider as keyof typeof PROVIDERS), configured: Boolean(row), last4: row?.last4 ?? null, updated_by: row?.updated_by ?? null, updated_at: row?.updated_at ?? null,
       last_test_at: row?.last_test_at ?? null, last_test_ok: row?.last_test_ok ?? null, last_test_detail: row?.last_test_detail ?? null };
   });
   return reply(auth!, { connections });

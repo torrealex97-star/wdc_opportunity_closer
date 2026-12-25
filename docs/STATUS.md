@@ -1,3 +1,9 @@
+## Rediseño: APIs — 2026-12-25
+
+- Una lista con gasto, tope y clave de cada API, lo que pide atención primero y su ficha para arreglarlo; ficha en `docs/diseno/cambios/lote-4-apis.md`. `SpendControl` desaparece: su función está en la ficha.
+- **Fallo corregido** (*tested*): la pantalla no avisaba de que probar la clave de RapidAPI cuesta dinero.
+- **Pruebas** (*tested*, servicios simulados): `apiboard.mjs` 4/4, `ui.mjs` 37/37, `interactive.mjs` 18/18, `flow.mjs` 71/71, sueltas, tipos, build y diseño. Sin mirar con la sesión real.
+
 ## Rediseño: Probar ofertas — 2026-12-25
 
 - Simulador de perfil con lo que vería y por qué no ve el resto; ficha en `docs/diseno/cambios/lote-4-probar-ofertas.md`.

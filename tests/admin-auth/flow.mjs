@@ -173,6 +173,7 @@ await step('Control de inversión: un solo cuadro con el gasto y el tope de todo
   assert.equal(serp.spent_usd, 0.05); assert.equal(serp.used_pct, 1);
   assert.equal(r.json.providers.find(p => p.provider === 'zenrows').spent_usd, 0, 'sin gasto registrado y con historial legible es 0, no un hueco');
   assert.equal(r.json.table_ok, true); assert.equal(r.json.spent_readable, true);
+  const parts = r.json.providers.reduce((sum, p) => sum + p.spent_usd, 0); assert.equal(r.json.global.cap_usd, 30); assert.ok(r.json.global.spent_usd >= parts - 1e-9, 'el gasto global incluye a todos');
   assert.ok('apify' in r.json && 'cap_usd' in r.json.apify, 'Apify entra en el mismo cuadro');
   assert.ok(!JSON.stringify(r.json).includes('secret'), 'sin secretos en la respuesta');
 });

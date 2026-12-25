@@ -237,14 +237,14 @@ await step('Voz: sección propia con topes, cascada del más barato al más caro
   assert.deepEqual(names.slice(0, 4).map(n => n.split('\n')[0].trim()), ['OpenAI Realtime (mini)', 'Deepgram Voice Agent', 'OpenAI Realtime (completo)', 'ElevenLabs Agents'], 'orden por coste');
   assert.equal((await page.getByTestId('voice-limits').getByText('Sin clave').count()), 4, 'sin claves, cada proveedor dice «Sin clave», no «0»');
   assert.match(await page.getByTestId('voice-chosen').innerText(), /Ningún proveedor disponible: guarda una clave en APIs/);
-  await page.getByTestId('voice-limits').getByRole('button', { name: 'APIs', exact: true }).click(); await page.getByRole('heading', { name: 'APIs y conexiones.' }).waitFor();
+  await page.getByTestId('voice-limits').getByRole('button', { name: 'APIs', exact: true }).click(); await page.getByRole('heading', { name: 'APIs', exact: true }).waitFor(); await page.locator('.sf-extra summary').filter({ hasText: 'Salud del motor' }).click(); 
   const health = page.getByTestId('platform-health'); await health.getByTestId('platform-free').waitFor({ timeout: 15000 });
   assert.match(await health.getByTestId('platform-free').innerText(), /66,7 % · 2\/3/, 'salud técnica: fuentes gratuitas con su cifra');
   assert.match(await health.getByTestId('platform-kpis').innerText(), /205\.672 \/ 425\.000 escrituras del mes/, 'cuota de escritura real');
   assert.match(await health.getByTestId('platform-gaps').innerText(), /p50\/p95\/p99/, 'los huecos de latencia se declaran');
   if (!(await health.locator('details').evaluate(el => el.open))) await health.locator('details summary').click();
   await health.getByTestId('platform-checks').getByText('Supabase Auth', { exact: true }).waitFor();
-  await page.getByLabel('Clave de ElevenLabs (voz)').waitFor(); await page.getByLabel('Clave de Deepgram (voz)').waitFor();
+  for (const provider of ['elevenlabs', 'deepgram']) { await page.locator(`[data-testid="ap-list"] [data-provider="${provider}"]`).click(); await page.getByLabel(provider === 'elevenlabs' ? 'Clave de ElevenLabs (voz)' : 'Clave de Deepgram (voz)').waitFor(); }
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   await openTab(page, 'summary');
 });
@@ -589,8 +589,8 @@ await step('Apify: añadir el actor, guardar la clave, lanzar y recoger resultad
   await page.getByLabel('Máximo de elementos por ejecución').fill('300'); await page.getByRole('button', { name: 'Guardar', exact: true }).click(); await page.getByText('Actor guardado.').waitFor();
   await page.getByText('aakash19/jobspy').first().waitFor();
   await page.getByRole('button', { name: 'Lanzar ahora' }).click(); await page.getByText(/Guarda antes la clave de Apify/).first().waitFor(); // sin clave no se lanza
-  await openTab(page, 'apis'); await page.getByLabel('Clave de Apify').fill('good-key-1234');
-  await page.getByRole('button', { name: 'Guardar', exact: true }).nth(0).click(); await page.getByText('Clave de Apify guardada.').waitFor();
+  await openTab(page, 'apis'); await page.locator('[data-testid="ap-list"] [data-provider="apify"]').click(); await page.getByLabel('Clave de Apify').fill('good-key-1234');
+  await page.getByRole('button', { name: 'Guardar clave' }).click(); await page.getByText('Clave de Apify guardada.').waitFor();
   await openTab(page, 'apify'); await page.getByTestId('apify-advanced').locator('summary').click();
   await page.getByRole('button', { name: 'Lanzar ahora' }).click(); await page.getByText(/Ejecución lanzada en Apify/).waitFor();
   assert.equal(state.apifyCalls.length, 1); assert.equal(state.apifyCalls[0].query.maxItems, '300');
