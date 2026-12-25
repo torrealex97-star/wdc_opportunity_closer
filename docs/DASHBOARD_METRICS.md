@@ -67,7 +67,11 @@ Propuesta de datos: mover guardadas a `student_saved_offers` (o tabla equivalent
 
 ## 5. Decisión de diseño
 
-- Los tres KPIs del Resumen siguen siendo excepciones, cualificadas/gasto y fuentes con fallo; el objetivo de gratuitas se añade como línea dentro del hero y como acción cuando no cumple (máx. 3 acciones).
+- **Resumen y Resultados por fuente (2026-12-25):** las dos leen `GET /api/admin/insights` (solo lectura, sin nombres, correos ni identificadores) y calculan en el navegador con `lib/insights.ts`, así que un filtro no vuelve a consultar la base y las dos cuentan igual.
+  - *Ofertas vivas*: externas aprobadas o publicadas y sin caducar. *Buenas nuevas*: por primera vez vistas en el periodo (días de España). *Entrevistas*: candidaturas enviadas en el periodo que hoy están en entrevista u oferta recibida (la fecha de la entrevista no se guarda).
+  - Solo se compara con el periodo anterior si el historial lo cubre entero. Con menos de 30 candidaturas no se saca conclusión.
+  - El gasto (`qualified-cost`) se anota por fuente: con filtro de mercado, puesto, cobro o modalidad es «—». El objetivo de closers en España y el recorrido de alumnas no se filtran, y la pantalla lo dice.
+  - El Resumen conserva dudas por cola, gasto y objetivo del día, fuentes con fallo y objetivo de gratuitas.
 - `PlatformHealth` vive en **APIs y conexiones** (panel técnico) para no saturar el Resumen. Los huecos se muestran en un bloque visible; nunca se pintan como 0.
 - Los paneles conservan estados de carga, vacío, error y parcial; los colores no son la única señal (siempre hay texto) y los gráficos tienen tabla o resumen accesible.
 - Roles: `/api/admin/*` exige sesión de administrador (`authenticate`); las escrituras sensibles y bajas de alumnas son solo `owner`. `/api/student/*` exige sesión de alumna (`authenticateStudent`) y solo devuelve sus datos.

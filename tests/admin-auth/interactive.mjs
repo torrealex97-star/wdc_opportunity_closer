@@ -40,7 +40,7 @@ try {
     await page.getByLabel('Email').fill('owner@test.dev');
     await page.getByLabel('Contraseña').fill('Correcta-12345');
     await page.getByRole('button', { name: 'Entrar' }).click();
-    await page.getByRole('heading', { name: 'Cómo vamos.' }).waitFor();
+    await page.getByRole('heading', { name: 'Resumen', exact: true }).waitFor();
   });
 
   await step('Fuentes: sin clave, «Probar ruta» está desactivado y lo dice', async () => {
@@ -91,7 +91,7 @@ try {
     const text = await card.innerText();
     // La tarjeta del rediseño dice la cifra en minúscula; el CSS la pinta en mayúsculas, así que se compara sin caja.
     assert.match(text, /cualificadas hoy \(24 h\)/i, 'la tarjeta nombra el objetivo de hoy: ' + JSON.stringify(text));
-    assert.match(text, /Gasto del mes: (—|\$|US\$|\d)/, 'el gasto es una cifra en dólares o una raya: ' + JSON.stringify(text));
+    assert.match(text, /Gasto del mes\s+(—|\$|US\$|\d)/, 'el gasto es una cifra en dólares o una raya: ' + JSON.stringify(text));
     await card.getByRole('button', { name: 'Ver APIs y topes' }).click();
     await page.getByTestId('waterfall').waitFor({ timeout: 15000 });
   });
