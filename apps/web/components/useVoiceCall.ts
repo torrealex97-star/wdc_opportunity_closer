@@ -9,7 +9,7 @@ import { startRing } from '../lib/ringTone';
 // abre el audio. Si algo falla, `fallback` dice que se siga con el dictado de siempre: nunca se deja a la alumna sin sala.
 export type CallPhase = 'idle' | 'connecting' | 'live' | 'ending';
 export type CallLine = { role: 'user' | 'coach'; content: string };
-export type CallTarget = { scenarioId: string; applicationId?: string; includeProfile?: boolean; history?: CallLine[] };
+export type CallTarget = { scenarioId: string; applicationId?: string; includeProfile?: boolean; history?: CallLine[]; /** Repite un momento: `history` acaba en la frase del personaje. */ retry?: boolean };
 /** Cómo acabó: `agent` = colgó el personaje; `cut` = se cortó y conviene poder retomarla. */
 export type CallEnd = { seconds: number; by: 'student' | 'agent' | 'time' | 'cut' };
 type SessionReply = { signed_url?: string; overrides?: Record<string, unknown>; max_seconds?: number; ticket?: string; detail?: string; fallback?: string; reason?: string };
@@ -85,7 +85,7 @@ export function useVoiceCall(handlers: { onLine: (line: CallLine) => void; onEnd
         void closeTicket(true).then(() => { if (current()) return connect(true); });
       };
       try {
-        const response = await fetch('/api/student/voice/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenario_id: target.scenarioId, application_id: target.applicationId ?? null, include_profile: target.includeProfile === true, history: target.history ?? [], stock_voice: stock }) });
+        const response = await fetch('/api/student/voice/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ retry: target.retry === true, scenario_id: target.scenarioId, application_id: target.applicationId ?? null, include_profile: target.includeProfile === true, history: target.history ?? [], stock_voice: stock }) });
         const data = await response.json().catch(() => ({})) as SessionReply;
         if (!current()) { if (data.ticket && !ticket.current) { ticket.current = data.ticket; void closeTicket(true); } return; }
         if (!response.ok || !data.signed_url || !data.ticket) return fail((data.reason && REASON[data.reason]) || (data.reason === 'candidatura' && data.detail) || 'La llamada de voz no está disponible ahora. Sigue con el dictado o escribiendo.');

@@ -3,6 +3,8 @@
 import { logActivity } from './studentActivityClient';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BriefcaseBusiness, Check, CircleAlert, Clock3, Gauge, LoaderCircle, MessageSquare, Mic, MicOff, Phone, Play, Quote, RotateCcw, ScanLine, Send, ShieldCheck, Sparkles, Target, Users, Volume2 } from 'lucide-react';
+import RetryMoment from './RetryMoment';
+import { retryPoint } from '../lib/retryMoment';
 import { INTENSITY_LABELS, PRACTICE_SCENARIOS, TRACK_CHANNEL, categoriesFor, scenarioById } from './practiceScenarios';
 import type { PracticePersona, PracticeScenario, PracticeTrack } from './practiceScenarios';
 import StudentQualificationForm from './StudentQualificationForm';
@@ -15,7 +17,7 @@ import { useVoiceCall, type CallEnd } from './useVoiceCall';
 import CallRoom from './CallRoom';
 import { PersonaFace } from './PersonaFace';
 import PracticeReward, { Cast, type PracticeStats } from './PracticeReward';
-import { nextMove } from '../lib/practiceStars';
+import { nextMove, STAR_AT } from '../lib/practiceStars';
 import { fitTranscript } from '../lib/callTranscript';
 import { isEcho } from '../lib/voiceEcho';
 import { analyzeSignals } from '../lib/practiceSignals';
@@ -58,6 +60,7 @@ type Debrief = {
   // `analisis-llamadas-ventas`).
   bant?: PracticeBant;
   signals?: Signal[];
+  said?: string;
   model?: string;
   next: string;
   scenario?: string;
@@ -148,6 +151,9 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [debrief, setDebrief] = useState<Debrief | null>(null);
+  // Conversación hasta el momento que se puede repetir. En el historial no se guarda lo hablado, así que ahí no se ofrece.
+  const [moment, setMoment] = useState<Turn[] | null>(null);
+  const retrying = useRef<Turn[] | null>(null);
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [history, setHistory] = useState<Stored[]>([]);
@@ -260,8 +266,16 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   function startCall(resume: boolean) {
     if (!scenario) return;
     stopSpeaking(); setError(''); setCallEnd(null); usedVoice.current = true; wantsFeedback.current = true;
-    if (!resume) { setTurns([]); setStartedAt(Date.now()); }
-    void call.start({ scenarioId: scenario.id, applicationId: offerSession?.applicationId, includeProfile: offerSession?.includeProfile, history: resume ? turns.slice(-16) : [] });
+    const again = resume ? null : retrying.current;
+    if (!resume) { setTurns(again ?? []); setStartedAt(Date.now()); }
+    void call.start({ scenarioId: scenario.id, applicationId: offerSession?.applicationId, includeProfile: offerSession?.includeProfile, history: (resume ? turns : again ?? []).slice(-16), retry: Boolean(again) });
+  }
+  // Vuelve a la frase del personaje. Hablando, llama ya; escribiendo, deja la conversación en ese punto.
+  function retryMoment() {
+    if (!moment) return;
+    const speak = usedVoice.current && callAvailable;
+    retrying.current = moment; setTurns(moment); setDebrief(null); setDraft(''); setCallEnd(null); setTyping(!speak); setStartedAt(Date.now()); setNow(Date.now()); setView('room');
+    if (speak) startCall(false); else usedVoice.current = false;
   }
 
   const studentTurns = useMemo(() => turns.filter(turn => turn.role === 'user').length, [turns]);
@@ -297,6 +311,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     setError('');
     setScenario(item);
     setOfferSession(offer);
+    retrying.current = null;
     setTurns([{ role: 'coach', content: item.opening }]);
     setDebrief(null);
     setDraft('');
@@ -338,7 +353,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
     try {
       const data = await post({ scenario: scenario.id, messages: fitTranscript(turns), mode: 'debrief' });
       if (!data.debrief) throw new Error('No se ha recibido feedback. Vuelve a intentarlo.');
-      setDebrief(data.debrief);
+      setDebrief(data.debrief); setMoment(retryPoint(turns, data.debrief.said));
       setReward({ before: stats, after: null });
       setView('debrief');
       // Alimenta «Mi progreso» (solo con sesión; sin ella la práctica sigue igual). Se guarda la nota y la de cada eje, no el texto.
@@ -430,14 +445,8 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
   }
 
   if (view === 'debrief' && debrief) {
-    return <section className="practice practice-debrief">
-      <button className="practice-back" type="button" onClick={() => { setView('scenarios'); setScenario(null); setOfferSession(null); setDebrief(null); }}><ArrowLeft size={16} />Volver a las situaciones</button>
-      <span className="eyebrow">FEEDBACK DE PRÁCTICA</span>
-      <h1>Qué ha funcionado y qué pulir.</h1>
-      <p className="practice-summary">{debrief.summary}</p>
-      {reward && scenario && <PracticeReward scenario={scenario} score={debrief.score ?? null} before={reward.before} after={reward.after} move={nextMove(debrief.score ?? null, prepared, offerSession?.applicationId)} onRepeat={() => begin(scenario, offerSession)} />}
-      {error && <p className="practice-error" role="alert"><CircleAlert size={15} />{error}</p>}
-      {offerSession && <p className="card-meta">Práctica de tu candidatura: {offerSession.title}{offerSession.company ? ` · ${offerSession.company}` : ''}.</p>}
+    // Con un momento que repetir, la nota y el resto se pliegan: primero, una sola cosa que mejorar.
+    const detail = <>
       {typeof debrief.score === 'number' && debrief.axes?.length ? <div className="practice-score">
         <div className="practice-score-total" data-band={band(debrief.score)}>
           <Gauge size={16} />
@@ -470,7 +479,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
         </dl>
         <p className="practice-bant-decision"><strong>Decisión:</strong> {DECISION_LABELS[debrief.bant.decision]}</p>
       </div>}
-      {debrief.focus && <div className="practice-focus"><span className="eyebrow">LA CORRECCIÓN PRIORITARIA · UNA SOLA</span><p>{debrief.focus}</p></div>}
+      {debrief.focus && !debrief.said && <div className="practice-focus"><span className="eyebrow">LA CORRECCIÓN PRIORITARIA · UNA SOLA</span><p>{debrief.focus}</p></div>}
       <div className="practice-columns">
         <div><h2><Check size={17} />Qué has hecho bien</h2><ul>{debrief.strengths.map(item => <li key={item}>{item}</li>)}</ul></div>
         <div><h2><Target size={17} />Qué pulir</h2><ul>{debrief.improvements.map(item => <li key={item}>{item}</li>)}</ul></div>
@@ -484,15 +493,26 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
           {signal.quote && <blockquote>«{signal.quote}»</blockquote>}
         </li>)}</ul>
       </div> : null}
-      {debrief.model && <div className="practice-model"><span className="eyebrow">CÓMO PODRÍA SONAR</span><p>{debrief.model}</p><small>Una forma posible con tus propias palabras. No es la única respuesta.</small></div>}
+    </>;
+    return <section className="practice practice-debrief">
+      <button className="practice-back" type="button" onClick={() => { setView('scenarios'); setScenario(null); setOfferSession(null); setDebrief(null); }}><ArrowLeft size={16} />Volver a las situaciones</button>
+      <span className="eyebrow">FEEDBACK DE PRÁCTICA</span>
+      <h1>Qué ha funcionado y qué pulir.</h1>
+      <p className="practice-summary">{debrief.summary}</p>
+      {reward && scenario && <PracticeReward scenario={scenario} score={debrief.score ?? null} before={reward.before} after={reward.after} move={nextMove(debrief.score ?? null, prepared, offerSession?.applicationId)} onRepeat={() => begin(scenario, offerSession)} moment={Boolean(moment)} />}
+      {debrief.said && debrief.model && <RetryMoment focus={debrief.focus} name={scenario?.persona.name} heard={moment?.at(-1)?.content} said={debrief.said} model={debrief.model} byVoice={usedVoice.current && callAvailable} main={(debrief.score ?? 100) < STAR_AT[1]} onRetry={moment ? retryMoment : undefined} />}
+      {error && <p className="practice-error" role="alert"><CircleAlert size={15} />{error}</p>}
+      {offerSession && <p className="card-meta">Práctica de tu candidatura: {offerSession.title}{offerSession.company ? ` · ${offerSession.company}` : ''}.</p>}
+      {debrief.said ? <details className="mo-more"><summary>Ver mi nota y el detalle{typeof debrief.score === 'number' && <small>{debrief.score} de 100</small>}</summary>{detail}</details> : detail}
+      {debrief.model && !debrief.said && <div className="practice-model"><span className="eyebrow">CÓMO PODRÍA SONAR</span><p>{debrief.model}</p><small>Una forma posible con tus propias palabras. No es la única respuesta.</small></div>}
       {!debrief.axes?.length && debrief.moments?.length ? <div className="practice-moments">
         <h2><Quote size={17} />Momentos de la conversación</h2>
         {debrief.moments.map(moment => <figure key={moment.quote}><blockquote>«{moment.quote}»</blockquote><figcaption>{moment.why}</figcaption></figure>)}
       </div> : null}
       <div className="practice-next"><span className="eyebrow">SIGUIENTE PRÁCTICA</span><p>{debrief.next}</p></div>
       <div className="practice-actions">
-        <button type="button" onClick={() => scenario && begin(scenario, offerSession)}><RotateCcw size={16} />Repetir esta situación</button>
-        <button className="primary" type="button" onClick={() => { setView('scenarios'); setScenario(null); setOfferSession(null); setDebrief(null); }}>Elegir otra situación<ArrowRight size={16} /></button>
+        {(!reward || moment) && <button type="button" onClick={() => scenario && begin(scenario, offerSession)}><RotateCcw size={16} />{reward ? 'Repetir entera' : 'Repetir esta situación'}</button>}
+        <button className={reward ? undefined : 'primary'} type="button" onClick={() => { setView('scenarios'); setScenario(null); setOfferSession(null); setDebrief(null); }}>Elegir otra situación<ArrowRight size={16} /></button>
       </div>
       <p className="practice-note">El feedback y la puntuación los estima un modelo de IA a partir de tu conversación; la puntuación no es una nota oficial. Es un simulacro: no evalúa tu candidatura ni decide nada sobre ningún proceso. Tu texto se envía a un proveedor de IA: no escribas datos personales de terceros (<a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a>).</p>
     </section>;
@@ -586,7 +606,7 @@ export default function StudentPractice({ track, mode = 'roleplay', onTrackChang
       <ul>{history.map(entry => <li key={entry.id}>
         <div><strong>{entry.title}</strong><small>{when(entry.startedAt)} · {entry.turns} respuestas</small><p>{entry.debrief.summary}</p></div>
         {typeof entry.debrief.score === 'number' && <span className="practice-history-score" data-band={band(entry.debrief.score)}>{entry.debrief.score}<small>/100</small></span>}
-        <button type="button" onClick={() => { setScenario(scenarioById(entry.scenarioId)); setReward(null); setDebrief(entry.debrief); setView('debrief'); }}>Ver feedback</button>
+        <button type="button" onClick={() => { setScenario(scenarioById(entry.scenarioId)); setReward(null); setMoment(null); setDebrief(entry.debrief); setView('debrief'); }}>Ver feedback</button>
       </li>)}</ul>
     </div>}
     <AcademyAssistant room="practica" />

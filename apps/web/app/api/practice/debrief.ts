@@ -16,6 +16,8 @@ export type PracticeDebrief = {
   improvements: string[];
   axes: PracticeAxis[];
   score: number;
+  /** Frase literal de la alumna que `model` dice mejor. Falta si el modelo no citó ninguna de verdad. */
+  said?: string;
   model: string;
   next: string;
   scenario: string;
@@ -80,7 +82,7 @@ export function cleanDebrief(raw: string, turns: PracticeTurn[], scenario: Pract
   const strengths = list(value.strengths);
   const improvements = list(value.improvements);
   const focus = text(value.focus, 240) || improvements[0] || '';
-  const model = text(value.model, 600);
+  const model = text(value.model, 600), said = literal(value.said, 400);
 
   let bant: PracticeBant | undefined;
   if (bantConfig[roomOf(scenario.kind, scenario.rubric)]) {
@@ -103,7 +105,7 @@ export function cleanDebrief(raw: string, turns: PracticeTurn[], scenario: Pract
   return {
     summary, focus, strengths, improvements, axes,
     score: weightedScore(axes, definitions),
-    model, next, scenario: scenario.title,
+    ...(said && model ? { said } : {}), model, next, scenario: scenario.title,
     ...(bant ? { bant } : {}),
   };
 }

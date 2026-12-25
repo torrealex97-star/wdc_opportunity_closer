@@ -1,3 +1,8 @@
+## Repetir solo el momento que falló — 2026-12-25
+
+- El feedback enseña una frase, cómo podría sonar y «Repetir desde aquí»; ficha en `docs/diseno/cambios/lote-5-momento.md`.
+- **Aprendizaje**: antes de sumar un botón principal se cuenta cuántos hay a la vista; la prueba exige uno solo.
+
 ## La voz no depende de voces que caducan — 2026-12-25
 
 - **Hallazgo** (*inspected*, documentación de ElevenLabs): las voces «Default» caducan el 31-12-2026 y la cuenta gratuita no puede usar por API las de la biblioteca, que son las de España. Eran nuestra reserva y la voz de la ficha del agente.

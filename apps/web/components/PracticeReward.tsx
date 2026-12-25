@@ -22,7 +22,7 @@ export function Cast({ scenarios, stats, onPick }: { scenarios: PracticeScenario
 }
 
 // Al terminar: qué ha ganado (diferencia real antes/después de guardar) y qué hacer ahora. Sin sesión no hay cifras, solo el paso.
-export default function PracticeReward({ scenario, score, before, after, move, onRepeat }: { scenario: PracticeScenario; score: number | null; before: PracticeStats | null; after: PracticeStats | null; move: NextMove; onRepeat: () => void }) {
+export default function PracticeReward({ scenario, score, before, after, move, onRepeat, moment = false }: { scenario: PracticeScenario; score: number | null; before: PracticeStats | null; after: PracticeStats | null; move: NextMove; onRepeat: () => void; /** Debajo se ofrece repetir solo el momento flojo: aquí no se repite el botón. */ moment?: boolean }) {
   const old = before?.best[scenario.id], best = after?.best[scenario.id], name = scenario.persona.name;
   const earned = before?.xp != null && after?.xp != null ? after.xp - before.xp : 0, star = best === undefined ? null : toNextStar(best);
   const title = best === undefined || !before ? 'Práctica hecha' : old === undefined ? `Ya conoces a ${name}` : best > old ? `Tu mejor nota con ${name}: ${best}` : `Una práctica más con ${name}`;
@@ -32,6 +32,6 @@ export default function PracticeReward({ scenario, score, before, after, move, o
     <PersonaFace persona={scenario.persona} size="xl" />
     <div role="status"><h2>{title}</h2>{best !== undefined && <Stars count={stars(best)} />}
       <p>{[earned > 0 && `+${earned} puntos`, best !== undefined && old !== undefined && best > old && `antes, ${old}`, star !== null && score !== null && `con ${star} ganas otra estrella`, after?.week && (after.week.done >= after.week.target ? 'semana de práctica cumplida' : `${after.week.done} de ${after.week.target} prácticas esta semana`)].filter(Boolean).join(' · ')}</p></div>
-    <div className="reward-next">{move.first === 'repeat' ? [repeat, apply] : [apply, repeat]}</div>
+    <div className="reward-next">{moment ? apply : move.first === 'repeat' ? [repeat, apply] : [apply, repeat]}</div>
   </section>;
 }
