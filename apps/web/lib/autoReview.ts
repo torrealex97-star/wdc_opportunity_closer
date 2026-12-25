@@ -157,6 +157,11 @@ export async function runAutoReview(deps: AutoDeps = {}): Promise<AutoSummary> {
   if (remaining <= 0) return summary;
 
   const now = new Date().toISOString();
+  // Una oferta se vuelve a guardar cada vez que una fuente la ve y su puntuación puede subir. Lo que las reglas retiraron por pocos
+  // puntos y ya llega al mínimo vuelve a borrador y se juzga en esta pasada; lo que retiró una persona no se toca.
+  await serviceRest(`external_offers?org_id=eq.${ORG}&editorial_status=eq.withdrawn&reviewed_by=eq.auto-retira&auto_review->>why=eq.score_bajo&score=gte.${MIN_SCORE}&expires_at=gt.${encodeURIComponent(now)}`, {
+    method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ editorial_status: 'draft' }),
+  }).catch(() => null);
   // Solo borradores vivos, por puntuación: si hay más que tope, entran las mejores y el resto espera a mañana.
   const limit = REVIEW_WINDOW;
   const base = `external_offers?org_id=eq.${ORG}&editorial_status=eq.draft&expires_at=gt.${encodeURIComponent(now)}&select=id,title,company,description,location,salary,role,score,spain,verified_result,market,market_basis,red_flags,url,posted_at`;

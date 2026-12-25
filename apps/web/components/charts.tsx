@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import { int, usd } from '../lib/fmt';
 import { DIMS, hasFilters, type DimKey, type Filters } from '../lib/insights';
 
@@ -30,6 +31,11 @@ export function Panel({ title, legend, wide, testId, children }: { title: string
   return <section className={wide ? 'pn-panel is-wide' : 'pn-panel'} data-testid={testId}><header><h2>{title}</h2>{legend}</header>{children}</section>;
 }
 export const Legend = ({ items }: { items: string[] }) => <span className="pn-legend">{items.map((item, i) => <span key={item}><i className={`pn-c${i}`} />{item}</span>)}</span>;
+/** Bloque secundario plegado: su contenido no se monta (ni pide datos) hasta abrirlo. */
+export function Fold({ title, sub, onOpen, children }: { title: string; sub: string; onOpen?: () => void; children: Node }) {
+  const [seen, setSeen] = useState(false);
+  return <details onToggle={e => { if (e.currentTarget.open && !seen) { setSeen(true); onOpen?.(); } }}><summary>{title}<small>{sub}</small></summary>{seen && <div>{children}</div>}</details>;
+}
 export const Note = ({ children }: { children: Node }) => <p className="pn-note">{children}</p>;
 
 /** Barras verticales, una o dos series apiladas. `rows[].tip` es lo que se lee al pasar, tocar o con el teclado. */

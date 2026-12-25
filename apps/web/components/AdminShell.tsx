@@ -8,7 +8,8 @@ import ApifyTab from './ApifyTab';
 import ApisTab from './ApisTab';
 import VoicePanel from './VoicePanel';
 import CatalogTab from './CatalogTab';
-import ExternalTab from './ExternalTab';
+import { Fold } from './charts';
+import RulesTab from './RulesTab';
 import InboxTab from './InboxTab';
 import QuickReview from './QuickReview';
 import StudentsTab from './StudentsTab';
@@ -133,11 +134,6 @@ function SourcesTab({ onSessionLost, onOpenApis, owner, go }: { onSessionLost: (
 }
 
 /** Bloque plegado que no carga nada hasta que se abre por primera vez. */
-function Fold({ title, sub, onOpen, children }: { title: string; sub: string; onOpen: () => void; children: React.ReactNode }) {
-  const [seen, setSeen] = useState(false);
-  return <details onToggle={e => { if (e.currentTarget.open && !seen) { setSeen(true); onOpen(); } }}><summary>{title}<small>{sub}</small></summary>{seen && <div>{children}</div>}</details>;
-}
-
 type Row = { email: string; role: 'owner' | 'admin'; invited_by: string | null; created_at: string };
 function UsersTab({ me, onSessionLost }: { me: Me; onSessionLost: () => void }) {
   const [users, setUsers] = useState<Row[]>([]);
@@ -305,7 +301,7 @@ export default function AdminShell() {
   if (state === 'unconfigured') return <div className="auth-wrap"><div className="auth-card"><Brand /><h1>Acceso sin configurar</h1><p>Faltan las variables de Supabase (URL, clave pública y service role) en el servidor de este despliegue.</p></div></div>;
   if (state === 'out' || !me) return <Login onLogin={m => { setMe(m); setState('in'); }} />;
   const current = TABS.find(t => t.id === tab)!;
-  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies';
+  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies' || tab === 'external';
   return <div className="shell" data-surface="admin" data-tab={tab}>
     <aside className="sidebar">
       <Brand />
@@ -348,7 +344,7 @@ export default function AdminShell() {
           view={tab === 'quick' ? 'bloque' : tab === 'review' ? 'motor' : 'externas'}
           go={view => go(view === 'bloque' ? 'quick' : view === 'motor' ? 'review' : 'inbox')}
           owner={me.role === 'owner'} onSessionLost={lost} />}
-        {tab === 'external' && <ExternalTab owner={me.role === 'owner'} onSessionLost={lost} />}
+        {tab === 'external' && <RulesTab owner={me.role === 'owner'} onSessionLost={lost} go={go} />}
         {tab === 'apify' && <ApifyTab owner={me.role === 'owner'} onSessionLost={lost} goApis={() => go('apis')} />}
         {tab === 'catalog' && <CatalogTab onSessionLost={lost} />}
         {tab === 'engine' && <SourcesEngine onSessionLost={lost} go={go} />}

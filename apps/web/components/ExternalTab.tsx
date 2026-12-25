@@ -6,13 +6,7 @@ import { ROLE_LABELS, type RoleFamily } from '../lib/vocabulary';
 
 // Fuentes externas a escala: miles de ofertas filtradas, ordenadas por puntuación y paginadas en el servidor.
 // Llegan como borradores; una alumna solo ve lo que apruebes y que además cumple las reglas básicas de la vista.
-import MetricsPanel from './MetricsPanel';
-import FunnelPanel from './FunnelPanel';
 import { NICHE_LABELS, PAY_LABELS, type OfferTags } from '../lib/offerTags';
-import AiAgreement from './AiAgreement';
-import AiModeSwitch from './AiModeSwitch';
-import RuleAuditList from './RuleAuditList';
-import SourceIdeas from './SourceIdeas';
 import { REVIEW_HINT, whyText } from '../lib/reviewReasons';
 import { OFFER_STATES, offerStateLabel } from '../lib/offerStates';
 type Offer = { id: string; source: string; title: string; company: string | null; location: string | null; url: string; salary: string | null; posted_at: string | null; first_seen_at: string; editorial_status: string; verified_result: string | null; role: string | null; spain: boolean | null; score: number; also_seen: string[]; ai_review?: AiReview | null; auto_review?: { why?: string; decision?: string; rule?: string; at?: string } | null; risk?: { level: 'WARNING' | 'BLOCKED'; flags: string[] } | null; tags?: OfferTags };
@@ -166,7 +160,6 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
   const counts = data?.counts ?? null;
   const sourcesKnown = !data || data.sources !== null;
   return <section aria-label="Fuentes externas">
-    {!embedded && <p className="card-meta" style={{ marginTop: 0, marginBottom: 20, maxWidth: 780 }}>Cada fuente entra por su vía: APIs con clave, feed o conector del motor, Google Jobs, JobSpy y Apify solo donde no hay API. Todo entra como borrador y enlaza al anuncio original; abre «Cómo conectarla» en el catálogo para ver requisitos y alternativas.</p>}
     {error && <div className="alert error" role="alert"><span>{error}</span></div>}
     {notice && <div className="auth-note" role="status" style={{ marginBottom: 16 }}>{notice}</div>}
     <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
@@ -184,12 +177,6 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
       })}
     </div>}
     {!embedded && <>
-    <MetricsPanel onSessionLost={onSessionLost} />
-    <FunnelPanel onSessionLost={onSessionLost} />
-    <AiModeSwitch onSessionLost={onSessionLost} />
-    <AiAgreement onSessionLost={onSessionLost} />
-    <RuleAuditList onSessionLost={onSessionLost} />
-    <SourceIdeas />
     <div className="table-wrap" style={{ marginBottom: 20 }}><table className="data-table">
       <thead><tr><th>Fuente</th><th>Vía</th><th>Estado</th><th className="num">Activas</th><th className="num">Aprobadas</th><th>Última vez</th><th /></tr></thead>
       <tbody>{KNOWN.map(([code, name, via]) => { const st = data?.sources?.find(x => x.source === code); const off = data?.paused.includes(code); return <tr key={code}>
@@ -234,7 +221,7 @@ export default function ExternalTab({ owner, onSessionLost, embedded = false }: 
     </div>
     {busy && !data ? <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando…</p> : !rows.length ? <div className="empty"><h3>No hay ofertas externas con estos filtros.</h3><p className="card-meta">Guarda una clave en APIs, lanza una recogida o relaja los filtros.</p></div> : <>
       <div className="table-wrap"><table className="data-table">
-        <thead><tr><th style={{ width: 36 }}><input type="checkbox" aria-label="Seleccionar todas las visibles" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map(r => r.id)))} /></th><th className="num">Punt.</th><th>Oferta</th><th>Perfil</th><th>Ubicación</th><th>Origen</th><th>Motivo</th><th>Revisor IA</th><th>Vigencia</th><th /></tr></thead>
+        <thead><tr><th style={{ width: 36 }}><input type="checkbox" aria-label="Seleccionar todas las visibles" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map(r => r.id)))} /></th><th className="num">Punt.</th><th>Oferta</th><th>Perfil</th><th>Ubicación</th><th>Motivo</th><th>Origen</th><th>Revisor IA</th><th>Vigencia</th><th /></tr></thead>
         <tbody>{rows.map(r => <tr key={r.id}>
           <td><input type="checkbox" aria-label={`Seleccionar ${r.title}`} checked={picked.has(r.id)} onChange={() => setPicked(old => { const n = new Set(old); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} /></td>
           <td className="num"><span className={tone(r.score)}>{r.score}</span></td>

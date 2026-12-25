@@ -1,6 +1,6 @@
 # Propuesta: acceso de alumnas según su pago en Scalix (2026-12-25, reglas aprobadas)
 
-Pedido por el propietario. **Construido y sin encender**: detalle en `docs/diseno/cambios/accesos-scalix.md`. Aplicar la migración `20261226_access_sync.sql`, conectar y encender necesitan su sí.
+Pedido por el propietario. **Construido y sin encender**: detalle en `docs/diseno/cambios/accesos-scalix.md`. La migración `20261226_access_sync.sql` se aplicó el 2026-12-25 con su sí. Conectar y encender lo hace él.
 
 - **Vía:** una dirección de solo lectura en Scalix, limitada a la subcuenta de WDC y con clave propia. El MCP es para asistentes: depende de la sesión de una persona. Este repo no usa la base ni las claves de Scalix.
 - **Qué viaja:** email, estado (al día, impago, devuelta, cancelada, contracargo) y días de retraso. Ni importes ni teléfonos.
