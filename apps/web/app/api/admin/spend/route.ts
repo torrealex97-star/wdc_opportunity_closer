@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { jsonObject } from '../../../../lib/jsonBody';
-import { apifyToken, monthSpent } from '../../../../lib/apify';
+import { apifyToken, mainSpent } from '../../../../lib/apify';
 import { listConnections } from '../../../../lib/integrations';
 import { readBudget } from '../../../../lib/paidBudget';
 import { isMetered, setProviderCap, spendOverview } from '../../../../lib/providerCaps';
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
   const { auth, error } = await gate(request, false);
   if (error) return error;
   const [overview, connections, apifySpent, apifyBudget, token] = await Promise.all([
-    spendOverview(), listConnections(), monthSpent(), readBudget(), apifyToken(),
+    spendOverview(), listConnections(), mainSpent(), readBudget(), apifyToken(),
   ]);
   const keys = new Set((connections ?? []).map(row => row.provider));
   return reply(auth!, {

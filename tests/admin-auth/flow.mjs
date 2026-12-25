@@ -891,6 +891,46 @@ await step('Apify sencillo: portales con buscadores de repuesto (arranque fallid
   k = await cron(); assert.equal(state.apifyCalls.length, afterFirst, 'una búsqueda diaria por portal: la segunda pasada no lanza nada');
   state.apifyFailActors = new Set(); state.apifyItems = []; state.waterfallRow = null;
 });
+await step('Cuentas de Apify: cada portal gasta de la suya, con su tope; sin saldo, en pausa o sin lectura no salta a otra; se recoge con la que pagó', async () => {
+  const api = (body, method = 'POST') => call('/api/admin/apify-accounts', { method, ...(body ? { body } : {}) }), view = async () => (await call('/api/admin/apify-accounts')).json;
+  const search = () => call('/api/admin/apify', { method: 'POST', body: { action: 'search_now', portal: 'linkedin', test: true } });
+  const saved = { runs: state.apifyRuns, status: state.apifyStatus, items: state.apifyItems, actors: [...state.apifyActors] }; state.apifyRuns = [];
+  try {
+    assert.equal((await call('/api/admin/apify-accounts', { cookies: false })).status, 401);
+    // Sin la migración: solo la principal, y buscar sigue igual que siempre.
+    state.apifyAccountsMissing = true; assert.equal((await view()).ready, false); assert.equal((await api({ name: 'Otra', secret: 'second-key-A1', monthly_usd: 5 })).status, 503);
+    assert.equal((await search()).status, 202); assert.equal(state.apifyCalls.at(-1).auth, 'good-key-1234'); assert.equal('account_id' in state.apifyRuns[0], false, 'no escribe una columna que aún no existe');
+    state.apifyAccountsMissing = false; state.apifyRuns = [];
+    // Alta: clave comprobada con Apify, sin repetir cuenta, y la clave nunca vuelve al navegador.
+    assert.equal((await api({ name: 'Mala', secret: 'clave-mala-123', monthly_usd: 5 })).status, 422); assert.equal((await api({ name: 'Sin tope', secret: 'second-key-A1', monthly_usd: 0 })).status, 422);
+    assert.equal((await api({ name: 'Principal', secret: 'good-key-1234', monthly_usd: 5 })).status, 409, 'la principal no se añade dos veces');
+    assert.equal((await api({ name: 'Agencia', secret: 'second-key-A1', monthly_usd: 5 })).status, 201); assert.equal((await api({ name: 'Repetida', secret: 'second-key-A2', monthly_usd: 5 })).status, 409, 'misma cuenta con otra clave');
+    for (const key of ['B', 'C', 'D']) assert.equal((await api({ name: `Cuenta ${key}`, secret: `second-key-${key}1`, monthly_usd: 5 })).status, 201);
+    let v = await view(); assert.equal(v.accounts.length, 4); assert.doesNotMatch(JSON.stringify(v), /second-key|good-key|cipher/); assert.ok(!state.apifyAccounts.some(a => a.secret_ciphertext.includes('second-key')), 'cifrada en la base');
+    const id = v.accounts[0].id, assign = account => api({ action: 'assign', portal: 'linkedin', account });
+    const owner = jar; jar = {}; await call('/api/admin/session', { method: 'POST', body: { email: 'adm@test.dev', password: 'Admin-pass-12345' } });
+    assert.equal((await call('/api/admin/apify-accounts')).status, 200); assert.equal((await assign(id)).status, 403); assert.equal((await api({ name: 'No', secret: 'second-key-Z1', monthly_usd: 5 })).status, 403); jar = owner;
+    assert.equal((await assign(id)).status, 200); v = await view(); assert.equal(v.portals.find(p => p.id === 'linkedin').account, id); assert.equal(v.portals.find(p => p.id === 'infojobs').account, null);
+    // La principal en su tope no frena al portal que gasta de otra cuenta, y sus gastos no se mezclan.
+    const main = { id: crypto.randomUUID(), actor_id: 'x', run_id: 'MAIN1', status: 'SUCCEEDED', started_at: new Date().toISOString(), finished_at: new Date().toISOString(), harvested: 1, cost_usd: 5 }; state.apifyRuns = [main];
+    assert.equal((await search()).status, 202); assert.equal(state.apifyCalls.at(-1).auth, 'second-key-A1'); const run = state.apifyRuns.find(r => r.account_id === id); assert.ok(run);
+    v = await view(); assert.equal(v.main.spent_usd, 5); assert.equal(v.accounts[0].spent_usd, 1, 'reserva de la que está en marcha'); assert.equal((await call('/api/admin/apify')).json.budget.spent, 5);
+    assert.equal((await call(`/api/admin/apify-accounts?id=${id}`, { method: 'DELETE' })).status, 409, 'con una búsqueda en marcha no se borra');
+    // Cambia de cuenta a mitad: lo lanzado se recoge con la clave que lo pagó.
+    assert.equal((await assign(null)).status, 200); state.apifyStatus = 'SUCCEEDED'; state.apifyItems = []; const secret = state.apifyAccounts[0].secret_ciphertext;
+    state.apifyAccounts[0].secret_ciphertext = 'rota'; await call('/api/admin/apify', { method: 'POST', body: { action: 'harvest' } }); assert.equal(run.finished_at ?? null, null, 'no se recoge con la clave de otra cuenta');
+    state.apifyAccounts[0].secret_ciphertext = secret; await call('/api/admin/apify', { method: 'POST', body: { action: 'harvest' } }); assert.ok(run.finished_at); assert.equal(run.cost_usd, 0.07);
+    // Tope, pausa y lectura caída: se espera y se dice; no se usa otra cuenta.
+    state.apifyRuns = []; assert.equal((await assign(id)).status, 200); const calls = state.apifyCalls.length;
+    state.apifyRuns = [{ ...main, run_id: 'EXTRA1', account_id: id }]; let r = await search(); assert.ok(r.status >= 400); assert.match(r.json.detail, /«Agencia»/);
+    state.apifyRuns = []; assert.equal((await api({ id, enabled: false })).status, 200); r = await search(); assert.match(r.json.detail, /en pausa/); assert.equal((await api({ id, enabled: true })).status, 200);
+    state.apifyAccountsDown = true; r = await search(); assert.ok(r.status >= 400); assert.equal((await call('/api/admin/apify-accounts')).status, 503); state.apifyAccountsDown = false;
+    assert.equal(state.apifyCalls.length, calls, 'ninguna búsqueda salió por otra cuenta');
+    // Borrar devuelve el portal a la principal y no le pasa el gasto antiguo.
+    state.apifyRuns = [{ ...main, run_id: 'EXTRA2', account_id: id }]; assert.equal((await call(`/api/admin/apify-accounts?id=${id}`, { method: 'DELETE' })).status, 200);
+    v = await view(); assert.equal(v.accounts.length, 3); assert.equal(v.portals.find(p => p.id === 'linkedin').account, null); assert.equal(v.main.spent_usd, 0);
+  } finally { state.apifyRuns = saved.runs; state.apifyStatus = saved.status; state.apifyItems = saved.items; state.apifyActors = saved.actors; state.apifyAccounts = []; state.apifyAccountSources = new Map(); state.apifyAccountsMissing = state.apifyAccountsDown = false; }
+});
 await step('Apify: buscadores de repuesto desde la tienda — se validan con metadatos públicos y solo el propietario añade, retira o reactiva', async () => {
   const savedActors = state.apifyActors; state.apifyActors = []; state.storeDown = false; state.storeFailExact = null;
   const isInactive = id => state.apifyActors.find(a => a.id === id)?.status === 'inactive';

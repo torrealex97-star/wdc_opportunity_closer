@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, publicBaseUrl, withCookies } from '../../../../lib/adminAuth';
 import { jsonObject } from '../../../../lib/jsonBody';
-import { ACTOR_RE, apifyToken, fetchSchema, harvestPending, listActors, listRuns, monthSpent, PRESETS } from '../../../../lib/apify';
+import { ACTOR_RE, apifyToken, fetchSchema, harvestPending, listActors, listRuns, mainSpent, PRESETS } from '../../../../lib/apify';
 import { readBudget, writeBudget } from '../../../../lib/paidBudget';
 import { approvedBySource, ORG, SOURCE_RE } from '../../../../lib/external';
 import { startRun } from '../../../../lib/apify';
@@ -30,7 +30,7 @@ const int = (v: unknown, min: number, max: number, d: number) => { const n = Mat
 export async function GET(request: NextRequest) {
   const { auth, error } = await gate(request, false);
   if (error) return error;
-  const [actors, runs, spent, token, budget] = await Promise.all([listActors(), listRuns(), monthSpent(), apifyToken(), readBudget()]);
+  const [actors, runs, spent, token, budget] = await Promise.all([listActors(), listRuns(), mainSpent(), apifyToken(), readBudget()]);
   if (!actors || !runs) return Response.json({ detail: 'No se pudo leer los actores.' }, { status: 503 });
   // El límite que manda es el guardado por el propietario; `source` y `error` declaran de dónde sale (y si el
   // control del panel aún no está activo, p. ej. migración sin aplicar) para que el panel no finja que manda.

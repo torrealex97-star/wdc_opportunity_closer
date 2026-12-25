@@ -1,3 +1,11 @@
+## Varias cuentas de Apify — 2026-12-25
+
+- **Petición del propietario**: «asegúrate que pueda añadir todas las cuentas de apify que quiera». Detalle en `docs/diseno/cambios/cuentas-apify.md`.
+- **Cambios** (*tested*): `lib/apifyAccounts.ts`, `/api/admin/apify-accounts`, `ApifyAccounts.tsx`; `startRun`, la recogida y el reparto diario usan la cuenta de cada portal; el tope guardado se compara solo con el gasto de la principal.
+- **Migración** `20261225_apify_accounts.sql` (*tested* en un Postgres 16 local, con `tests/db/apify_accounts.sql`): **sin aplicar en la base real**, espera el sí del propietario. Sin ella todo sigue como antes.
+- **Pruebas** (*tested*, servicios simulados): `flow.mjs` 69/69, `ui.mjs` 34/34, `interactive.mjs` 18/18, pruebas sueltas, tipos, build y diseño.
+- **Límites**: sin probar con una segunda cuenta real. Apify prohíbe varias cuentas personales sin su autorización (condiciones, 4.3).
+
 ## Rediseño, lote 3: Panel de fuentes — 2026-12-25
 
 - **Petición del propietario**: «Ahora sí avanza con todo». Detalle y reglas de decisión en `docs/diseno/cambios/lote-3-panel-de-fuentes.md`.

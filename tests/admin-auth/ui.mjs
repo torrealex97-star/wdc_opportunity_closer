@@ -521,7 +521,7 @@ await step('Tabla maestra de fuentes: estado, causa, dueño, coste por cualifica
 });
 await step('Apify: añadir el actor, guardar la clave, lanzar y recoger resultados con coste y presupuesto', async () => {
   await openTab(page, 'apify'); await page.getByRole('heading', { name: 'Buscar ofertas.' }).waitFor();
-  await page.getByText(/falta conectar tu cuenta de Apify/).waitFor(); await page.getByText('0,00 US$ de 5,00 US$').waitFor();
+  await page.getByText(/falta conectar tu cuenta de Apify/).waitFor(); await page.getByRole('heading', { name: '0,00 US$ de 5,00 US$' }).waitFor();
   await page.getByTestId('apify-advanced').locator('summary').click(); // las opciones avanzadas empiezan cerradas
   await page.getByRole('button', { name: 'Usar este actor' }).click();
   assert.equal(await page.getByLabel('Actor de Apify').inputValue(), 'aakash19/jobspy'); assert.equal(await page.getByLabel('Código de la fuente').inputValue(), 'apify-jobspy');
@@ -539,6 +539,16 @@ await step('Apify: añadir el actor, guardar la clave, lanzar y recoger resultad
   await page.getByText('Terminada').first().waitFor(); await page.getByText('0,070 US$').waitFor();
   assert.equal([...state.external.values()].filter(o => o.source === 'apify-jobspy').length, 3);
   await page.getByText('1,07 US$ de 5,00 US$').waitFor().catch(() => {}); // 0,07 gastados (+ nada en curso)
+});
+await step('Cuentas de Apify: el propietario añade otra cuenta, le asigna un portal y ve el tope de cada una', async () => {
+  await openTab(page, 'apify'); const box = page.getByTestId('apify-accounts'); await box.getByText('Principal').first().waitFor();
+  await box.getByRole('button', { name: 'Añadir cuenta' }).click(); await box.getByLabel('Nombre').fill('Agencia'); await box.getByLabel('Clave de Apify').fill('second-key-U1'); await box.getByRole('button', { name: 'Guardar' }).click();
+  const row = box.locator('li[data-account="Agencia"]'); await row.getByText('de 5,00 US$ este mes').waitFor(); assert.doesNotMatch(await box.innerText(), /second-key/);
+  await box.getByLabel('Añadir portal a Agencia').selectOption({ label: 'InfoJobs' }); await box.getByText('InfoJobs usa ahora la cuenta «Agencia».').waitFor(); assert.equal(state.apifyAccountSources.size, 1);
+  await box.getByRole('button', { name: 'Devolver InfoJobs a la principal' }).click(); await box.getByText('InfoJobs usa ahora la cuenta principal.').waitFor(); assert.equal(state.apifyAccountSources.size, 0); await box.getByLabel('Añadir portal a Agencia').selectOption({ label: 'InfoJobs' }); await row.getByText('InfoJobs', { exact: true }).first().waitFor();
+  await row.getByRole('button', { name: 'Pausar' }).click(); await row.getByText(/En pausa/).waitFor();
+  await row.getByRole('button', { name: 'Borrar' }).click(); await row.waitFor({ state: 'detached' }); assert.equal(state.apifyAccountSources.size, 0, 'su portal vuelve a la principal');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 await step('Búsqueda automática (modo sencillo): portales en lenguaje llano, prueba de 10 ofertas y repuesto visible', async () => {
   await openTab(page, 'apify'); await page.getByRole('heading', { name: 'Buscar ofertas.' }).waitFor();

@@ -4,6 +4,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { timeLeft, MIN_STEP_MS } from './cronBudget';
 import { countExact, ingest, MAX_CANDIDATES, ORG, type Candidate } from './external';
 import { getSecret } from './integrations';
+import { accountOf, accountToken, listAccounts } from './apifyAccounts';
 import { budgetLimitUsd } from './paidBudget';
 import { usd } from './fmt';
 import { pagedRest, serviceRest } from './supabaseAuth';
@@ -20,7 +21,7 @@ export const MONTHLY_BUDGET_USD = () => Number(process.env.APIFY_MONTHLY_BUDGET_
 const RESERVE_USD = 1; // lo que se reserva por ejecución en curso hasta conocer su coste real
 
 export type ActorRow = { id: string; label: string; actor: string; source: string; /** `inactive` = retirado de la cascada (a mano o por fallos repetidos); cualquier otro valor está en uso. */ status?: string; input_template: Record<string, unknown> | null; max_items: number; memory_mb: number; timeout_s: number; schedule_daily: boolean; created_by: string; created_at: string };
-export type RunRow = { id: string; actor_id: string; run_id: string; dataset_id: string | null; status: string; started_at: string; finished_at: string | null; items_total: number | null; harvested: number; cost_usd: number | null; error: string | null; started_by?: string; /** Memoria de búsqueda (migración 20261129): término, ventana de fechas y ofertas nuevas; null = desconocido. */ query?: string | null; window_hours?: number | null; items_new?: number | null };
+export type RunRow = { id: string; actor_id: string; run_id: string; dataset_id: string | null; status: string; started_at: string; finished_at: string | null; items_total: number | null; harvested: number; cost_usd: number | null; error: string | null; started_by?: string; /** Memoria de búsqueda (migración 20261129): término, ventana de fechas y ofertas nuevas; null = desconocido. */ query?: string | null; window_hours?: number | null; items_new?: number | null; /** Cuenta de Apify que la paga; null o ausente = la principal. */ account_id?: string | null };
 export const PRESETS = [{ label: 'JobSpy (Indeed, LinkedIn, Glassdoor…)', actor: 'aakash19/jobspy', source: 'apify-jobspy' }];
 export const ACTOR_RE = /^[A-Za-z0-9._-]+[/~][A-Za-z0-9._-]+$/;
 const actorPath = (actor: string) => actor.replace('/', '~');
@@ -162,14 +163,21 @@ export function windowsFor(template: unknown): readonly number[] {
 
 // ---- presupuesto ----
 // null = no se pudo leer el gasto. Quien lanza una ejecución de pago debe tratarlo como «no se sabe» y NO lanzar.
-export async function monthSpent(): Promise<number | null> {
+/** Gasto de Apify del mes. Sin `account`, el de todas las cuentas juntas; con `null`, solo la principal; con un id, el de esa cuenta. */
+export async function monthSpent(account?: string | null): Promise<number | null> {
   const since = new Date(); since.setUTCDate(1); since.setUTCHours(0, 0, 0, 0);
   const page = await pagedRest<{ cost_usd: number | null; status: string }>(
-    `apify_runs?org_id=eq.${ORG}&started_at=gte.${encodeURIComponent(since.toISOString())}&select=cost_usd,status`, 'id.asc',
+    `apify_runs?org_id=eq.${ORG}&started_at=gte.${encodeURIComponent(since.toISOString())}${account === undefined ? '' : account === null ? '&account_id=is.null' : `&account_id=eq.${account}`}&select=cost_usd,status`, 'id.asc',
   ).catch(() => null);
   // Una lectura truncada no es el gasto total del mes: se trata como desconocida (no se autoriza gasto nuevo).
   if (!page || page.truncated) return null;
   return page.rows.reduce((sum, r) => sum + (r.cost_usd != null ? Number(r.cost_usd) : r.status === 'RUNNING' ? RESERVE_USD : 0), 0);
+}
+
+/** Gasto de la cuenta principal, que es el que se compara con el límite del mes guardado. Sin la tabla de cuentas, todo es suyo. */
+export async function mainSpent(): Promise<number | null> {
+  const accounts = await listAccounts();
+  return accounts ? monthSpent(accounts.ready ? null : undefined) : null;
 }
 
 export async function listActors(): Promise<ActorRow[] | null> {
@@ -208,11 +216,16 @@ export const inputExtrasFor = (actor: string): Record<string, unknown> => ({ ...
 
 export const RUN_CAP_USD = 2, TEST_CAP_USD = 0.5;
 export async function startRun(actor: ActorRow, by: string, publicBase: string, opts: { maxChargeUsd?: number; vars?: Partial<Vars>; /** Ventana de fechas pedida (h); solo se registra si la plantilla del actor la admite. */ window?: number } = {}): Promise<StartResult> {
-  const token = await apifyToken(); if (!token) return { ok: false, error: 'Guarda antes la clave de Apify en la pestaña APIs.' };
-  const [spent, runs] = await Promise.all([monthSpent(), listRuns(30)]);
+  const accounts = await listAccounts();
+  if (!accounts) return { ok: false, error: 'No se pudo leer la cuenta de Apify asignada a este portal; por seguridad no se lanza. Reintenta en un momento.' };
+  const account = accountOf(accounts, actor.source);
+  if (account && !account.enabled) return { ok: false, error: `La cuenta de Apify «${account.name}» está en pausa. Actívala o pasa el portal a otra cuenta.` };
+  const token = account ? await accountToken(account.id) : await apifyToken();
+  if (!token) return { ok: false, error: account ? `No se pudo leer la clave de la cuenta de Apify «${account.name}». Vuelve a pegarla.` : 'Guarda antes la clave de Apify en la pestaña APIs.' };
+  const [spent, runs] = await Promise.all([monthSpent(account ? account.id : accounts.ready ? null : undefined), listRuns(30)]);
   if (spent === null) return { ok: false, error: 'No se pudo leer el gasto del mes en Apify; por seguridad no se lanza la ejecución. Reintenta en un momento.' };
-  const limit = await budgetLimitUsd();
-  if (spent + RESERVE_USD > limit) return { ok: false, error: `Presupuesto mensual agotado (${usd(spent)} de ${usd(limit)}). Súbelo en Apify → «Límite de gasto del mes».` };
+  const limit = account ? account.monthly_usd : await budgetLimitUsd();
+  if (spent + RESERVE_USD > limit) return { ok: false, error: account ? `Presupuesto mensual agotado en la cuenta «${account.name}» (${usd(spent)} de ${usd(limit)}). Súbelo en Búsqueda automática → «Cuentas de Apify».` : `Presupuesto mensual agotado (${usd(spent)} de ${usd(limit)}). Súbelo en Apify → «Límite de gasto del mes».` };
   if (runs?.some(r => r.actor_id === actor.id && r.status === 'RUNNING' && Date.now() - Date.parse(r.started_at) < 2 * 3600 * 1000)) return { ok: false, error: 'Ya hay una ejecución en curso de este actor.' };
   const vars = varsFor(actor, { ...opts.vars, ...(opts.window ? { hours_old: opts.window } : {}) }); let input: Record<string, unknown>;
   // Fuentes que esperan direcciones (Facebook, Skool, Telegram): se leen las activas; sin tabla o sin respuesta, «sin direcciones».
@@ -239,9 +252,9 @@ export async function startRun(actor: ActorRow, by: string, publicBase: string, 
   // para recogerla a mano; nunca se devuelve éxito con una ejecución que la app no conoce (no se recogería ni contaría en el tope).
   // Memoria de búsqueda: el término pedido y, solo si la plantilla admite ventana, la ventana (si no, null = no se fijó).
   const windowApplied = opts.window && windowsFor(actor.input_template).includes(opts.window) ? opts.window : null;
-  const row = JSON.stringify({ org_id: ORG, actor_id: actor.id, run_id: run.id, dataset_id: run.defaultDatasetId ?? null, status: 'RUNNING', started_by: by, ...(opts.vars?.query ? { query: String(opts.vars.query).slice(0, 200) } : {}), ...(windowApplied ? { window_hours: windowApplied } : {}) });
+  const row = JSON.stringify({ org_id: ORG, actor_id: actor.id, run_id: run.id, dataset_id: run.defaultDatasetId ?? null, status: 'RUNNING', started_by: by, ...(account ? { account_id: account.id } : {}), ...(opts.vars?.query ? { query: String(opts.vars.query).slice(0, 200) } : {}), ...(windowApplied ? { window_hours: windowApplied } : {}) });
   // Segundo intento SIN las columnas de memoria: si la migración aún no está aplicada, una ejecución ya pagada se registra igual.
-  const plainRow = JSON.stringify({ org_id: ORG, actor_id: actor.id, run_id: run.id, dataset_id: run.defaultDatasetId ?? null, status: 'RUNNING', started_by: by });
+  const plainRow = JSON.stringify({ org_id: ORG, actor_id: actor.id, run_id: run.id, dataset_id: run.defaultDatasetId ?? null, status: 'RUNNING', started_by: by, ...(account ? { account_id: account.id } : {}) });
   for (let attempt = 0; attempt < 2; attempt++) {
     const saved = await serviceRest('apify_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: attempt === 0 ? row : plainRow }).catch(() => null);
     if (saved?.ok) return { ok: true, run_id: run.id };
@@ -298,7 +311,8 @@ export async function newOffersSince(source: string, since: string): Promise<num
 }
 
 export async function harvestRun(run: RunRow, actor: ActorRow, budgetMs = 40000): Promise<{ status: string; harvested: number; done: boolean; error?: string }> {
-  const token = await apifyToken(); if (!token) return { status: run.status, harvested: run.harvested, done: false, error: 'Sin clave de Apify.' };
+  // Se recoge con la cuenta que la pagó, aunque el portal haya cambiado de cuenta después.
+  const token = run.account_id ? await accountToken(run.account_id) : await apifyToken(); if (!token) return { status: run.status, harvested: run.harvested, done: false, error: 'Sin clave de Apify.' };
   const info = await api(`/v2/actor-runs/${run.run_id}`, token); if (!info.ok) return { status: run.status, harvested: run.harvested, done: false, error: `HTTP ${info.status}` };
   const data = (await info.json().catch(() => ({}))).data as { status?: string; statusMessage?: string; defaultDatasetId?: string; usageTotalUsd?: number } | undefined; const status = data?.status ?? run.status;
   const patch = async (body: Record<string, unknown>) => (await serviceRest(`apify_runs?run_id=eq.${encodeURIComponent(run.run_id)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(body) }).catch(() => null))?.ok === true;

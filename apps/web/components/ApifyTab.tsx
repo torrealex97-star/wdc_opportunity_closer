@@ -1,6 +1,7 @@
 'use client';
 import { dateTime as fmt, usd } from '../lib/fmt';
 import { useCallback, useEffect, useState } from 'react';
+import ApifyAccounts from './ApifyAccounts';
 import PortalActors from './PortalActors';
 import { CircleCheck, CircleDashed, CircleX, CloudDownload, LoaderCircle, Pencil, Play, Plus, RefreshCcw, Trash2, TriangleAlert } from 'lucide-react';
 
@@ -77,7 +78,7 @@ export default function ApifyTab({ owner, onSessionLost, goApis }: { owner: bool
       </ol>
       <button onClick={goApis}>Ir a pegar la clave</button></div>}
     {data && <article className="source-card" style={{ marginBottom: 20 }}>
-      <div className="card-head"><div><span className="eyebrow">GASTO DEL MES EN APIFY</span><h3 style={{ marginTop: 4 }}>{usd(data.budget.spent)} de {usd(data.budget.limit)}</h3>{data.budget.spent === null && <p className="card-meta" role="alert">No se pudo leer el gasto del mes: no se lanzará ninguna ejecución hasta poder comprobarlo.</p>}</div><span className={data.budget.spent === null ? 'status' : pct >= 90 ? 'status bad' : 'status'}>{data.budget.spent === null ? '—' : `${pct} %`}</span></div>
+      <div className="card-head"><div><span className="eyebrow">GASTO DEL MES EN TU CUENTA PRINCIPAL DE APIFY</span><h3 style={{ marginTop: 4 }}>{usd(data.budget.spent)} de {usd(data.budget.limit)}</h3>{data.budget.spent === null && <p className="card-meta" role="alert">No se pudo leer el gasto del mes: no se lanzará ninguna ejecución hasta poder comprobarlo.</p>}</div><span className={data.budget.spent === null ? 'status' : pct >= 90 ? 'status bad' : 'status'}>{data.budget.spent === null ? '—' : `${pct} %`}</span></div>
       <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Gasto del mes" style={{ height: 8, borderRadius: 99, background: 'var(--inset)', marginTop: 14, overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: pct >= 90 ? 'var(--warning)' : 'var(--accent)' }} /></div>
       <p className="card-meta">Se suma el coste real de cada ejecución terminada y se reserva 1 USD por cada una en curso. Al llegar al tope no se lanza ninguna más. Es un límite de esta app: ponlo también en Apify (Settings → Billing → límite de gasto).</p>
       <p className="card-meta">{limitOrigin}{data.budget.error ? ` ${data.budget.error}` : ''}</p>
@@ -91,6 +92,7 @@ export default function ApifyTab({ owner, onSessionLost, goApis }: { owner: bool
         ? `Se reparte entre los ${dailyCount} portales con búsqueda diaria: unos ${perPortal} USD por portal y mes, con un tope de ${usd(RUN_CAP)} por búsqueda. Van primero los que dan más ofertas aprobadas por dólar (lo recogido que no apruebas no justifica el gasto); si el mes no llega, la búsqueda se aplaza y la tarjeta del portal dice cuánto queda.`
         : 'En cuanto actives «Buscar cada día» en algún portal, el límite se reparte entre ellos por ofertas aprobadas por dólar.'}</p>
     </article>}
+    <ApifyAccounts owner={owner} onSessionLost={onSessionLost} />
     {data?.portals && <>
       <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}><h2 className="section-title" style={{ margin: 0 }}>Portales de empleo</h2>
         <button disabled={working !== '' || busy} onClick={() => void run('refresh', async () => { await post({ action: 'harvest' }); return 'Resultados actualizados.'; })}>{working === 'refresh' ? <LoaderCircle size={15} className="spin" /> : <RefreshCcw size={15} />} Actualizar resultados</button></div>

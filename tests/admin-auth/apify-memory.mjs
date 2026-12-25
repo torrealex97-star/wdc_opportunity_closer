@@ -15,6 +15,7 @@ const server = http.createServer((req, res) => {
     const send = (s, d, h = {}) => { res.writeHead(s, { 'content-type': 'application/json', ...h }); res.end(JSON.stringify(d)); };
     const path = url.pathname;
     if (path.endsWith('/integration_connections')) return send(200, [{ secret_ciphertext: globalThis.CIPHER }]);
+    if (path.includes('/apify_account')) return send(404, { code: 'PGRST205' }); // sin cuentas adicionales
     if (path.endsWith('/apify_actors')) return send(200, state.actors);
     if (path.endsWith('/budget_settings') || path.endsWith('/paid_budget')) return send(200, []);
     if (path.endsWith('/apify_runs')) {
