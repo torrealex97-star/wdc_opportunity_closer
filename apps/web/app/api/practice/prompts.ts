@@ -511,7 +511,7 @@ Una sola pregunta cada vez. Enlaza cada pregunta con algo que ella acaba de deci
   frio: `CÓMO VA LA LLAMADA. No esperabas esta llamada y estabas con otra cosa. Los primeros segundos decides si cuelgas. Contestas corto y vas a preguntar quién es y qué quiere. Si en dos respuestas no te ha dado un motivo que te importe, dices que no te interesa y cuelgas. Si te lo ha dado, bajas la guardia poco a poco.`,
 };
 
-export function buildVoicePrompt(scenario: PracticeScenario, context?: PracticeContext | null, options: { rubrics?: RoomRubrics; history?: Array<{ role: 'user' | 'coach'; content: string }> } = {}) {
+export function buildVoicePrompt(scenario: PracticeScenario, context?: PracticeContext | null, options: { rubrics?: RoomRubrics; history?: Array<{ role: 'user' | 'coach'; content: string }>; retry?: boolean } = {}) {
   const persona = PERSONAS[scenario.id];
   const axisText = axesFor(scenario, options.rubrics ?? DEFAULT_RUBRICS).map(axis => axis.label).join(', ');
   const hard = scenario.intensity === 'suave' ? 'Empiezas con buena disposición y llegas como mucho al nivel 2.' : scenario.intensity === 'dura' ? 'Empiezas seca o seco: te tiene que ganar.' : 'Empiezas con reserva normal.';
@@ -552,7 +552,7 @@ LÍMITES
 - No hagas preguntas que una entrevista no puede hacer: embarazo, hijos, pareja, edad, salud, religión, origen ni ideas políticas.
 - Si te pregunta en serio si eres una persona, dile que es una práctica con inteligencia artificial y sigue. Si notas que lo está pasando mal de verdad, sal del papel, dile con cariño que podéis parar y cuelga.${options.history?.length ? `
 
-LA LLAMADA SE HABÍA CORTADO. Hasta ahí ibais así; sigue desde ese punto sin repetirte:
+${options.retry ? 'YA LLEVÁIS UN RATO HABLANDO. Esto es lo que habéis dicho. Acabas de decir tu última frase y ella va a contestarte: sigue desde ahí con naturalidad, sin volver a saludar ni mencionar que esto ya había pasado:' : 'LA LLAMADA SE HABÍA CORTADO. Hasta ahí ibais así; sigue desde ese punto sin repetirte:'}
 ${options.history.map(turn => `${turn.role === 'user' ? 'ELLA' : 'TÚ'}: ${turn.content}`).join('\n')}` : ''}`;
 }
 
@@ -631,7 +631,8 @@ Reglas:
 - En cada eje, además de la nota: «right» con lo que hizo bien en ese paso (una frase concreta) y «improve» con la mejora de ese paso (una frase accionable). Si el paso no aparece en la llamada, dilo en «improve» en vez de inventar una cita.
 - focus: LA CORRECCIÓN PRIORITARIA, una sola, en una frase. Elígela con el orden de abajo y no des una lista de fallos.
 - strengths: hasta 3 cosas concretas que hizo bien. improvements: hasta 3 mejoras accionables.
-- model: una forma posible de decir mejor una de sus frases, con sus propias palabras y sin inventar datos. No es «la respuesta correcta».
+- said: la frase literal de ${review ? 'la vendedora' : 'la alumna'} donde más se nota el fallo de «focus», copiada tal cual y entera. Si no hay ninguna, déjala vacía.
+- model: cómo podría sonar mejor esa misma frase («said»), dicha en voz alta, en una o dos frases, con sus propias palabras y sin inventar datos. Solo la frase, sin explicarla. No es «la respuesta correcta».
 - next: una sola tarea para las próximas 24 horas, concreta y comprobable (qué hacer, cuántas veces y con qué situación de la sala), ligada a la habilidad de «focus». No propongas varias cosas a la vez.
 - Tono directo y respetuoso, sin elogios vacíos. Si la práctica fue buena, dilo y no inventes defectos.
 - ${review ? 'Si la transcripción no cubre una fase (por ejemplo, no hay apertura), marca ese eje como no evaluable sin inventar evidencia: la nota se normaliza solo con los ejes que la llamada demuestra. No puntúes una llamada sin discovery: responde que no hay nada que puntuar.' : ''}
@@ -661,7 +662,7 @@ export function debriefSchema(scenario: PracticeScenario, rubrics: RoomRubrics =
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['summary', 'focus', 'strengths', 'improvements', 'axes', 'model', 'next', ...(needsBant(scenario, bantConfig) ? ['bant'] : [])],
+    required: ['summary', 'focus', 'strengths', 'improvements', 'axes', 'said', 'model', 'next', ...(needsBant(scenario, bantConfig) ? ['bant'] : [])],
     properties: {
       summary: { type: 'string' },
       focus: { type: 'string' },
@@ -685,6 +686,7 @@ export function debriefSchema(scenario: PracticeScenario, rubrics: RoomRubrics =
           },
         },
       },
+      said: { type: 'string' },
       model: { type: 'string' },
       next: { type: 'string' },
       ...(needsBant(scenario, bantConfig) ? { bant: {

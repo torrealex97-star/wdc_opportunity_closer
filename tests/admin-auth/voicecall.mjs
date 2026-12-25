@@ -9,7 +9,7 @@ const SOUND = Buffer.alloc(16000 * 2 * 1).map((_, i) => i % 2 ? 0 : (i % 40)).to
 const DEBRIEF = { summary: 'Has explicado tu experiencia con un ejemplo concreto.', focus: 'Pide el siguiente paso antes de colgar.', strengths: ['Un ejemplo con cifra'], improvements: ['Cerrar con fecha'], axes: [{ id: 'a', label: 'Ejemplos', score: 72, note: '', quote: '' }], score: 72, signals: [], next: 'Repite el cierre.' };
 let passed = 0, failed = 0;
 
-async function room({ viewport = { width: 1280, height: 860 }, script, enabled = true, apps = [] }) {
+async function room({ viewport = { width: 1280, height: 860 }, script, enabled = true, apps = [], debrief = DEBRIEF }) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: SHOTS ? 2 : 1 }), page = await context.newPage();
   const sent = [], ended = [], debriefs = [], errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -19,7 +19,7 @@ async function room({ viewport = { width: 1280, height: 860 }, script, enabled =
   await page.route('**/api/student/progress?*', r => json(r, { progress: { axes: [], last_practice_at: null }, metrics: { mastery: [] } }));
   await page.route('**/api/student/voice/session', r => { const b = r.request().postDataJSON(); sent.push(b); return json(r, { signed_url: `wss://voz.test/llamada?n=${sent.length}`, overrides: { agent: { prompt: { prompt: 'x' }, language: 'es' }, tts: { voiceId: b.stock_voice ? 'serie' : 'propia' } }, max_seconds: 600, ticket: `t${sent.length}` }); });
   await page.route('**/api/student/voice/session/end', r => { ended.push(r.request().postDataJSON()); return json(r, { recorded_seconds: 5 }); });
-  await page.route('**/api/practice', r => { if (r.request().method() === 'GET') return json(r, { labels: {} }); debriefs.push(r.request().postDataJSON()); return json(r, { debrief: DEBRIEF }); });
+  await page.route('**/api/practice', r => { if (r.request().method() === 'GET') return json(r, { labels: {} }); debriefs.push(r.request().postDataJSON()); return json(r, { debrief }); });
   await page.routeWebSocket(/voz\.test/, ws => {
     const n = sent.length, say = m => ws.send(JSON.stringify(m)); let ev = 0;
     const agent = text => { ev++; say({ type: 'agent_response', agent_response_event: { agent_response: text, event_id: ev } }); say({ type: 'audio', audio_event: { audio_base_64: SOUND, event_id: ev } }); };
@@ -45,6 +45,16 @@ await step('la llamada se oye, cuelga el personaje y el feedback llega solo, con
   assert.equal(sent.length, 1); assert.equal(sent[0].stock_voice, false); assert.deepEqual(ended, [{ ticket: 't1', failed: false }]);
   assert.deepEqual(debriefs[0].messages.map(m => m.role), ['coach', 'user', 'coach', 'user']); assert.equal(debriefs[0].messages[0].content, 'Hola, gracias por venir.');
   assert.deepEqual(errors, []); await context.close();
+});
+await step('repetir un momento: vuelve a la frase del personaje, sin empezar de cero', async () => {
+  const { page, context, sent } = await room({ script: talk, debrief: { ...DEBRIEF, score: 48, focus: 'Di el dato antes que el adjetivo.', said: 'Subí el ticket medio un doce por ciento.', model: 'Entré con un ticket de 20 euros y lo dejé en 22,40.' } });
+  await openRoom(page); await page.getByTestId('next-call').getByRole('button', { name: /Empezar/ }).click(); await page.getByTestId('start-call').click();
+  const moment = page.getByTestId('retry-moment'); await moment.waitFor(); await shot(page, 'momento'); assert.equal(await page.locator('.practice-debrief button.primary:visible, .practice-debrief a.primary:visible').count(), 1, 'un solo botón principal'); await page.getByText('Ver mi nota y el detalle').click(); await page.getByText('Un ejemplo con cifra').waitFor(); await shot(page, 'momento-abierto');
+  await moment.getByText('«¿Y un ejemplo?»').waitFor(); await moment.getByText('«Subí el ticket medio un doce por ciento.»').waitFor();
+  await page.setViewportSize({ width: 390, height: 844 }); await shot(page, 'movil-momento');
+  const box = await moment.getByRole('button', { name: 'Repetir desde aquí' }).boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= 390, 'el botón cabe en el móvil');
+  await moment.getByRole('button', { name: 'Repetir desde aquí' }).click(); await page.getByText('Hola, gracias por venir.').waitFor();
+  assert.equal(sent.length, 2); assert.equal(sent[1].retry, true); assert.deepEqual(sent[1].history.map(m => m.content), ['Hola, gracias por venir.', 'Hola, vengo de hostelería.', '¿Y un ejemplo?']); await context.close();
 });
 await step('si la voz del personaje no abre la llamada, se intenta con otra sin que ella haga nada', async () => {
   const { page, context, sent, ended } = await room({ script: s => s.n === 1 ? s.close(3000, 'voice not available') : talk(s) });

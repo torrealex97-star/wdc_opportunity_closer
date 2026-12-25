@@ -1921,3 +1921,12 @@ main.is-screen .engine-alert,main.is-screen>.card-meta,.pn>.alert{margin:14px 24
 .practice{grid-template-columns:minmax(0,1fr)}
 .vr-next h2,.cast h2,.vr-offers h2{font-family:var(--font-display);font-weight:400}.cast h2,.vr-offers h2{font-size:28px}
 @media(max-width:700px){.practice-rooms{display:flex;flex-direction:row;flex-wrap:nowrap;overflow-x:auto}.practice-room-tab{flex:0 0 auto;width:auto}}
+/* Feedback: un momento, lo que dijo y cómo podría sonar */
+.mo{display:grid;gap:20px;padding:28px;border:1px solid var(--line);border-radius:var(--radius);background:var(--sheet)}
+.mo h2{font:400 28px/1.15 var(--font-display);max-width:30ch}
+.mo dl{display:grid;gap:14px;margin:0}.mo dl>div{display:grid;grid-template-columns:130px minmax(0,1fr);gap:16px;align-items:baseline}
+.mo dt{color:var(--secondary);font-size:var(--text-sm)}.mo dd{margin:0;line-height:1.55;overflow-wrap:anywhere}
+.mo .is-better{padding:16px;margin:0 -16px;background:var(--sage-soft);border-radius:12px}.mo .is-better dd{font-size:19px}
+.mo-go{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}.mo-go button{min-height:48px;padding:0 20px;display:inline-flex;align-items:center;justify-content:center;gap:9px}.mo-go p{color:var(--secondary);font-size:var(--text-sm)}
+@media(max-width:700px){.mo{padding:20px 18px}.mo h2{font-size:24px}.mo dl>div{grid-template-columns:minmax(0,1fr);gap:4px}.mo .is-better{margin:0 -8px;padding:14px 8px}.mo-go button{width:100%}}
+.mo-more>*+*{margin-top:22px}.mo-more>summary{min-height:52px;display:flex;align-items:center;gap:12px;cursor:pointer;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-weight:600}.mo-more>summary::-webkit-details-marker{display:none}.mo-more>summary::after{content:'+';margin-left:auto;font-size:20px;font-weight:400}.mo-more[open]>summary::after{content:'−'}.mo-more>summary small{color:var(--secondary);font-size:var(--text-sm);font-weight:400}

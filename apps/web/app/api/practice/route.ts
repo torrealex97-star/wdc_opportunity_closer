@@ -36,6 +36,8 @@ const MAX_TURN_CHARS = 800;
 // una alumna que escribía largo dejaba de poder enviar y tampoco podía pedir feedback
 // (la ruta valida el mismo tope en el debrief).
 const MAX_TOTAL_CHARS = 18000;
+// Hasta ocho criterios con nota, cita y mejora cada uno: con 900 el JSON podía llegar cortado y perderse todo el feedback.
+const FEEDBACK_TOKENS = 2000;
 const DAILY_TURNS = Number(process.env.PRACTICE_DAILY_TURNS || 400);
 const IP_DAILY_TURNS = 60;
 
@@ -101,7 +103,7 @@ export async function POST(request: NextRequest) {
         { role: 'user', content: `Tipo de llamada: ${callType.type === 'frio' ? 'llamada en frío (prospección)' : 'llamada de cierre con cita previa'}.\nTranscripción:\n${transcript}\n\nDevuelve el feedback con el esquema indicado.` },
       ],
       temperature: 0.3,
-      maxTokens: 1100,
+      maxTokens: FEEDBACK_TOKENS,
       schema: { name: 'call_review', schema: debriefSchema(scenario, criteria.rubrics, criteria.bant) },
     });
     if (!result.ok) return providerFailure(result.error, 'La evaluación de llamadas');
@@ -153,7 +155,7 @@ export async function POST(request: NextRequest) {
         { role: 'user', content: `Conversación:\n${transcript}\n\nDevuelve el feedback con el esquema indicado.` },
       ],
       temperature: 0.3,
-      maxTokens: 900,
+      maxTokens: FEEDBACK_TOKENS,
       schema: { name: 'practice_debrief', schema: debriefSchema(scenario, criteria.rubrics, criteria.bant) },
     });
     if (!result.ok) return providerFailure(result.error, 'La sala de práctica');

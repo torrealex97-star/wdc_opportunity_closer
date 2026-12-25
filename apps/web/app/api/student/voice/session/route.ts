@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
   const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return reply({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403);
-  const body = await jsonObject(request) as { scenario_id?: unknown; application_id?: unknown; include_profile?: unknown; history?: unknown; stock_voice?: unknown };
+  const body = await jsonObject(request) as { scenario_id?: unknown; application_id?: unknown; include_profile?: unknown; history?: unknown; retry?: unknown; stock_voice?: unknown };
   const scenario = typeof body.scenario_id === 'string' ? scenarioById(body.scenario_id) : null;
   if (!scenario) return reply({ detail: 'Situación no válida.' }, 422);
 
@@ -97,8 +97,10 @@ export async function POST(request: NextRequest) {
   }
 
   const history = readHistory(body.history), criteria = await loadPracticeConfig();
-  const prompt = buildVoicePrompt(scenario, context, { rubrics: criteria.rubrics, history });
-  const firstMessage = voiceOpening(scenario, context, history.length > 0);
+  // Repetir un momento: el personaje vuelve a decir su última frase y ella contesta otra vez.
+  const last = history.at(-1), retry = body.retry === true && last?.role === 'coach';
+  const prompt = buildVoicePrompt(scenario, context, { rubrics: criteria.rubrics, history, retry });
+  const firstMessage = retry ? last.content : voiceOpening(scenario, context, history.length > 0);
   // Manda la voz que eligió el propietario; si no, la del reparto. `stock_voice` es el segundo intento, cuando esa voz no abre la llamada.
   // Con la cuenta gratuita solo suena una voz «Default»: se usa directamente, sin perder un intento.
   const voiceId = onlyFree ?? (body.stock_voice === true ? reserveVoice(scenario.id).id : settings.voiceIds[scenario.id] ?? settings.defaultVoiceId ?? CAST[scenario.id]?.id);
