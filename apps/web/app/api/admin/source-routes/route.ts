@@ -14,7 +14,7 @@ import { fetchHtml } from '../../../../lib/providers/unlocker';
 import { runFeedStage } from '../../../../lib/brightdataFeedRun';
 import { isFeedSource } from '../../../../lib/providers/brightdataFeeds';
 import { PORTALS } from '../../../../lib/apifyCatalog';
-import { listActors, listRuns, monthSpent } from '../../../../lib/apify';
+import { listActors, listRuns, mainSpent } from '../../../../lib/apify';
 import { describeRun } from '../../../../lib/runOutcome';
 import { ORG as ORG_ID } from '../../../../lib/external';
 import { serviceRest } from '../../../../lib/supabaseAuth';
@@ -72,7 +72,7 @@ async function stateOf(rows: RunNote[] | null, caps: Record<MeteredProvider, Cap
     const used = spentOf(rows, provider);
     return used === null ? null : Math.max(0, caps[provider].usd - used);
   };
-  const [connections, brightdataSecret, apifyLimit, apifySpent] = await Promise.all([listConnections(), getSecret('brightdata'), readBudget().catch(() => null), monthSpent().catch(() => null)]);
+  const [connections, brightdataSecret, apifyLimit, apifySpent] = await Promise.all([listConnections(), getSecret('brightdata'), readBudget().catch(() => null), mainSpent().catch(() => null)]);
   const apifyLeft = apifyLimit && apifySpent !== null ? Math.max(0, apifyLimit.usd - apifySpent) : null;
   const keys = new Set((connections ?? []).map(row => row.provider));
   // Si la clave se guardó sola (el formato que da Bright Data), las zonas se descubren en la cuenta, gratis;
@@ -126,7 +126,7 @@ export async function GET(request: NextRequest) {
   // Apify no está en la lista de arriba (su límite y su gasto viven en sus propias tablas), pero el panel decide con este resumen
   // si su vía está lista: sin su saldo aquí, «Probar ruta» de Apify quedaba desactivada aunque el servidor la diera por lista.
   budget.apify = state.budget.apify ?? null;
-  spent.apify = await monthSpent().catch(() => null);
+  spent.apify = await mainSpent().catch(() => null);
   const configuredProxies = Boolean((process.env.JOBSPY_PROXIES ?? '').trim());
   return     reply(auth!, {
     budget, spent,

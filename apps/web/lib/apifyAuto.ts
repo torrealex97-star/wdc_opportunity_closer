@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { timeLeft, MIN_STEP_MS } from './cronBudget';
 import { usd as fmtUsd } from './fmt';
+import { accountOf, listAccounts } from './apifyAccounts';
 import { dailyApify, listActors, listRuns, monthSpent, RUN_CAP_USD, startRun, TEST_CAP_USD, windowsFor, listRunsFor, type ActorRow, type HarvestResult, type RunRow } from './apify';
 import { approvedBySource, ORG } from './external';
 import { approvedPerUsd, measuredCost, readBudget } from './paidBudget';
@@ -113,7 +114,7 @@ async function recordStartFailure(row: ActorRow, error: string, by: string) {
 export const PORTAL_PRIORITY: Record<string, number> = { infojobs: 1, elempleo: -1 };
 
 // Errores que NO dependen del buscador: probar otro no sirve (presupuesto, clave, ya hay una búsqueda, base de datos).
-const GLOBAL_STOP = /Presupuesto|gasto del mes|Guarda antes la clave|rechaz[oó] la clave|Ya hay una ejecuci|registrar/i;
+const GLOBAL_STOP = /Presupuesto|gasto del mes|Guarda antes la clave|rechaz[oó] la clave|Ya hay una ejecuci|registrar|cuenta de Apify (asignada|«)/i;
 
 export type SearchResult = { ok: true; recipe: string; actor: string; fallback: boolean; attempts: Array<{ recipe: string; error: string }> }
   | { ok: false; busy?: boolean; stopped?: boolean; /** Todo ya probado: no es un fallo ni se gasta. */ waiting?: boolean; error: string; attempts: Array<{ recipe: string; error: string }> };
@@ -218,7 +219,7 @@ export async function dailyAuto(publicBase: string, opts: { start?: boolean; dea
     return !runs.some(r => ids.has(r.actor_id) && (isGood(r) || isActive(r)) && age(r, now) < 20 * 3600 * 1000);
   });
   if (pending.length) {
-    const [budget, spent] = await Promise.all([readBudget(), monthSpent()]);
+    const [budget, accounts] = await Promise.all([readBudget(), listAccounts()]);
     const since = measuredSince(runs);
     // Si las aprobadas no se pueden contar, el reparto se queda sin medición (van todos al final, en orden del
     // catálogo) en vez de suponer cero aprobadas y castigar a un portal por un fallo de lectura.
@@ -227,12 +228,19 @@ export async function dailyAuto(publicBase: string, opts: { start?: boolean; dea
     // medido quepa en lo de hoy. El gasto de hoy sale del historial leído (las ejecuciones aún sin cerrar no tienen coste: es aproximado y el
     // tope mensual de `startRun` sigue mandando).
     const nowDate = new Date(now), dayStart = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate());
-    const spentToday = runs.filter(r => Date.parse(r.started_at) >= dayStart).reduce((sum, r) => sum + (Number(r.cost_usd) || 0), 0);
-    const plan = paceRoutes({ limitUsd: budget.usd, spentMonthUsd: spent, spentTodayUsd: spentToday, now: nowDate, runCapUsd: RUN_CAP_USD, routes: pending.map(p => {
+    // Cada cuenta de Apify reparte SU tope entre SUS portales. Sin poder leer las cuentas, el gasto es desconocido y no se lanza nada.
+    const groups = new Map<string | null, Portal[]>();
+    for (const portal of pending) { const id = accounts ? accountOf(accounts, portal.source)?.id ?? null : null; groups.set(id, [...(groups.get(id) ?? []), portal]); }
+    const plans = await Promise.all([...groups].map(async ([id, portals]) => {
+    const spent = accounts ? await monthSpent(id ?? (accounts.ready ? null : undefined)) : null;
+    const spentToday = runs.filter(r => (r.account_id ?? null) === id && Date.parse(r.started_at) >= dayStart).reduce((sum, r) => sum + (Number(r.cost_usd) || 0), 0);
+    return paceRoutes({ limitUsd: id ? accounts!.rows.find(row => row.id === id)!.monthly_usd : budget.usd, spentMonthUsd: spent, spentTodayUsd: spentToday, now: nowDate, runCapUsd: RUN_CAP_USD, routes: portals.map(p => {
       const ids = new Set(actors.filter(a => a.source === p.source).map(a => a.id));
       const mine = runs.filter(r => ids.has(r.actor_id));
       return { code: p.id, qualified_per_usd: approvedPerUsd(mine, approved ? approved[p.source] ?? 0 : null), expected_usd: expectedRunCost(mine), priority: PORTAL_PRIORITY[p.id] ?? 0 };
     }) });
+    }));
+    const plan = { order: plans.flatMap(p => p.order), caps: Object.assign({}, ...plans.map(p => p.caps)) as Record<string, number>, deferred: plans.flatMap(p => p.deferred) };
     // En paralelo (2026-11-30): en serie, cada portal esperaba al anterior y solo cabía 1 de 15 en la reserva del cron. El orden del plan se
     // conserva (los primeros en arrancar son los de más aprobadas por dólar) y el tope de gasto de cada ejecución (`plan.caps`) no cambia.
     const queue = plan.order.map(code => pending.find(p => p.id === code)).filter((p): p is Portal => Boolean(p));

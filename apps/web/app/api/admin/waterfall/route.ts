@@ -3,7 +3,7 @@ import { authenticate, originBlocked, withCookies } from '../../../../lib/adminA
 import { jsonObject } from '../../../../lib/jsonBody';
 import { tavilyMaxSearches } from '../../../../lib/tavilyCollect';
 import { feedLimit, feedMaxSearches } from '../../../../lib/brightdataFeedRun';
-import { apifyToken, listActors, monthSpent } from '../../../../lib/apify';
+import { apifyToken, listActors, mainSpent } from '../../../../lib/apify';
 import { listConnections } from '../../../../lib/integrations';
 import { readBudget } from '../../../../lib/paidBudget';
 import { PROVIDER_METERS } from '../../../../lib/providerBudget';
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
   const { auth, error } = await gate(request, false);
   if (error) return error;
   const [state, overview, connections, token, actors, budget, apifySpent] = await Promise.all([
-    waterfallState(), spendOverview(), listConnections(), apifyToken(), listActors(), readBudget(), monthSpent(),
+    waterfallState(), spendOverview(), listConnections(), apifyToken(), listActors(), readBudget(), mainSpent(),
   ]);
   const keys = new Set((connections ?? []).map(row => row.provider));
   const keysKnown = connections !== null;

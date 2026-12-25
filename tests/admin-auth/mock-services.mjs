@@ -391,6 +391,22 @@ export function startMocks({ authPort, enginePort }) {
       return send(res, 200, { totalCount: 1, jobs: [{ id: 77, title: 'Setter de ventas', company: 'Gamma', location: 'Valencia', source: 'jooble', type: 'Full-time', link: 'https://es.jooble.org/desc/77', snippet: 'Llama a leads para agendar citas de ventas con el equipo.', updated: '2026-10-13T08:00:00Z' }] });
     }
     // Tablas de actores y ejecuciones de Apify (PostgREST simulado).
+    // Cuentas de Apify adicionales (migración 20261225).
+    if (url.pathname === '/rest/v1/apify_accounts' || url.pathname === '/rest/v1/apify_account_sources') {
+      if (state.apifyAccountsMissing) return send(res, 404, { code: 'PGRST205' });
+      if (state.apifyAccountsDown) return send(res, 500, {});
+      state.apifyAccounts ??= []; state.apifyAccountSources ??= new Map(); const q = Object.fromEntries(url.searchParams), id = q.id?.replace('eq.', '');
+      if (url.pathname.endsWith('_sources')) {
+        if (req.method === 'POST') { state.apifyAccountSources.set(body.source, body); return send(res, 201, {}); }
+        if (req.method === 'DELETE') { state.apifyAccountSources.delete(q.source.replace('eq.', '')); return send(res, 204, {}); }
+        return send(res, 200, [...state.apifyAccountSources.values()]);
+      }
+      const taken = other => body.apify_user_id && state.apifyAccounts.some(a => a.id !== other && a.apify_user_id === body.apify_user_id);
+      if (req.method === 'POST') { if (taken()) return send(res, 409, {}); const row = { id: crypto.randomUUID(), enabled: true, ...body }; state.apifyAccounts.push(row); return send(res, 201, [row]); }
+      if (req.method === 'PATCH') { if (taken(id)) return send(res, 409, {}); const rows = state.apifyAccounts.filter(a => a.id === id); rows.forEach(a => Object.assign(a, body)); return send(res, 200, rows); }
+      if (req.method === 'DELETE') { state.apifyAccounts = state.apifyAccounts.filter(a => a.id !== id); for (const [k, v] of state.apifyAccountSources) if (v.account_id === id) state.apifyAccountSources.delete(k); return send(res, 204, {}); }
+      return send(res, 200, state.apifyAccounts.filter(a => !id || a.id === id));
+    }
     if (url.pathname === '/rest/v1/apify_actors') {
       const q = Object.fromEntries(url.searchParams); const id = q.id?.replace('eq.', '');
       if (req.method === 'POST') { state.apifyActors.push({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body }); return send(res, 201, {}); }
@@ -411,7 +427,7 @@ export function startMocks({ authPort, enginePort }) {
       if (req.method === 'POST' && state.failRunPost) return send(res, 500, {});
       if (req.method === 'POST') { state.apifyRuns.unshift({ id: crypto.randomUUID(), started_at: new Date().toISOString(), finished_at: null, items_total: null, harvested: 0, cost_usd: null, error: null, ...body }); return send(res, 201, {}); }
       if (req.method === 'PATCH') { Object.assign(state.apifyRuns.find(r => r.run_id === rid) ?? {}, body); return send(res, 204, {}); }
-      let rows = [...state.apifyRuns]; if (q.started_at?.startsWith('gte.')) rows = rows.filter(r => r.started_at >= decodeURIComponent(q.started_at.slice(4)));
+      let rows = [...state.apifyRuns]; if (q.account_id) rows = rows.filter(r => q.account_id === 'is.null' ? !r.account_id : r.account_id === q.account_id.slice(3)); if (q.finished_at === 'is.null') rows = rows.filter(r => !r.finished_at); if (q.started_at?.startsWith('gte.')) rows = rows.filter(r => r.started_at >= decodeURIComponent(q.started_at.slice(4)));
       if (q.order?.startsWith('id.asc')) rows.sort((a, b) => String(a.id ?? '').localeCompare(String(b.id ?? '')));
       const offset = Number(q.offset) || 0;
       return send(res, 200, rows.slice(offset, offset + (Number(q.limit) || 100)));
@@ -436,7 +452,7 @@ export function startMocks({ authPort, enginePort }) {
     }
     const apifyMatch = url.pathname.match(/^\/v2\/(acts\/([^/]+)\/(builds\/default|runs)|actor-runs\/([^/]+)|datasets\/([^/]+)\/items)$/);
     if (apifyMatch) {
-      if (bearer !== 'good-key-1234') return send(res, 401, {});
+      if (bearer !== 'good-key-1234' && !bearer?.startsWith('second-key-')) return send(res, 401, {});
       if (state.apifyFailActors?.has(apifyMatch[2]) && apifyMatch[3]) return send(res, 404, {}); // buscador «caído» en pruebas de repuestos
       if (apifyMatch[3] === 'builds/default') {
         const strict = apifyMatch[2].includes('strict');
@@ -549,6 +565,7 @@ export function startMocks({ authPort, enginePort }) {
     // Proveedores externos simulados: solo la clave «good-key» es válida.
     const key = bearer || url.searchParams.get('api_key');
     if (url.pathname === '/domains' && key === 'restricted-key-1234') return send(res, 401, { name: 'restricted_api_key' }); // Resend: clave de solo envío
+    if (url.pathname === '/v2/users/me' && bearer?.startsWith('second-key-')) return send(res, 200, { data: { id: bearer.slice(0, 12) } });
     if (['/v2/users/me', '/account.json', '/openai/v1/models', '/v1/models', '/domains'].includes(url.pathname)) { state.providerCalls = (state.providerCalls ?? 0) + 1; return send(res, key === 'good-key-1234' ? 200 : 401, {}); }
     send(res, 404, {});
   }).listen(authPort);
