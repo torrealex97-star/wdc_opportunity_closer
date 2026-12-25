@@ -1,3 +1,9 @@
+## Revisión de llamada: cabe una llamada de verdad — 2026-12-25
+
+- Un botón para traerla y una frase que cambiar; ficha en `docs/diseno/cambios/lote-5-revision.md`.
+- **Aprendizaje**: al modelo no se le pide que devuelva un texto que ya tenemos. Dice dónde cambia la voz (`lib/speakerLabels.ts`) y el texto lo pone la app.
+- **Aprendizaje**: antes de estrenar un prefijo de estilos se busca si existe. `cr` ya era de Correos y le rompió el móvil; esta pantalla usa `rl`.
+
 ## Repetir solo el momento que falló — 2026-12-25
 
 - El feedback enseña una frase, cómo podría sonar y «Repetir desde aquí»; ficha en `docs/diseno/cambios/lote-5-momento.md`.

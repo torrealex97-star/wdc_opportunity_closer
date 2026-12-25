@@ -1,9 +1,13 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { ArrowLeft, Check, CircleAlert, CloudUpload, Gauge, Link2, LoaderCircle, ScanLine, Target, Type } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Check, CloudUpload, Gauge, Link2, LoaderCircle, ScanLine, Target, Type } from 'lucide-react';
 import { BANT_LABELS, DECISION_LABELS, type PracticeBant } from '../lib/practiceRubrics';
-import { CALL_TYPE_HINTS, CALL_TYPE_LABELS, type CallType } from '../lib/callType';
+import type { CallType } from '../lib/callType';
+import { MAX_CALL_CHARS, parseCallTranscript } from '../lib/callReview';
+import { retryPoint } from '../lib/retryMoment';
+import type { PracticeScenario } from './practiceScenarios';
+import RetryMoment from './RetryMoment';
 import AcademyAssistant from './AcademyAssistant';
 
 // Revisión de una llamada real: entrada separada del roleplay. La rúbrica sale de
@@ -21,6 +25,7 @@ type Debrief = {
   scores?: unknown;
   bant?: PracticeBant;
   signals?: { id: string; label: string; detail: string; quote: string }[];
+  said?: string;
   model?: string;
   next: string;
   scenario?: string;
@@ -29,83 +34,64 @@ type CallTypeInfo = { type: CallType; source: 'explicita' | 'detectada'; confide
 type Source = 'texto' | 'audio' | 'enlace';
 const band = (score: number) => score >= 70 ? 'alto' : score >= 40 ? 'medio' : 'bajo';
 const SOURCES: Array<{ id: Source; label: string; icon: typeof Type }> = [
-  { id: 'texto', label: 'Pegar transcripción', icon: Type },
+  { id: 'texto', label: 'Pegar texto', icon: Type },
   { id: 'audio', label: 'Subir audio', icon: CloudUpload },
-  { id: 'enlace', label: 'Enlace', icon: Link2 },
+  { id: 'enlace', label: 'Poner enlace', icon: Link2 },
 ];
 
-export default function CallReview({ onBack }: { onBack: () => void }) {
+export default function CallReview({ onBack, partner, onPractice }: { onBack: () => void; partner: (type: CallType) => PracticeScenario; onPractice: (scenario: PracticeScenario) => void }) {
   const [source, setSource] = useState<Source>('texto');
   const [transcript, setTranscript] = useState('');
   const [url, setUrl] = useState('');
+  const [audio, setAudio] = useState<File | null>(null);
   const [callType, setCallType] = useState<'auto' | CallType>('auto');
-  const [preparing, setPreparing] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState('');
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [debrief, setDebrief] = useState<Debrief | null>(null);
   const [detected, setDetected] = useState<CallTypeInfo | null>(null);
-  const file = useRef<HTMLInputElement>(null);
 
-  async function prepare(kind: Source) {
-    setPreparing(true); setError(''); setNotice('');
-    try {
-      let response: Response;
-      if (kind === 'audio') {
-        const chosen = file.current?.files?.[0];
-        if (!chosen) throw new Error('Elige un archivo de audio.');
-        const form = new FormData();
-        form.set('audio', chosen);
-        response = await fetch('/api/practice/review-source', { method: 'POST', body: form });
-      } else {
-        if (!url.trim()) throw new Error('Pega el enlace de la llamada.');
-        response = await fetch('/api/practice/review-source', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim() }),
-        });
-      }
-      const data = await response.json().catch(() => ({})) as { transcript?: string; detail?: string };
-      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'No se pudo preparar la llamada.');
-      if (!data.transcript) throw new Error('La llamada llegó sin transcripción.');
-      setTranscript(data.transcript);
-      setNotice(kind === 'audio' ? 'Audio transcrito y separado por hablantes. Revísalo antes de evaluar.' : 'Transcripción extraída del enlace y separada por hablantes. Revísala antes de evaluar.');
-    } catch (exception) {
-      setError((exception as Error).message);
-    } finally { setPreparing(false); }
+  async function ask(url: string, init: RequestInit) {
+    const response = await fetch(url, { method: 'POST', ...init });
+    const data = await response.json().catch(() => ({})) as { transcript?: string; detail?: string; debrief?: Debrief; call_type?: CallTypeInfo };
+    if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'No se ha podido revisar la llamada. Inténtalo otra vez.');
+    return data;
   }
+  const json = (body: unknown): RequestInit => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+  // Un solo botón: si hace falta, primero se transcribe y se separa quién habla; después se evalúa.
   async function review() {
-    setBusy(true); setError(''); setNotice('');
+    setError('');
     try {
-      const response = await fetch('/api/practice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'review', transcript, call_type: callType }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'No se pudo evaluar la llamada.');
-      setDebrief(data.debrief as Debrief);
-      setDetected((data as { call_type?: CallTypeInfo }).call_type ?? null);
+      let text = transcript;
+      if (source !== 'texto' || !parseCallTranscript(text).ok) {
+        const form = new FormData();
+        if (source === 'audio') { if (!audio) throw new Error('Elige un archivo de audio.'); form.set('audio', audio); }
+        if (source === 'enlace' && !url.trim()) throw new Error('Pega el enlace de la llamada.');
+        setStep(source === 'audio' ? 'Escuchando tu llamada…' : 'Separando quién habla…');
+        text = (await ask('/api/practice/review-source', source === 'audio' ? { body: form } : json(source === 'enlace' ? { url: url.trim() } : { text }))).transcript ?? '';
+        if (!text) throw new Error('La llamada ha llegado sin texto.');
+        // Ya preparada: si la evaluación falla, no hay que volver a subirla.
+        setTranscript(text); setSource('texto');
+      }
+      setStep('Buscando la frase que más puede mejorar…');
+      const data = await ask('/api/practice', json({ mode: 'review', transcript: text, call_type: callType }));
+      if (!data.debrief) throw new Error('No se ha recibido la revisión. Inténtalo otra vez.');
+      setDebrief(data.debrief); setDetected(data.call_type ?? null);
     } catch (exception) {
       setError((exception as Error).message);
-    } finally { setBusy(false); }
+    } finally { setStep(''); }
   }
 
   if (debrief) {
-    return <section className="practice practice-debrief">
-      <button className="practice-back" type="button" onClick={() => { setDebrief(null); setDetected(null); }}><ArrowLeft size={16} />Evaluar otra llamada</button>
-      <span className="eyebrow">EVALUACIÓN DE LLAMADA · RÚBRICA DE ANALISIS-LLAMADAS-VENTAS</span>
-      <h1>Qué pasó en la llamada.</h1>
-      {detected && <p className="practice-call-type" data-confidence={detected.confidence}>
-        <strong>{CALL_TYPE_LABELS[detected.type]}</strong>
-        <span>{detected.source === 'explicita' ? 'Elegida por ti' : 'Detectada en la transcripción'} · {detected.reason}</span>
-      </p>}
-      <p className="practice-summary">{debrief.summary}</p>
+    const type = detected?.type ?? 'closer', mate = partner(type), parsed = parseCallTranscript(transcript);
+    const heard = parsed.ok ? retryPoint(parsed.turns, debrief.said)?.at(-1) : undefined;
+    const detail = <>
       {typeof debrief.score === 'number' && debrief.axes?.length ? <div className="practice-score">
         <div className="practice-score-total" data-band={band(debrief.score)}>
           <Gauge size={16} /><b>{debrief.score}</b><span>/100</span><small>ejecución</small>
         </div>
         <div className="practice-score-detail">
-          <div className="practice-score-head"><h2>{`Los ${debrief.axes.length} criterios`}</h2><small>Media ponderada según la rúbrica del panel. No es una nota oficial.</small></div>
+          <div className="practice-score-head"><h2>{`Los ${debrief.axes.length} criterios`}</h2><small>Mide cómo llevaste la llamada, no si se vendió.</small></div>
           <dl className="practice-axes">{debrief.axes.map(axis => <div className="practice-axis" key={axis.id}>
             <dt><span>{axis.label}</span><b data-band={band(axis.score)}>{axis.score}</b></dt>
             <div className="practice-bar" role="meter" aria-valuenow={axis.score} aria-valuemin={0} aria-valuemax={100} aria-label={`${axis.label}: ${axis.score} de 100`}><i data-band={band(axis.score)} style={{ width: `${axis.score}%` }} /></div>
@@ -126,7 +112,7 @@ export default function CallReview({ onBack }: { onBack: () => void }) {
         })}</dl>
         <p className="practice-bant-decision"><strong>Decisión:</strong> {DECISION_LABELS[debrief.bant.decision]}</p>
       </div>}
-      {debrief.focus && <div className="practice-focus"><span className="eyebrow">LA CORRECCIÓN PRIORITARIA · UNA SOLA</span><p>{debrief.focus}</p></div>}
+      {debrief.focus && !debrief.said && <div className="practice-focus"><span className="eyebrow">LA CORRECCIÓN PRIORITARIA · UNA SOLA</span><p>{debrief.focus}</p></div>}
       <div className="practice-columns">
         <div><h2><Check size={17} />Qué funcionó</h2><ul>{debrief.strengths.map(item => <li key={item}>{item}</li>)}</ul></div>
         <div><h2><Target size={17} />Qué corregir</h2><ul>{debrief.improvements.map(item => <li key={item}>{item}</li>)}</ul></div>
@@ -140,68 +126,42 @@ export default function CallReview({ onBack }: { onBack: () => void }) {
           {signal.quote && <blockquote>«{signal.quote}»</blockquote>}
         </li>)}</ul>
       </div> : null}
-      {debrief.model && <div className="practice-model"><span className="eyebrow">CÓMO PODRÍA SONAR</span><p>{debrief.model}</p></div>}
+    </>;
+    return <section className="practice practice-debrief" data-testid="call-review">
+      <button className="practice-back" type="button" onClick={() => { setDebrief(null); setDetected(null); setTranscript(''); setUrl(''); setAudio(null); }}><ArrowLeft size={16} />Revisar otra llamada</button>
+      <h1>Qué pasó en la llamada.</h1>
+      <p className="practice-summary">{debrief.summary}</p>
+      {debrief.said && debrief.model && <RetryMoment focus={debrief.focus} name="Te dijo" heard={heard?.content} said={debrief.said} model={debrief.model} byVoice main action={`Practicarlo con ${mate.persona.name}`} onRetry={() => onPractice(mate)} />}
+      {debrief.said ? <details className="mo-more"><summary>Ver mi nota y el detalle{typeof debrief.score === 'number' && <small>{debrief.score} de 100</small>}</summary>{detail}</details> : detail}
+      {debrief.model && !debrief.said && <div className="practice-model"><span className="eyebrow">CÓMO PODRÍA SONAR</span><p>{debrief.model}</p></div>}
       <div className="practice-next"><span className="eyebrow">SIGUIENTE PASO</span><p>{debrief.next}</p></div>
-      <p className="practice-note">La transcripción se usa solo para este feedback y no se guarda en tu historial. El análisis lo estima un proveedor de IA: no pegues datos personales de terceros.</p>
+      {!debrief.said && <div className="practice-actions"><button type="button" className="primary" onClick={() => onPractice(mate)}>Practicarlo con {mate.persona.name}</button></div>}
+      <p className="practice-note">{detected && <>Revisada como {type === 'frio' ? 'llamada en frío' : 'llamada con cita'}{detected.source === 'detectada' && ', según lo que se dijo'}. </>}La estima una IA y no es una nota oficial. Tu llamada no se guarda.</p>
     </section>;
   }
 
-  return <section className="practice practice-room">
+  const ready = source === 'texto' ? Boolean(transcript.trim()) : source === 'audio' ? Boolean(audio) : Boolean(url.trim());
+  return <section className="practice rl" data-testid="call-review-entry">
     <button className="practice-back" type="button" onClick={onBack}><ArrowLeft size={16} />Volver a la práctica</button>
-    <div className="practice-head">
-      <div>
-        <span className="eyebrow">EVALUACIÓN DE LLAMADAS · ANÁLISIS DE GAME TAPE</span>
-        <h1>Pega una llamada y mira qué la decidió.</h1>
-        <p>Se puntúa la ejecución paso a paso con la rúbrica de <code>analisis-llamadas-ventas</code>. Elige si es una llamada de cierre o en frío: no se miden igual.</p>
+    <h1>Trae una llamada tuya.</h1>
+    <p className="rl-lead">Te digo qué frase cambiar primero y la practicas en el momento.</p>
+    <form className="rl-card" onSubmit={event => { event.preventDefault(); void review(); }}>
+      <div className="rl-tabs" role="tablist" aria-label="Fuente de la llamada">
+        {SOURCES.map(item => { const Icon = item.icon; return <button key={item.id} type="button" role="tab" aria-selected={source === item.id} disabled={Boolean(step)} onClick={() => { setSource(item.id); setError(''); }}><Icon size={17} aria-hidden="true" />{item.label}</button>; })}
       </div>
-      <span className="practice-icon"><ScanLine size={26} strokeWidth={1.4} /></span>
-    </div>
-
-    <div className="practice-prepared">
-      <div className="practice-prepared-head"><ScanLine size={18} /><div><span className="eyebrow">DE DÓNDE SALE LA LLAMADA</span><h2>Transcripción, audio o enlace</h2><p>Se etiqueta cada intervención como <strong>VENDEDOR:</strong> o <strong>CLIENTE:</strong>. Sin etiquetas no se puede saber a quién puntuar y la evaluación se rechaza.</p></div></div>
-      <div className="practice-rooms review-sources" role="tablist" aria-label="Fuente de la llamada">
-        {SOURCES.map(item => { const Icon = item.icon; return <button key={item.id} type="button" role="tab" aria-selected={source === item.id}
-          className={`practice-room-tab ${source === item.id ? 'is-active' : ''}`} onClick={() => { setSource(item.id); setError(''); setNotice(''); }}>
-          <Icon size={16} />{item.label}
-        </button>; })}
-      </div>
-
-      {source === 'audio' && <div className="review-source-panel">
-        <label htmlFor="call-audio">Audio de la llamada<input id="call-audio" ref={file} type="file" accept="audio/*,video/mp4,video/mpeg" /></label>
-        <button type="button" onClick={() => void prepare('audio')} disabled={preparing}>
-          {preparing ? <LoaderCircle className="spin" size={16} /> : <CloudUpload size={16} />}Transcribir audio
-        </button>
-        <p className="card-meta">Hasta 20 MB. La transcripción la hace el proveedor de voz configurado; si no está configurado, la app lo dice y puedes pegar el texto.</p>
-      </div>}
-
-      {source === 'enlace' && <div className="review-source-panel">
-        <label htmlFor="call-url">Enlace de Fathom, Google Drive o YouTube<input id="call-url" type="url" value={url} onChange={event => setUrl(event.target.value)} placeholder="https://fathom.video/share/… · https://drive.google.com/file/d/… · https://youtu.be/…" /></label>
-        <button type="button" onClick={() => void prepare('enlace')} disabled={preparing}>
-          {preparing ? <LoaderCircle className="spin" size={16} /> : <Link2 size={16} />}Traer transcripción
-        </button>
-        <p className="card-meta">El enlace debe ser público. Si la página no expone la transcripción (Drive privado, vídeo sin subtítulos), se dice y puedes pegar el texto.</p>
-      </div>}
-
-      <div className="practice-prepared-form">
-        <label htmlFor="call-transcript">Transcripción<textarea id="call-transcript" rows={12} maxLength={16000} value={transcript} onChange={event => setTranscript(event.target.value)} placeholder={'VENDEDOR: Hola, te llamo por el formulario que dejaste.\nCLIENTE: Ah, sí, no me acuerdo bien.\nVENDEDOR: ¿Qué te hizo buscar una solución ahora?'} /></label>
-        <fieldset className="review-type">
-          <legend>Tipo de llamada</legend>
-          {([['auto', 'Detectar automáticamente'], ['closer', CALL_TYPE_LABELS.closer], ['frio', CALL_TYPE_LABELS.frio]] as const).map(([value, label]) =>
-            <label key={value} className="check-label">
-              <input type="radio" name="call-type" value={value} checked={callType === value} onChange={() => setCallType(value)} />{label}
-            </label>)}
-          <p className="card-meta">{callType === 'auto' ? 'Se deduce de las primeras intervenciones; puedes cambiarlo si se equivoca.' : CALL_TYPE_HINTS[callType]}</p>
+      {source === 'texto' && <label className="rl-field" htmlFor="call-transcript">Transcripción<textarea id="call-transcript" rows={9} maxLength={MAX_CALL_CHARS} value={transcript} onChange={event => setTranscript(event.target.value)} placeholder="Pega aquí la conversación, tal como la tengas." /></label>}
+      {source === 'audio' && <label className="rl-drop" htmlFor="call-audio"><CloudUpload size={26} aria-hidden="true" /><b>{audio?.name ?? 'Elegir el audio'}</b><small>Hasta 20 MB</small><input id="call-audio" type="file" accept="audio/*,video/mp4,video/mpeg" onChange={event => setAudio(event.target.files?.[0] ?? null)} /></label>}
+      {source === 'enlace' && <label className="rl-field" htmlFor="call-url">Enlace de Fathom, Google Drive o YouTube<input id="call-url" type="url" value={url} onChange={event => setUrl(event.target.value)} placeholder="https://" /><small>Tiene que poder abrirlo cualquiera con el enlace.</small></label>}
+      <details className="rl-type"><summary>Tipo de llamada: <b>{callType === 'auto' ? 'se detecta sola' : callType === 'frio' ? 'en frío' : 'con cita'}</b></summary>
+        <fieldset><legend className="sr-only">Tipo de llamada</legend>
+          {([['auto', 'Detectarla sola'], ['closer', 'Con cita: ya te esperaba'], ['frio', 'En frío: no te esperaba']] as const).map(([value, label]) =>
+            <label key={value} className="check-label"><input type="radio" name="call-type" value={value} checked={callType === value} onChange={() => setCallType(value)} />{label}</label>)}
         </fieldset>
-        <div className="practice-prepared-actions">
-          <button type="button" className="primary" onClick={() => void review()} disabled={busy || preparing || !transcript.trim()}>
-            {busy ? <LoaderCircle className="spin" size={16} /> : <ScanLine size={16} />}Evaluar llamada
-          </button>
-        </div>
-        {notice && <p className="auth-note" role="status">{notice}</p>}
-        {error && <p className="practice-error" role="alert"><CircleAlert size={15} />{error}</p>}
-      </div>
-      <p className="practice-note">Sin discovery (solo confirmar una cita o un buzón de voz) no hay nada que puntuar. La nota mide ejecución, no si la venta se cerró.</p>
-      <AcademyAssistant room="revision" />
-    </div>
+      </details>
+      {error && <p className="alert error" role="alert">{error}</p>}
+      <button type="submit" className="primary rl-main" disabled={Boolean(step) || !ready}>{step ? <LoaderCircle className="spin" size={18} aria-hidden="true" /> : <ScanLine size={18} aria-hidden="true" />}{step || 'Evaluar llamada'}</button>
+      <p className="rl-note">No se guarda. Un proveedor de IA la lee para evaluarla{source === 'texto' ? ': quita nombres, teléfonos y datos de la otra persona.' : '. Trae solo llamadas que tengas permiso para usar.'}</p>
+    </form>
+    <details className="rl-help"><summary>Tengo una duda sobre el método</summary><AcademyAssistant room="revision" /></details>
   </section>;
 }

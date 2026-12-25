@@ -9,7 +9,7 @@ import { classLinkForLesson } from '../lib/skoolClass';
 // Repaso de un curso: una pregunta cada vez, respuesta inmediata con su porqué y marcador al final.
 // No hay casillas: el avance se gana respondiendo. La nota que se registra es la de esta sesión, no una
 // media histórica, y el servidor guarda el recuento como actividad de formación.
-export default function TrainingQuiz({ questions, onFinish }: { questions: QuizQuestion[]; onFinish: (correct: number, total: number, missed: string[]) => void }) {
+export default function TrainingQuiz({ questions, onFinish, onPassed }: { /** Qué hacer al aprobar. */ onPassed?: React.ReactNode; questions: QuizQuestion[]; onFinish: (correct: number, total: number, missed: string[]) => void }) {
   const [index, setIndex] = useState(0);
   const [chosen, setChosen] = useState<number | null>(null);
   const [correct, setCorrect] = useState(0);
@@ -46,14 +46,15 @@ export default function TrainingQuiz({ questions, onFinish }: { questions: QuizQ
       <p><strong>{correct} de {questions.length}</strong> {passed
         ? 'acertadas: el curso cuenta como repasado.'
         : `acertadas y necesitas ${mark} de ${questions.length}. El curso no cuenta todavía; repite las que has fallado y vuelve a intentarlo.`}</p>
-      <button type="button" onClick={restart}><RotateCcw size={14} aria-hidden="true" /> Repetir las preguntas</button>
+      {passed && onPassed}
+      <button type="button" className={passed ? 'link-button' : 'primary'} onClick={restart}><RotateCcw size={14} aria-hidden="true" /> Repetir las preguntas</button>
     </div>;
   }
 
   return <div className="quiz">
     <div className="quiz-head">
       <span className="eyebrow">PREGUNTA {index + 1} DE {questions.length}</span>
-      <span className="card-meta">acertadas: {correct}</span>
+      
     </div>
     <p className="quiz-prompt">{question.prompt}</p>
     <div className="quiz-options">

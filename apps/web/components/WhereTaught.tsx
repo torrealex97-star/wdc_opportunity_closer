@@ -15,9 +15,8 @@ export default function WhereTaught() {
   return <section className="where-taught" aria-labelledby="where-taught-title">
     <div className="where-head">
       <div>
-        <span className="eyebrow">MAPA DEL CLASSROOM</span>
         <h2 id="where-taught-title">¿Dónde se enseña esto?</h2>
-        <p className="card-meta">{CLASSROOM_TOTALS.modules} módulos · {CLASSROOM_TOTALS.lessons} lecciones · {CLASSROOM_TOTALS.topics} temas. Escríbelo con tus palabras: te dice el módulo, la clase, lo que dura y su material. Sin modelo de por medio y sin coste.</p>
+        <p className="card-meta">{CLASSROOM_TOTALS.modules} módulos · {CLASSROOM_TOTALS.lessons} lecciones · {CLASSROOM_TOTALS.topics} temas. Escríbelo con tus palabras.</p>
       </div>
     </div>
 

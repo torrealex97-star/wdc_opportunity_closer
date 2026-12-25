@@ -56,6 +56,28 @@ await step('repetir un momento: vuelve a la frase del personaje, sin empezar de 
   await moment.getByRole('button', { name: 'Repetir desde aquí' }).click(); await page.getByText('Hola, gracias por venir.').waitFor();
   assert.equal(sent.length, 2); assert.equal(sent[1].retry, true); assert.deepEqual(sent[1].history.map(m => m.content), ['Hola, gracias por venir.', 'Hola, vengo de hostelería.', '¿Y un ejemplo?']); await context.close();
 });
+await step('una llamada suya: se pega tal cual, un botón, la frase que falla y a practicarla', async () => {
+  const review = { ...DEBRIEF, score: 44, focus: 'Pregunta antes de dar el precio.', said: 'Pues son dos mil euros.', model: 'Antes de hablar de precio, ¿qué te cuesta seguir igual?' };
+  const { page, context, debriefs, errors } = await room({ script: talk }), prepared = [];
+  await page.route('**/api/practice/review-source', r => { prepared.push(r.request().postDataJSON()); return prepared.length === 1 ? r.fulfill({ status: 422, contentType: 'application/json', body: '{"detail":"No se ha podido separar quién habla."}' }) : r.fulfill({ contentType: 'application/json', body: JSON.stringify({ transcript: 'VENDEDOR: Hola, ¿qué tal?\nCLIENTE: ¿Cuánto cuesta?\nVENDEDOR: Pues son dos mil euros.\nCLIENTE: Me lo pienso.' }) }); });
+  await page.route('**/api/practice', r => r.request().method() === 'GET' ? r.fulfill({ contentType: 'application/json', body: '{"labels":{}}' }) : (debriefs.push(r.request().postDataJSON()), r.fulfill({ contentType: 'application/json', body: JSON.stringify({ debrief: review, call_type: { type: 'frio', source: 'detectada', confidence: 'alta', reason: 'x' } }) })));
+  await openRoom(page, 'Revisión de llamada'); await page.getByTestId('call-review-entry').waitFor(); await shot(page, 'revision-entrada');
+  const go = page.getByRole('button', { name: 'Evaluar llamada' }); assert.equal(await go.isDisabled(), true);
+  await page.getByLabel('Transcripción').fill('Hola, ¿qué tal? ¿Cuánto cuesta? Pues son dos mil euros. Me lo pienso.');
+  await go.click(); await page.getByText('No se ha podido separar quién habla.').waitFor(); assert.match(await page.getByLabel('Transcripción').inputValue(), /Cuánto cuesta/, 'un fallo no borra lo pegado');
+  await go.click(); const moment = page.getByTestId('retry-moment'); await moment.getByText('«¿Cuánto cuesta?»').waitFor(); await shot(page, 'revision');
+  assert.equal(prepared.length, 2); assert.equal(debriefs.length, 1); assert.match(debriefs[0].transcript, /^VENDEDOR: Hola/); assert.equal(await page.locator('.practice-debrief .primary:visible').count(), 1);
+  await page.setViewportSize({ width: 390, height: 844 }); await shot(page, 'movil-revision'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desborde');
+  await moment.getByRole('button', { name: /^Practicarlo con / }).click(); await page.getByTestId('call-room').waitFor(); assert.deepEqual(errors, []); await context.close();
+});
+await step('una llamada suya por audio: se sube una vez aunque falle la evaluación', async () => {
+  const { page, context } = await room({ script: talk, viewport: { width: 390, height: 844 } }); let uploads = 0, tries = 0;
+  await page.route('**/api/practice/review-source', r => { uploads++; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ transcript: 'VENDEDOR: Hola.\nCLIENTE: Dime.' }) }); });
+  await page.route('**/api/practice', r => r.request().method() === 'GET' ? r.fulfill({ contentType: 'application/json', body: '{"labels":{}}' }) : ++tries === 1 ? r.fulfill({ status: 502, contentType: 'application/json', body: '{"detail":"Vuelve a intentarlo."}' }) : r.fulfill({ contentType: 'application/json', body: JSON.stringify({ debrief: DEBRIEF }) }));
+  await openRoom(page, 'Revisión de llamada'); await page.getByRole('tab', { name: 'Subir audio' }).click(); await page.locator('#call-audio').setInputFiles({ name: 'llamada.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('x') });
+  await page.getByText('llamada.mp3').waitFor(); await shot(page, 'movil-revision-audio'); await page.getByRole('button', { name: 'Evaluar llamada' }).click(); await page.getByText('Vuelve a intentarlo.').waitFor();
+  await page.getByRole('button', { name: 'Evaluar llamada' }).click(); await page.getByRole('heading', { name: 'Qué pasó en la llamada.' }).waitFor(); assert.equal(uploads, 1); assert.equal(tries, 2); await context.close();
+});
 await step('si la voz del personaje no abre la llamada, se intenta con otra sin que ella haga nada', async () => {
   const { page, context, sent, ended } = await room({ script: s => s.n === 1 ? s.close(3000, 'voice not available') : talk(s) });
   await openRoom(page); await page.getByTestId('next-call').getByRole('button', { name: /Empezar/ }).click(); await page.getByTestId('start-call').click();
