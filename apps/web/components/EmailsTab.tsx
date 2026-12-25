@@ -1,39 +1,26 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { History, LoaderCircle, Mail, Monitor, RotateCcw, Save, Send, ShieldAlert, Smartphone } from 'lucide-react';
+import { History, LoaderCircle, Monitor, RefreshCcw, RotateCcw, Save, Send, ShieldAlert, Smartphone } from 'lucide-react';
 import { date } from '../lib/fmt';
 import { DEFAULT_BLOCKS, decodeBlocks, renderBlocksHtml, renderBlocksText, type EmailBlock } from '../lib/emailBlocks';
 import EmailBlockEditor from './EmailBlockEditor';
 import { EDITABLE_FLOW_KEYS, EMAIL_FLOW_META, EMAIL_KEYS, renderEmail, sampleDataFor, unsafeHtml, type EmailFlowKey, type EmailKey, type EmailMeta, type EmailTemplate } from '../lib/emailTemplates';
+import EmailHealthPanel, { type Health } from './EmailHealthPanel';
 import { api, type Me } from './AdminShell';
 
 // Editor de los correos del portal en tres lugares: plantillas (visual o HTML), flujos y recordatorios,
 // y salud/métricas. Cualquier operador ve; solo el propietario guarda, cambia flujos o bloquea direcciones.
 type Template = EmailTemplate & { source: 'db' | 'default'; updated_by: string | null; updated_at: string | null };
 type HistoryRow = { id: string; subject: string; preheader: string; html: string; text_body: string | null; saved_by: string | null; created_at: string };
-type LogRow = { id: string; template_key: string; recipient: string; subject: string; kind: string; status: string; detail: string | null; created_at: string };
 type StoredFlow = {
   key: EmailFlowKey; name: string; description: string; template: EmailKey; internal: boolean;
   enabled: boolean; default_enabled: boolean; delay_days: number | null; updated_by: string | null; updated_at: string | null; source: 'db' | 'default';
 };
 type FlowsPayload = { available: boolean; problem: string | null; flows: StoredFlow[] };
-type Health = {
-  days: number; since: string; webhook_configured: boolean;
-  log_available: boolean; log_problem: string | null;
-  events_available: boolean; events_problem: string | null;
-  suppressions_available: boolean; suppressions_problem: string | null;
-  totals: { sent: number; failed: number; skipped: number; tests: number };
-  by_template: Array<{ key: string; name: string; sent: number; failed: number; skipped: number }>;
-  events: { delivered: number; bounced: number; hard_bounced: number; complained: number } | null;
-  bounce_rate: number | null; complaint_rate: number | null;
-  suppressions: Array<{ email: string; reason: string; detail: string | null; created_at: string }>;
-  status: 'ok' | 'watch' | 'unknown'; alerts: string[]; recent_log: LogRow[];
-};
 type ReminderOverview = { opted_in: number | null; month: { sent: number; failed: number; skipped: number } | null };
 type Payload = {
   available: boolean; problem: string | null; migration: string; templates: Template[]; meta: Record<EmailKey, EmailMeta>;
   resend: { key_saved: boolean | null; from: string; default_from: boolean };
-  log: { available: boolean; problem: string | null; rows: LogRow[] };
   history: { available: boolean; problem: string | null; rows: HistoryRow[] } | null;
   flows: FlowsPayload; health: Health; reminder_overview: ReminderOverview;
 };
@@ -42,15 +29,12 @@ type Field = keyof Draft;
 type Section = 'templates' | 'flows' | 'health';
 
 const FIELD_LABEL: Record<Field, string> = { subject: 'Asunto', preheader: 'Texto previo', html: 'Diseño HTML', text_body: 'Texto plano' };
-const LOG_STATUS: Record<string, string> = { sent: 'Enviado', failed: 'Falló', skipped: 'Omitido' };
-const REASON_LABEL: Record<string, string> = { bounce: 'Rebote', complaint: 'Queja', manual: 'Bloqueo manual' };
 const fromTemplate = (t: EmailTemplate): Draft => ({ subject: t.subject, preheader: t.preheader, html: t.html, text_body: t.text_body });
 const pick = (list: Template[], key: EmailKey) => list.find(t => t.key === key);
 const dash = (value: number | null | undefined, available = true) => available && typeof value === 'number' ? String(value) : '—';
-const pct = (value: number | null | undefined, available = true) => available && typeof value === 'number' ? `${value} %` : '—';
 
-export default function EmailsTab({ owner, onSessionLost, go, me }: { owner: boolean; onSessionLost: () => void; go: (tab: 'apis') => void; me: Me }) {
-  const [section, setSection] = useState<Section>('templates');
+export default function EmailsTab({ owner, onSessionLost, go, me }: { owner: boolean; onSessionLost: () => void; go: (tab: 'apis' | 'students') => void; me: Me }) {
+  const [section, setSection] = useState<Section>('health');
   const [selected, setSelected] = useState<EmailKey>('access');
   const [data, setData] = useState<Payload | null>(null);
   const [draft, setDraft] = useState<Draft>({ subject: '', preheader: '', html: '', text_body: '' });
@@ -196,20 +180,21 @@ export default function EmailsTab({ owner, onSessionLost, go, me }: { owner: boo
   const canTest = owner && acting === '' && data?.resend.key_saved === true && !unsafe && !!draft.subject.trim() && !!draft.html.trim();
   const resend = data?.resend;
 
-  return <section aria-label="Correos del portal" data-testid="emails-tab" className="emails-tab">
-    {error && <div className="alert error" role="alert"><span>{error}</span></div>}
-    {notice && <div className="auth-note" role="status" style={{ marginBottom: 20 }}>{notice}</div>}
+  return <section aria-label="Correos del portal" data-testid="emails-tab" className="pn sa cr emails-tab">
+    <div className="pn-bar"><h1>Correos</h1>
+      <div className="pn-seg" role="tablist" aria-label="Secciones de Correos">
+        {([['health', 'Salud y métricas'], ['templates', 'Plantillas'], ['flows', 'Flujos y recordatorios']] as Array<[Section, string]>).map(([id, label]) =>
+          <button key={id} type="button" role="tab" aria-selected={section === id} aria-pressed={section === id} data-testid={`emails-section-${id}`} onClick={() => { setSection(id); setError(''); setNotice(''); }}>{label}</button>)}
+      </div>
+      <button type="button" className="pn-refresh" disabled={busy || dirty} aria-label="Actualizar correos" title={dirty ? 'Guarda o descarta antes la plantilla' : 'Actualizar correos'} onClick={() => load(selected)}>{busy ? <LoaderCircle size={18} className="spin" /> : <RefreshCcw size={18} />}</button></div>
+    {error && <div className="alert error" role="alert"><span>{error}</span>{!data && <button type="button" onClick={() => load(selected)}>Reintentar</button>}</div>}
+    {notice && <div className="auth-note" role="status">{notice}</div>}
 
-    <div className="practice-rooms email-subtabs" role="tablist" aria-label="Secciones de Correos">
-      {([['templates', 'Plantillas'], ['flows', 'Flujos y recordatorios'], ['health', 'Salud y métricas']] as Array<[Section, string]>).map(([id, label]) =>
-        <button key={id} type="button" role="tab" aria-selected={section === id} data-testid={`emails-section-${id}`} className={`practice-room-tab ${section === id ? 'is-active' : ''}`} onClick={() => { setSection(id); setError(''); setNotice(''); }}>{label}</button>)}
-    </div>
+    {busy && !data ? <p className="pn-note">Cargando correos…</p> : data && <>
+      {section === 'flows' && <div className="cr-body"><FlowsPanel flows={data.flows} overview={data.reminder_overview} owner={owner} onSave={saveFlow} /></div>}
+      {section === 'health' && <EmailHealthPanel health={data.health} owner={owner} onSuppress={changeSuppression} goStudents={() => go('students')} />}
 
-    {busy && !data ? <p className="muted"><LoaderCircle size={14} className="spin" /> Cargando correos…</p> : data && <>
-      {section === 'flows' && <FlowsPanel flows={data.flows} overview={data.reminder_overview} owner={owner} onSave={saveFlow} />}
-      {section === 'health' && <HealthPanel health={data.health} owner={owner} onSuppress={changeSuppression} />}
-
-      {section === 'templates' && meta && <>
+      {section === 'templates' && meta && <div className="cr-body">
         <div className="practice-rooms email-tabs" role="tablist" aria-label="Tipo de correo">
           {EMAIL_KEYS.map(key => <button key={key} type="button" role="tab" aria-selected={selected === key} className={`practice-room-tab ${selected === key ? 'is-active' : ''}`} onClick={() => selectTemplate(key)}>{data.meta?.[key]?.name ?? key}</button>)}
         </div>
@@ -324,7 +309,7 @@ export default function EmailsTab({ owner, onSessionLost, go, me }: { owner: boo
                 <td style={{ textAlign: 'right' }}>{owner && <button type="button" disabled={acting !== ''} onClick={() => void restoreVersion(row)}>{acting === `restore-${row.id}` ? <LoaderCircle size={14} className="spin" /> : <RotateCcw size={14} />} Restaurar</button>}</td>
               </tr>)}</tbody></table></div>}
         </details>
-      </>}
+      </div>}
     </>}
   </section>;
 }
@@ -403,127 +388,5 @@ function FlowsPanel({ flows, overview, owner, onSave }: {
       })}
     </div>
     {dirty && <p className="card-meta">Hay cambios sin guardar en algún flujo.</p>}
-  </div>;
-}
-
-// ── Salud y métricas ─────────────────────────────────────────────────────────────────────────────────────
-function HealthPanel({ health, owner, onSuppress }: {
-  health: Health; owner: boolean; onSuppress: (action: 'suppress' | 'unsuppress', email: string) => Promise<boolean>;
-}) {
-  const [email, setEmail] = useState('');
-  const [busy, setBusy] = useState('');
-  const [logStatus, setLogStatus] = useState<'all' | 'sent' | 'failed' | 'skipped'>('all');
-  const [logQuery, setLogQuery] = useState('');
-  const logsOk = health.log_available, eventsOk = health.events_available, suppOk = health.suppressions_available;
-  const statusText = health.status === 'ok' ? 'Cuenta sana' : health.status === 'watch' ? 'Revisar' : 'Sin datos completos';
-  const statusClass = health.status === 'ok' ? 'status ok' : health.status === 'watch' ? 'status bad' : 'status';
-  const logCounts = { all: health.recent_log.length, sent: health.recent_log.filter(row => row.status === 'sent').length, failed: health.recent_log.filter(row => row.status === 'failed').length, skipped: health.recent_log.filter(row => row.status === 'skipped').length };
-  const logQueryNorm = logQuery.trim().toLowerCase();
-  const filteredLog = health.recent_log.filter(row => (logStatus === 'all' || row.status === logStatus) && (!logQueryNorm || `${row.recipient} ${row.subject} ${row.template_key}`.toLowerCase().includes(logQueryNorm)));
-  const chartRows = health.by_template.slice().sort((a, b) => b.sent - a.sent || a.name.localeCompare(b.name));
-  const maxSent = Math.max(1, ...health.by_template.map(row => row.sent));
-  async function act(action: 'suppress' | 'unsuppress', target: string) {
-    const clean = target.trim();
-    if (!clean) return;
-    if (action === 'unsuppress' && !window.confirm(`¿Quitar el bloqueo de ${clean}? Volverá a recibir correos.`)) return;
-    setBusy(action + clean);
-    const ok = await onSuppress(action, clean);
-    if (ok && action === 'suppress') setEmail('');
-    setBusy('');
-  }
-  return <div className="email-health" data-testid="emails-health">
-    <div className="email-health-head">
-      <div>
-        <span className="eyebrow">SALUD DE LOS ENVÍOS · ÚLTIMOS {health.days} DÍAS</span>
-        <h2>Métricas de correo</h2>
-        <p className="card-meta">Rebotes y quejas: webhook de Resend. Envíos y fallos: registro del portal. Dato ilegible = «—», nunca 0.</p>
-      </div>
-      <span className={statusClass}>{statusText}</span>
-    </div>
-
-    {!!health.alerts.length && <ul className="email-health-alerts">
-      {health.alerts.map(text => <li key={text}><div className="alert" role="status"><span>{text}</span></div></li>)}
-    </ul>}
-
-    <div className="dash-kpis email-health-kpis">
-      <article className="dash-kpi" data-testid="health-sent"><span className="eyebrow">ENVIADOS</span><strong>{dash(health.totals.sent, logsOk)}</strong><p>Reales, sin pruebas.</p></article>
-      <article className="dash-kpi" data-testid="health-failed"><span className="eyebrow">FALLIDOS</span><strong>{dash(health.totals.failed, logsOk)}</strong><p>Resend rechazó o no respondió.</p></article>
-      <article className="dash-kpi" data-testid="health-bounces"><span className="eyebrow">REBOTES</span><strong>{dash(health.events?.bounced, eventsOk)}</strong><p>Tasa: {pct(health.bounce_rate, eventsOk)} · {eventsOk ? `${health.events?.hard_bounced ?? 0} duro(s)` : 'sin medir'}</p></article>
-      <article className="dash-kpi" data-testid="health-complaints"><span className="eyebrow">QUEJAS</span><strong>{dash(health.events?.complained, eventsOk)}</strong><p>Tasa: {pct(health.complaint_rate, eventsOk)} · bloqueo automático.</p></article>
-      <article className="dash-kpi" data-testid="health-suppressed"><span className="eyebrow">BLOQUEADOS</span><strong>{suppOk ? health.suppressions.length : '—'}</strong><p>Rebotes duros, quejas o bloqueo manual.</p></article>
-      <article className="dash-kpi" data-testid="health-delivered"><span className="eyebrow">ENTREGADOS (WEBHOOK)</span><strong>{dash(health.events?.delivered, eventsOk)}</strong><p>Confirmados por Resend.</p></article>
-    </div>
-
-    <div className="email-health-meta">
-      <span className={health.webhook_configured ? 'status ok' : 'status bad'}>{health.webhook_configured ? 'Webhook de Resend configurado' : 'Webhook de Resend sin configurar'}</span>
-      <span className={eventsOk ? 'status ok' : 'status bad'}>{eventsOk ? 'Tabla de eventos disponible' : 'Tabla de eventos pendiente'}</span>
-      <span className={logsOk ? 'status ok' : 'status bad'}>{logsOk ? 'Registro de envíos disponible' : 'Registro de envíos no disponible'}</span>
-      {!eventsOk && health.events_problem && <span className="card-meta">{health.events_problem}</span>}
-      {!logsOk && health.log_problem && <span className="card-meta">{health.log_problem}</span>}
-    </div>
-    {(!eventsOk || !health.webhook_configured) && <div className="alert" role="status"><span>Para medir rebotes y quejas: aplica la migración y configura RESEND_WEBHOOK_SECRET en Resend y Vercel. Mientras tanto, abajo puedes bloquear direcciones a mano.</span></div>}
-
-    <section className="email-health-chart" data-testid="emails-health-chart">
-      <div><span className="eyebrow">ENVÍOS POR PLANTILLA</span><h3>Dónde se concentran los envíos</h3></div>
-      {!logsOk ? <p className="card-meta">— {health.log_problem ?? 'Registro de envíos no disponible.'}</p>
-        : !chartRows.some(row => row.sent + row.failed + row.skipped > 0) ? <p className="card-meta">Todavía no hay envíos registrados en el periodo.</p>
-          : <ul className="email-chart-bars" aria-label="Envíos por plantilla en el periodo">
-            {chartRows.map(row => <li key={row.key} className="email-chart-row">
-              <span>{row.name}</span>
-              <b>{row.sent} enviados{row.failed ? ` · ${row.failed} fallidos` : ''}{row.skipped ? ` · ${row.skipped} omitidos` : ''}</b>
-              <span className="email-chart-track" aria-hidden="true"><span style={{ width: row.sent ? `${Math.max(2, Math.round(row.sent / maxSent * 100))}%` : '0%' }} /></span>
-            </li>)}
-          </ul>}
-      <p className="card-meta">Mismo registro que la tabla «Por plantilla».</p>
-    </section>
-
-    <section className="search-panel email-health-block">
-      <h3>Direcciones bloqueadas</h3>
-      <p className="card-meta">Un rebote duro o una queja bloquean la dirección; no se envía nada hasta quitar el bloqueo.</p>
-      {owner && <div className="email-suppress-form">
-        <label htmlFor="email-suppress">Bloquear un email a mano<input id="email-suppress" type="email" placeholder="alumna@ejemplo.com" value={email} onChange={e => setEmail(e.target.value)} /></label>
-        <button type="button" disabled={busy !== '' || !email.trim()} onClick={() => void act('suppress', email)}>{busy === 'suppress' + email.trim() ? <LoaderCircle size={15} className="spin" /> : <ShieldAlert size={15} />} Bloquear email</button>
-      </div>}
-      {!suppOk ? <p className="card-meta">{health.suppressions_problem ?? 'La lista de bloqueos no está disponible.'}</p>
-        : !health.suppressions.length ? <p className="card-meta">No hay direcciones bloqueadas.</p>
-          : <div className="table-wrap"><table className="data-table">
-            <thead><tr><th>Email</th><th>Motivo</th><th>Detalle</th><th>Fecha</th><th /></tr></thead>
-            <tbody>{health.suppressions.map(row => <tr key={row.email}>
-              <td>{row.email}</td><td>{REASON_LABEL[row.reason] ?? row.reason}</td><td>{row.detail ?? '—'}</td><td>{date(row.created_at, 'Europe/Madrid')}</td>
-              <td style={{ textAlign: 'right' }}>{owner && <button type="button" disabled={busy !== ''} onClick={() => void act('unsuppress', row.email)}>{busy === 'unsuppress' + row.email ? <LoaderCircle size={14} className="spin" /> : <RotateCcw size={14} />} Quitar bloqueo</button>}</td>
-            </tr>)}</tbody></table></div>}
-    </section>
-
-    <section className="search-panel email-health-block">
-      <h3>Por plantilla</h3>
-      {!logsOk ? <p className="card-meta">{health.log_problem ?? 'No se pudo leer el registro de envíos.'}</p>
-        : <div className="table-wrap"><table className="data-table">
-          <thead><tr><th>Correo</th><th className="num">Enviados</th><th className="num">Fallidos</th><th className="num">Omitidos</th></tr></thead>
-          <tbody>{health.by_template.map(row => <tr key={row.key}><td>{row.name}</td><td className="num">{row.sent}</td><td className="num">{row.failed}</td><td className="num">{row.skipped}</td></tr>)}</tbody>
-        </table></div>}
-    </section>
-
-    <details className="email-log search-panel" open>
-      <summary><Mail size={15} /> Últimos envíos registrados</summary>
-      {logsOk && <div className="dash-filter-bar" data-testid="email-log-filter">
-        <span className="filter-chips" role="group" aria-label="Filtrar envíos por estado">
-          {([['all', 'Todos'], ['sent', 'Enviados'], ['failed', 'Fallidos'], ['skipped', 'Omitidos']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={logStatus === id} onClick={() => setLogStatus(id)}>{label} <span className="filter-chip-count">{logCounts[id]}</span></button>)}
-        </span>
-        <label htmlFor="email-log-search">Buscar destinatario o asunto<input id="email-log-search" type="search" value={logQuery} onChange={e => setLogQuery(e.target.value)} placeholder="email o asunto" /></label>
-        <span className="filter-count">{filteredLog.length} de {health.recent_log.length}</span>
-      </div>}
-      {!logsOk ? <p className="card-meta">{health.log_problem ?? 'El registro de envíos no está disponible.'}</p>
-        : !health.recent_log.length ? <p className="card-meta">Todavía no hay envíos registrados en el periodo.</p>
-        : !filteredLog.length ? <p className="card-meta">Ningún envío coincide con el filtro.</p>
-          : <div className="table-wrap"><table className="data-table">
-            <thead><tr><th>Fecha</th><th>Correo</th><th>Destinatario</th><th>Asunto</th><th>Estado</th><th>Detalle</th></tr></thead>
-            <tbody>{filteredLog.map(row => <tr key={row.id}>
-              <td>{date(row.created_at, 'Europe/Madrid')}</td>
-              <td>{row.template_key === 'engine_alert' ? 'Aviso del motor' : row.template_key === 'reminder' ? 'Recordatorio' : row.template_key}{row.kind === 'test' ? ' · prueba' : ''}</td>
-              <td>{row.recipient}</td><td>{row.subject}</td>
-              <td><span className={row.status === 'sent' ? 'status ok' : row.status === 'failed' ? 'status bad' : 'status'}>{LOG_STATUS[row.status] ?? row.status}</span></td>
-              <td>{row.detail ?? '—'}</td>
-            </tr>)}</tbody></table></div>}
-    </details>
   </div>;
 }

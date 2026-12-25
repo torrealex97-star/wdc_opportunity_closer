@@ -2,6 +2,7 @@ import { ORG } from './external';
 import { serviceRest, pagedRest } from './supabaseAuth';
 import { EDITABLE_FLOW_KEYS, EMAIL_FLOW_META, EMAIL_KEYS, EMAIL_META, isEmailKey, type EmailFlowKey, type EmailKey } from './emailTemplates';
 import type { EmailLogRow } from './emailTemplateStore';
+import { emailBoard, type EmailBoard, type LogLine, type StudentLine } from './emailBoard';
 
 // Flujos, salud de envíos y supresiones de correo. Todo va con service role y por organización.
 // Si la migración nueva aún no está aplicada, los flujos usan su valor por defecto y las métricas
@@ -275,7 +276,7 @@ export function summarizeEmailHealth(input: HealthInput): EmailHealth {
     events_available: input.events.ok, events_problem: input.events.problem,
     suppressions_available: input.suppressions.ok, suppressions_problem: input.suppressions.problem,
     totals, by_template, events, bounce_rate, complaint_rate, suppressions: input.suppressions.rows,
-    status: 'unknown', alerts: [...new Set(alerts)], recent_log: input.logs.rows.slice(0, 12),
+    status: 'unknown', alerts: [...new Set(alerts)], recent_log: input.logs.rows.slice(0, 100),
   };
   const status: EmailHealth['status'] = (events?.hard_bounced ?? 0) > 0 || (events?.complained ?? 0) > 0 || (events?.bounced ?? 0) > 0 || totals.failed > 0 ? 'watch' : 'ok';
   return {
@@ -283,28 +284,36 @@ export function summarizeEmailHealth(input: HealthInput): EmailHealth {
     log_available: true, log_problem: null, events_available: true, events_problem: null,
     suppressions_available: input.suppressions.ok, suppressions_problem: input.suppressions.problem,
     totals, by_template, events, bounce_rate, complaint_rate, suppressions: input.suppressions.rows,
-    status, alerts: [...new Set(alerts)], recent_log: input.logs.rows.slice(0, 12),
+    status, alerts: [...new Set(alerts)], recent_log: input.logs.rows.slice(0, 100),
   };
 }
 
-export async function loadEmailHealth(options: { days?: number; now?: number; env?: Record<string, string | undefined> } = {}): Promise<EmailHealth> {
+export async function loadEmailHealth(options: { days?: number; now?: number; env?: Record<string, string | undefined> } = {}): Promise<EmailHealth & { board: EmailBoard }> {
   const now = options.now ?? Date.now();
   const days = Math.min(90, Math.max(1, Math.floor(Number(options.days) || 30)));
   const env = options.env ?? process.env;
   const since = encodeURIComponent(new Date(now - days * 86_400_000).toISOString());
-  const [logPages, eventPages, suppRes] = await Promise.all([
+  const [logPages, eventPages, suppRes, students, access] = await Promise.all([
     pagedRows<EmailLogRow>(`email_log?org_id=eq.${ORG}&created_at=gte.${since}&select=id,template_key,recipient,subject,kind,status,detail,provider_id,created_at`, 'created_at.desc', 'leer el registro de envíos'),
     pagedRows<EventRow>(`email_events?org_id=eq.${ORG}&created_at=gte.${since}&select=id,event_type,recipient,occurred_at,created_at,detail`, 'created_at.desc', 'leer los eventos de correo'),
     serviceRest(`email_suppressions?org_id=eq.${ORG}&select=email,reason,detail,created_at&order=created_at.desc&limit=200`).catch(() => null),
+    pagedRest<StudentLine>(`students?org_id=eq.${ORG}&select=email,status,created_at`, 'created_at.desc,id.desc').catch(() => null),
+    // Sin límite de fechas: una invitación de hace dos meses sigue contando como enviada.
+    pagedRest<LogLine>(`email_log?org_id=eq.${ORG}&template_key=in.(access,recovery,welcome)&select=recipient,template_key,kind,status,detail,created_at`, 'created_at.desc,id.desc').catch(() => null),
   ]);
   const suppressions = await rowsOf<SuppressionRow>(suppRes);
   const webhookConfigured = (env.RESEND_WEBHOOK_SECRET ?? '').trim().length >= 16;
-  return summarizeEmailHealth({
+  const board = emailBoard({
+    logs: logPages.ok && !logPages.truncated ? logPages.rows : null, events: eventPages.ok && !eventPages.truncated ? eventPages.rows : null, suppressions,
+    students: students && !students.truncated ? students.rows : null, access: access && !access.truncated ? access.rows : null,
+    webhook: webhookConfigured, now, window: days,
+  });
+  return { board, ...summarizeEmailHealth({
     now, days, webhookConfigured,
     logs: logPages.ok ? { ok: true, problem: null, rows: logPages.rows, truncated: logPages.truncated } : { ok: false, problem: logPages.problem, rows: [] },
     events: eventPages.ok ? { ok: true, problem: null, rows: eventPages.rows, truncated: eventPages.truncated } : { ok: false, problem: eventPages.problem, rows: [] },
     suppressions: suppressions ? { ok: true, problem: null, rows: suppressions } : { ok: false, problem: await problemOf(suppRes, 'leer los bloqueos'), rows: [] },
-  });
+  }) };
 }
 
 // ── Preferencias de recordatorios de las alumnas ───────────────────────────────────────────────────────

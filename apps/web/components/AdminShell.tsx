@@ -301,7 +301,7 @@ export default function AdminShell() {
   if (state === 'unconfigured') return <div className="auth-wrap"><div className="auth-card"><Brand /><h1>Acceso sin configurar</h1><p>Faltan las variables de Supabase (URL, clave pública y service role) en el servidor de este despliegue.</p></div></div>;
   if (state === 'out' || !me) return <Login onLogin={m => { setMe(m); setState('in'); }} />;
   const current = TABS.find(t => t.id === tab)!;
-  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies' || tab === 'external' || tab === 'inbox' || tab === 'quick' || tab === 'review' || tab === 'catalog' || tab === 'apis' || tab === 'voice';
+  const screen = tab === 'summary' || tab === 'scorecard' || tab === 'students' || tab === 'engine' || tab === 'apify' || tab === 'sources' || tab === 'companies' || tab === 'external' || tab === 'inbox' || tab === 'quick' || tab === 'review' || tab === 'catalog' || tab === 'apis' || tab === 'voice' || tab === 'emails';
   return <div className="shell" data-surface="admin" data-tab={tab}>
     <aside className="sidebar">
       <Brand />

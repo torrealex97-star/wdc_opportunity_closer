@@ -1012,6 +1012,7 @@ await step('Correos: editor por bloques sin HTML, aviso del motor marcado intern
   await page.setViewportSize({ width: 1280, height: 900 });
   await openTab(page, 'emails');
   await page.getByTestId('emails-tab').waitFor();
+  await page.getByTestId('emails-section-templates').click();
   await page.getByTestId('email-block-editor').waitFor();
   assert.ok(await page.locator('.email-block-handle').count() >= 3, 'bloques reordenables con arrastrar y soltar');
   const beforeBlocks = await page.locator('.email-block-card').count();
@@ -1037,14 +1038,13 @@ await step('Correos: editor por bloques sin HTML, aviso del motor marcado intern
   // Salud: KPIs visibles y sin desbordar en móvil.
   await page.getByTestId('emails-section-health').click();
   await page.getByTestId('emails-health').waitFor();
-  assert.match(await page.getByTestId('emails-health').innerText(), /Métricas de correo/);
-  for (const id of ['health-sent', 'health-failed', 'health-bounces', 'health-complaints', 'health-suppressed']) await page.getByTestId(id).waitFor();
+  for (const id of ['emails-status', 'health-reached', 'health-problems', 'health-sent', 'health-suppressed']) await page.getByTestId(id).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Correos sin scroll horizontal en móvil');
   await page.setViewportSize({ width: 1280, height: 900 });
 });
 
-await step('Correos: tarjetas, gráfico y filtros con envíos sembrados, y sin desborde en móvil', async () => {
+await step('Correos: a quién no le llega, envíos por filtro, quitar un bloqueo y hueco declarado si no se puede leer', async () => {
   const now = Date.now(), ago = d => new Date(now - d * 864e5).toISOString();
   const prevLog = state.emailLog, prevEvents = state.emailEvents, prevSuppressions = state.emailSuppressions, prevPrefs = state.studentEmailPrefs, prevTablesMissing = state.emailTablesMissing;
   const seededLog = [
@@ -1082,53 +1082,21 @@ await step('Correos: tarjetas, gráfico y filtros con envíos sembrados, y sin d
 
     await page.getByTestId('emails-section-health').click();
     const health = page.getByTestId('emails-health'); await health.waitFor();
-    // Tarjetas KPI desde los datos sembrados: 4 enviados, 1 fallido, 1 rebote duro, 1 queja, 2 bloqueados, 2 entregados.
-    assert.equal(await health.locator('.email-health-kpis .dash-kpi').count(), 6, 'seis tarjetas de salud');
-    assert.equal(squash(await health.getByTestId('health-sent').locator('strong').innerText()), '4');
-    assert.equal(squash(await health.getByTestId('health-failed').locator('strong').innerText()), '1');
-    assert.match(squash(await health.getByTestId('health-bounces').innerText()), /1\s*Tasa: 20 % · 1 duro\(s\)/);
-    assert.match(squash(await health.getByTestId('health-complaints').innerText()), /1\s*Tasa: 20 %/);
-    assert.equal(squash(await health.getByTestId('health-suppressed').locator('strong').innerText()), '2');
-    assert.equal(squash(await health.getByTestId('health-delivered').locator('strong').innerText()), '2');
-
-    // Gráfico de envíos por plantilla: solo datos reales y barras proporcionales al máximo (2 envíos = 100 %).
-    const chart = health.locator('.email-health-chart');
-    const chartRows = (await chart.locator('.email-chart-row').allInnerTexts()).map(squash);
-    assert.equal(chartRows.length, 6, 'una barra por plantilla del catálogo');
-    assert.match(chartRows[0], /^Bienvenida 2 enviados · 1 omitidos$/);
-    assert.match(chartRows[1], /^Ofertas nuevas 1 enviados$/);
-    assert.match(chartRows[2], /^Recordatorio de práctica 1 enviados · 1 fallidos$/);
-    assert.deepEqual(await chart.locator('.email-chart-track > span').evaluateAll(els => els.map(el => el.style.width)), ['100%', '50%', '50%', '0%', '0%', '0%']);
-    // La tabla «Por plantilla» sigue siendo la alternativa textual del gráfico.
-    const byTemplate = health.locator('section.email-health-block').filter({ has: page.getByRole('heading', { name: 'Por plantilla' }) });
-    assert.equal(await byTemplate.locator('tbody tr').count(), 6);
-    assert.match(squash(await byTemplate.locator('tbody tr').filter({ hasText: 'Recordatorio de práctica' }).innerText()), /^Recordatorio de práctica 1 1 0$/);
-
-    // Filtros y búsqueda sobre el registro sembrado: 6 envíos → 1 fallido → 0 al combinar búsqueda y estado.
-    const filter = health.getByTestId('email-log-filter');
-    const logSection = health.locator('details.email-log');
-    const logRows = logSection.locator('tbody tr');
-    const waitLogRows = n => page.waitForFunction(expected => document.querySelectorAll('.emails-tab details.email-log tbody tr').length === expected, n);
-    const chip = name => filter.getByRole('button', { name: new RegExp('^' + name) });
-    const count = () => filter.locator('.filter-count').innerText().then(squash);
-    assert.equal(await chip('Todos').getAttribute('aria-pressed'), 'true');
-    assert.equal(await count(), '6 de 6'); assert.equal(await logRows.count(), 6);
-    await chip('Fallidos').click(); await waitLogRows(1);
-    assert.equal(await chip('Fallidos').getAttribute('aria-pressed'), 'true');
-    assert.equal(await count(), '1 de 6');
-    assert.match(squash(await logRows.first().innerText()), /roto@test\.dev.*Tu práctica te espera.*Falló/);
-    const search = filter.locator('#email-log-search');
-    await search.fill('Bienvenida'); await waitLogRows(0);
-    await logSection.getByText('Ningún envío coincide con el filtro.').waitFor();
-    assert.equal(await count(), '0 de 6');
-    await search.fill(''); await waitLogRows(1);
-    await chip('Enviados').click(); await waitLogRows(4); assert.equal(await count(), '4 de 6');
-    await chip('Omitidos').click(); await waitLogRows(1);
-    assert.match(squash(await logRows.first().innerText()), /bloqueado@test\.dev.*Bienvenida a WDC.*Omitido/);
-    await chip('Todos').click(); await waitLogRows(6); assert.equal(await count(), '6 de 6');
-    await search.fill('marta'); await waitLogRows(1);
-    assert.match(squash(await logRows.first().innerText()), /marta@test\.dev/);
-    await search.fill(''); await waitLogRows(6);
+    // Lo primero es a quién no le llega: dos bloqueadas, una sin confirmar y un envío que no salió.
+    const text = async id => squash(await health.getByTestId(id).innerText());
+    assert.equal(await health.getByTestId('emails-status').getAttribute('data-status'), 'revisar'); assert.match(await text('emails-status'), /^A \d+ personas no les llega/);
+    assert.match(await text('health-reached'), /2 de 6 personas/); assert.match(await text('health-sent'), /4 2 no salieron/); assert.match(await text('health-suppressed'), /^Bloqueados 2/);
+    const people = health.getByTestId('emails-problems').locator('li');
+    assert.deepEqual((await people.evaluateAll(els => els.map(el => `${el.querySelector('b').textContent}:${el.dataset.kind}`))).sort(), ['bloqueado@test.dev:fallo', 'carla@test.dev:sin_confirmar', 'marta@test.dev:sin_confirmar', 'queja@test.dev:bloqueado', 'roto@test.dev:bloqueado']);
+    assert.match(await text('emails-kinds'), /^Qué se envía Bienvenida 2 Ofertas nuevas 1 Recordatorio de práctica 1$/);
+    // Envío por envío: se abre cuando hace falta y se filtra por estado y persona.
+    await health.getByText('Envío por envío').click(); const rows = health.getByTestId('emails-log').locator('li'); await rows.nth(5).waitFor(); assert.equal(await rows.count(), 6);
+    await health.getByLabel('Estado del envío').selectOption('failed'); await page.waitForFunction(() => document.querySelectorAll('[data-testid="emails-log"] li').length === 1); assert.match(squash(await rows.innerText()), /roto@test\.dev Falló .*destinatario rechazado/);
+    await health.getByLabel('Buscar por persona o asunto').fill('marta'); await health.getByText('Ningún envío con estos filtros.').waitFor();
+    await health.getByLabel('Estado del envío').selectOption(''); assert.match(squash(await rows.innerText()), /^marta@test\.dev Enviado Recordatorio/);
+    // Quitar un bloqueo lo quita de verdad y la persona deja de salir como bloqueada.
+    await people.filter({ hasText: 'queja@test.dev' }).getByRole('button', { name: 'Quitar bloqueo' }).click();
+    await people.filter({ hasText: 'queja@test.dev' }).waitFor({ state: 'detached' }); assert.equal(state.emailSuppressions.size, 1);
 
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Salud de Correos con envíos reales sin scroll horizontal en móvil');
@@ -1139,8 +1107,8 @@ await step('Correos: tarjetas, gráfico y filtros con envíos sembrados, y sin d
     await page.reload(); await openTab(page, 'emails'); await page.getByTestId('emails-tab').waitFor();
     await page.getByTestId('emails-section-health').click();
     const unavailable = page.getByTestId('emails-health'); await unavailable.waitFor();
-    assert.equal(await unavailable.getByTestId('email-log-filter').count(), 0, 'sin registro no hay filtro con ceros');
-    assert.equal(squash(await unavailable.getByTestId('health-sent').locator('strong').innerText()), '—');
+    assert.equal(await unavailable.getByTestId('emails-status').getAttribute('data-status'), 'sin_leer');
+    assert.match(squash(await unavailable.getByTestId('health-sent').innerText()), /— Sin leer/);
     assert.match(squash(await unavailable.innerText()), /Falta aplicar la migración/);
   } finally {
     state.emailLog = prevLog; state.emailEvents = prevEvents; state.emailSuppressions = prevSuppressions; state.studentEmailPrefs = prevPrefs; state.emailTablesMissing = prevTablesMissing;

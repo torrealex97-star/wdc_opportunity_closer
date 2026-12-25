@@ -1,3 +1,10 @@
+## Rediseño: Correos — 2026-12-25
+
+- La pantalla dice a quién no le llegó y qué hacer; ficha en `docs/diseno/cambios/lote-4-correos.md`.
+- **Estado real** (*inspected*, solo lectura): 44 invitadas sin ningún correo de acceso en el registro. Enviarlo es decisión del propietario.
+- **Fallo corregido** (*tested*): los correos enviados por la vía de reserva no se registraban.
+- **Pruebas** (*tested*, servicios simulados): `emailboard.mjs` 5/5, `ui.mjs` 37/37, `interactive.mjs` 18/18, `flow.mjs` 71/71.
+
 ## Rediseño: Voz — 2026-12-25
 
 - La pantalla dice si las llamadas funcionan y qué falta; ficha en `docs/diseno/cambios/lote-4-voz.md`.

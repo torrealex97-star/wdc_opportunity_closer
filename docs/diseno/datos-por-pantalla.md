@@ -38,7 +38,8 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Probar ofertas | Hecho (lote 4) |
 | APIs | Hecho (lote 4) |
 | Voz | Hecho (lote 4) |
-| Correos, Criterios de práctica, Usuarios | Pendiente (lote 4) |
+| Correos | Hecho (lote 4) |
+| Criterios de práctica, Usuarios | Pendiente: el propietario prioriza voz, candidaturas y juego de las alumnas (2026-12-25) |
 | «Oportunidades» de la alumna | No se toca |
 
 ## Resto de pantallas: contenido propuesto
