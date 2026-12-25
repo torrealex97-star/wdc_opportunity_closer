@@ -14,7 +14,13 @@ page.on('dialog', d => d.accept());
 const results = [];
 // Navegación por sección: el panel tiene cuatro módulos con pestañas y cada sección conserva su enlace (#quick, #sources…).
 // Primero el menú: cambiar el hash antes de que el panel arranque lo pisa el router (rojo intermitente tras `reload`).
-const openTab = async (page, id) => { await page.locator('nav button').first().waitFor({ state: 'attached' }); return page.evaluate(h => { if (location.hash !== `#${h}`) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); }, id); };
+const gotoTab = async (page, id) => { await page.locator('nav button').first().waitFor({ state: 'attached' }); return page.evaluate(h => { if (location.hash !== `#${h}`) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); }, id); };
+// Fuentes empieza por las averías; el resto está plegado y se carga al abrirlo: aquí se abre todo.
+const openTab = async (page, id) => {
+  await gotoTab(page, id); if (id !== 'sources') return;
+  await page.getByTestId('sources-more').waitFor();
+  for (const fold of await page.locator('[data-testid="sources-more"] > details:not([open]) > summary').elementHandles()) await fold.click();
+};
 const step = async (name, fn) => { try { await fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, String(e.message).split('\n').slice(0, 4).join(' | ')]); } };
 const squash = text => String(text).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -175,27 +181,31 @@ const toSummary = async page => {
 // El control de fuentes, la misión y el centro de mando viven ahora en Fuentes (incremento 2 del panel).
 const toSources = async page => {
   await openTab(page, 'sources');
-  await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor({ timeout: 15000 });
-  const control = page.getByTestId('source-control');
+  await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor({ timeout: 15000 });
+  const control = page.getByTestId('source-faults');
   await control.waitFor({ timeout: 15000 }).catch(async () => {
     const where = await page.evaluate(() => ({ hash: location.hash, h1: document.querySelector('h1')?.textContent ?? null, tabs: [...document.querySelectorAll('[role=tab]')].map(t => `${t.textContent}:${t.getAttribute('aria-selected')}`).join('|') }));
-    throw new Error(`source-control no apareció en Fuentes; pantalla: ${JSON.stringify(where)}`);
+    throw new Error(`la lista de averías no apareció en Fuentes; pantalla: ${JSON.stringify(where)}`);
   });
   return control;
 };
 await step('Fuentes: control de fuentes con titular «X de N», estados medidos y la lista «A trabajar» con causa, siguiente paso y dueño', async () => {
   const control = await toSources(page);
-  await page.getByTestId('source-control-headline').filter({ hasText: /\d+ de \d+ fuentes dan ofertas cualificadas\./ }).waitFor();
-  const text = await control.innerText();
-  for (const label of ['Dan ofertas cualificadas', 'Recogen y no cualifican', 'Conectadas sin recoger', 'Rotas', 'Necesitan un dato tuyo', 'Sin vía verificada']) assert.ok(text.includes(label), label);
-  assert.match(text, /Una fuente solo está hecha si en los últimos 7 días dio al menos una oferta cualificada/);
-  const todo = page.getByTestId('source-control-todo'); await todo.waitFor(); assert.ok(await todo.locator('tbody tr').count() > 0, 'hay fuentes a trabajar');
-  assert.match(await todo.innerText(), /Siguiente paso:/); assert.match(await todo.innerText(), /Lo trabajo yo|Te toca a ti/);
+  const rows = control.locator('tr[data-source]'); await rows.first().waitFor();
+  const kpi = async id => Number((await page.getByTestId(id).locator('b').first().innerText()).match(/^[\d.]+/)[0].replace('.', ''));
+  // Cada contador se comprueba contra la API, no contra sí mismo.
+  const api = await page.evaluate(async () => (await (await fetch('/api/admin/source-control')).json()).items);
+  assert.equal(await kpi('faults-ok'), api.filter(i => i.done).length); assert.equal(await kpi('faults-broken'), api.filter(i => i.state === 'rota').length); assert.equal(await kpi('faults-yours'), api.filter(i => i.owner === 'propietario').length);
+  const seg = name => control.getByRole('button', { name: new RegExp(`^${name} \\d+$`) });
+  assert.equal(await seg('Por arreglar').getAttribute('aria-pressed'), 'true', 'se abre por lo que hay que arreglar'); assert.equal(await seg('Por arreglar').innerText(), `Por arreglar ${api.filter(i => !i.done).length}`);
+  assert.equal(await control.locator('tr[data-state="cualificadas"]').count(), 0, 'lo que funciona no estorba');
+  const detail = page.getByTestId('faults-detail'); await seg('Te tocan a ti').click();
+  await control.getByLabel('Buscar fuente').fill('telegram'); await control.locator('tr[data-source="apify-telegram"]').click(); assert.match(squash(await detail.innerText()), /Falta un dato tuyo.*Por qué.*Siguiente paso.*Te toca a ti/);
+  await detail.getByRole('button', { name: /Poner la clave en APIs|Añadir direcciones/ }).click(); await page.waitForFunction(() => ['#apis', '#apify'].includes(location.hash)); await toSources(page);
   // Una cifra, un dueño: «sin clasificar» se pinta una vez, en el reparto del catálogo, no también como tarjeta.
   await page.getByTestId('dash-states').waitFor();
   assert.equal(await page.getByTestId('sources-drafts').count(), 0, 'la cifra de sin clasificar no se repite en la misma pantalla');
   for (const id of ['sources-pool', 'sources-all']) assert.equal(await page.getByTestId(id).count(), 1, `${id} se pinta una vez`);
-  await control.getByRole('button', { name: 'Ver todas en el panel de fuentes' }).click(); await page.getByRole('heading', { name: 'Panel de fuentes', exact: true }).waitFor();
   await toSources(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
 });
@@ -267,7 +277,7 @@ await step('Panel de fuentes: cifras, decisión y ficha salen de lo recogido; lo
   await openTab(page, 'summary');
 });
 await step('Fuentes: catálogo completo (todas las del backend + las del motor) con filtros', async () => {
-  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
   // Hermes/Manus es un hueco declarado: se ve la insignia y nunca se pinta como conectado.
   assert.match(await page.getByTestId('agent-gap').innerText(), /Hermes \/ Manus: No disponible/);
   assert.match(await page.getByTestId('test-all').innerText(), /Probar todas las fuentes.*tope 5 US\$/, 'hay un botón para probar todas las fuentes con tope');
@@ -287,7 +297,7 @@ await step('Fuentes: catálogo completo (todas las del backend + las del motor) 
   assert.equal(await rowsOf(), 25, 'el catálogo se muestra por tandas de 25');
   while (await page.getByRole('button', { name: /^Mostrar \d+ más$/ }).count()) await page.getByRole('button', { name: /^Mostrar \d+ más$/ }).click();
   assert.ok(await rowsOf() >= 50, 'con «Mostrar más» se llega al catálogo completo');
-  await page.getByLabel('Buscar').fill('infojobs'); assert.equal(await page.getByTestId('sources-catalog').locator('tbody tr').count(), 1);
+  await page.getByLabel('Buscar', { exact: true }).fill('infojobs'); assert.equal(await page.getByTestId('sources-catalog').locator('tbody tr').count(), 1);
 });
 await step('Revisión rápida: filtra closers, carga ubicación, oculta no-España, verifica y aprueba en bloque', async () => {
   await openTab(page, 'quick'); await page.getByRole('heading', { name: 'Resuelve solo las dudas.' }).waitFor();
@@ -447,9 +457,9 @@ await step('Fuentes externas: filtra closers de España, verifica y aprueba; el 
   assert.match(await page.getByTestId('rule-audit').innerText(), /Solo lectura/);
   assert.equal([...state.external.values()].find(o => o.title === 'Ofertas de trabajo de Closer').editorial_status, 'approved', 'la auditoría no cambia ninguna oferta');
   state.external.delete('old-index'); // fuera del estado para no alterar los recuentos de los pasos siguientes
-  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
   // 5 activas: las cuatro de siempre más la excepción 'x0' que crea este paso.
-  await page.getByLabel('Buscar').fill('indeed'); await page.getByText(/Externa · 5 activas/).waitFor();
+  await page.getByLabel('Buscar', { exact: true }).fill('indeed'); await page.getByText(/Externa · 5 activas/).waitFor();
 });
 await step('Fuentes: cualificación por fuente con ventana, motivos y tendencia', async () => {
   await openTab(page, 'sources');
@@ -487,36 +497,17 @@ await step('Fuentes: cualificación por fuente con ventana, motivos y tendencia'
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'cualificación sin scroll horizontal en móvil');
   await page.setViewportSize({ width: 1280, height: 900 });
 });
-await step('Tabla maestra de fuentes: estado, causa, dueño, coste por cualificada y probar ruta', async () => {
-  await openTab(page, 'sources');
-  const master = page.getByTestId('master-sources');
-  await master.waitFor();
-  await master.getByTestId('master-sources-headline').filter({ hasText: /fuentes dan ofertas cualificadas/ }).waitFor();
-  const table = master.getByTestId('master-sources-table');
-  await table.locator('tbody tr').first().waitFor();
-  await table.getByRole('columnheader', { name: 'Coste por cualificada' }).waitFor();
-  // La cabecera se pinta en mayúsculas por CSS: se compara sin distinguir mayúsculas.
-  const headers = (await table.locator('th[scope="col"]').allInnerTexts()).map(t => t.trim().toLowerCase());
-  for (const column of ['Fuente', 'Estado', 'Causa y siguiente paso', 'Coste', 'Coste por cualificada', 'Dueño', 'Acción']) {
-    assert.ok(headers.includes(column.toLowerCase()), `la tabla lleva la columna «${column}»; cabeceras leídas: ${headers.join(' · ')}`);
-  }
-  // Una cifra o «—» con su causa: nunca un 0 de coste por cualificada.
-  const perQualified = table.locator('tbody tr td:nth-child(8)');
-  const values = (await perQualified.allInnerTexts()).map(t => t.trim());
-  assert.ok(values.length > 0, 'hay filas que medir');
-  assert.ok(values.every(v => v === '—' || /US\$/.test(v)), `coste por cualificada: ${values.slice(0, 4).join(' | ')}`);
-  assert.ok(await table.locator('tbody tr td:nth-child(8)[title]').count() > 0, 'el hueco del coste lleva su causa escrita');
-  // Filtro y búsqueda reducen la tabla sin recargar la página; la acción existe para el propietario.
-  const before = await table.locator('tbody tr').count();
-  await master.getByLabel('Ver').selectOption('trabajo');
-  assert.ok(await table.locator('tbody tr').count() <= before, '«A trabajar» no añade filas');
-  await master.getByLabel('Ver').selectOption('todas');
-  await master.getByLabel('Filtrar por fuente').fill('jobtoday');
-  await page.waitForFunction(prev => { const n = document.querySelectorAll('[data-testid="master-sources-table"] tbody tr').length; return n > 0 && n < prev; }, before);
-  assert.ok((await table.locator('tbody tr').allInnerTexts()).every(t => /jobtoday/i.test(t)), 'la búsqueda deja solo las fuentes que coinciden');
-  await master.getByLabel('Filtrar por fuente').fill('');
-  const probe = master.getByRole('button', { name: 'Probar ruta' }).first();
-  await probe.waitFor(); assert.equal(await probe.isDisabled(), false, 'el propietario puede probar la vía desde la tabla');
+await step('Fuentes: buscar, ver todas y probar una fuente desde su detalle, con confirmación y respuesta real', async () => {
+  await openTab(page, 'sources'); const board = page.getByTestId('source-faults'), rows = board.locator('tr[data-source]'); await rows.first().waitFor();
+  await board.getByRole('button', { name: /^Todas \d+$/ }).click(); assert.equal(await rows.count(), 25, 'por tandas'); await board.getByRole('button', { name: /^Ver \d+ fuentes más$/ }).click(); assert.ok(await rows.count() > 25);
+  await board.getByLabel('Buscar fuente').fill('jobtoday'); await page.waitForFunction(() => { const all = [...document.querySelectorAll('[data-testid="faults-table"] tr[data-source]')]; return all.length > 0 && all.every(r => /jobtoday/i.test(r.textContent + r.dataset.source)); });
+  await rows.first().click(); const detail = page.getByTestId('faults-detail');
+  await detail.getByRole('button', { name: 'Probar ahora' }).click(); await page.getByTestId('faults-result').waitFor(); assert.ok((await page.getByTestId('faults-result').innerText()).length > 30, 'la respuesta de la prueba se enseña');
+  // Si no se puede leer cuándo trajo ofertas, «Se han parado» es «—», no 0.
+  await page.route('**/api/admin/source-board', r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudo leer ahora.' }) }));
+  await board.getByRole('button', { name: 'Actualizar fuentes' }).click(); await board.getByRole('alert').waitFor(); await page.unroute('**/api/admin/source-board');
+  await page.reload(); await page.route('**/api/admin/source-board', r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'No se pudo leer ahora.' }) }));
+  await openTab(page, 'sources'); await rows.first().waitFor(); await page.unroute('**/api/admin/source-board');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
 });
 await step('Apify: añadir el actor, guardar la clave, lanzar y recoger resultados con coste y presupuesto', async () => {
@@ -830,7 +821,7 @@ await step('móvil: cabecera compacta con selector de sección (no ocupa la pant
   const jump = page.locator('.admin-jump select'); assert.ok(await jump.isVisible());
   assert.ok(await jump.locator('option').count() >= 12, 'no se pierde ninguna sección en móvil');
   await jump.selectOption('scorecard'); await page.getByRole('heading', { name: 'Resultados por fuente' }).waitFor();
-  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
   const more = page.getByRole('button', { name: /^Mostrar \d+ más$/ }).first();
   await more.waitFor();
   const rows = () => page.getByTestId('sources-catalog').locator('tbody tr').count();
@@ -1241,7 +1232,7 @@ await step('Usuarios: tarjetas, gráfico por rol y filtros con accesos sembrados
 });
 
 await step('Fuentes: el propietario ve «Reprocesar en seco»; cancelar no aplica y confirmar aplica por lotes con cursor sin estado editorial', async () => {
-  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
   const calls = [];
   const fixture = over => ({ dry_run: true, scanned: 2, truncated: false, next_after: null, changed: 1, updated: 0, failed_writes: 0,
     by_change: { market: 1 }, by_source: { 'apify-upwork': 1 },
@@ -1300,7 +1291,7 @@ await step('Fuentes: el propietario ve «Reprocesar en seco»; cancelar no aplic
   await page.getByLabel('Email').fill('adm@test.dev'); await page.getByLabel('Contraseña').fill('Admin-pass-12345');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await page.getByRole('button', { name: 'Salir' }).waitFor();
-  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+  await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
   assert.equal(await page.getByTestId('reprocess-sources').count(), 0, 'un administrador no ve el panel de reproceso');
   assert.equal(await page.getByTestId('reprocess-dry-run').count(), 0, 'el botón es solo del propietario');
 });

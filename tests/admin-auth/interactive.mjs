@@ -29,7 +29,13 @@ page.on('response', response => {
 const results = [];
 // Navegación por sección: el panel tiene cuatro módulos con pestañas y cada sección conserva su enlace (#quick, #sources…).
 // Primero el menú: cambiar el hash antes de que el panel arranque lo pisa el router (rojo intermitente tras `reload`).
-const openTab = async (page, id) => { await page.locator('nav button').first().waitFor({ state: 'attached' }); return page.evaluate(h => { if (location.hash !== `#${h}`) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); }, id); };
+const gotoTab = async (page, id) => { await page.locator('nav button').first().waitFor({ state: 'attached' }); return page.evaluate(h => { if (location.hash !== `#${h}`) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); }, id); };
+// Fuentes empieza por las averías; el resto está plegado y se carga al abrirlo: aquí se abre todo.
+const openTab = async (page, id) => {
+  await gotoTab(page, id); if (id !== 'sources') return;
+  await page.getByTestId('sources-more').waitFor();
+  for (const fold of await page.locator('[data-testid="sources-more"] > details:not([open]) > summary').elementHandles()) await fold.click();
+};
 const step = async (name, fn) => {
   try { await fn(); results.push(['PASS', name]); }
   catch (error) { results.push(['FAIL', name, String(error.message).split('\n').slice(0, 5).join(' | ')]); }
@@ -46,7 +52,7 @@ try {
 
   await step('Fuentes: sin clave, «Probar ruta» está desactivado y lo dice', async () => {
     await openTab(page, 'sources');
-    await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+    await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
     const card = page.locator('article.source-route-card', { hasText: 'InfoJobs' }).first();
     await card.waitFor();
     assert.equal(await card.getByRole('button', { name: 'Probar ruta' }).isEnabled(), false, 'sin clave no debe poder probarse');
@@ -185,7 +191,7 @@ try {
   await step('Fuentes: «Probar ruta» ejecuta Bright Data, muestra ofertas y coste, y actualiza el gasto', async () => {
     await page.reload();
     await openTab(page, 'sources');
-    await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+    await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
     const card = page.locator('article.source-route-card', { hasText: 'InfoJobs' }).first();
     await card.waitFor();
     const button = card.getByRole('button', { name: 'Probar ruta' });
@@ -237,7 +243,7 @@ try {
     const saved = await page.evaluate(async () => (await fetch('/api/admin/connections', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'apify', secret: 'good-key-1234' }) })).status);
     assert.equal(saved, 200, 'clave de Apify guardada');
     state.apifyItems = [{ id: 'u1', title: 'Appointment setter para infoproducto', url: 'https://www.upwork.com/jobs/~u1', company: 'Cliente A', projectid: 'u1' }, { id: 'u2', title: 'Closer high ticket (comisión)', url: 'https://www.upwork.com/jobs/~u2', company: 'Cliente B', projectid: 'u2' }];
-    await page.reload(); await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+    await page.reload(); await openTab(page, 'sources'); await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
     // Las tarjetas viven en grupos plegados: se abre el que contiene Upwork.
     const card = page.locator('article.source-route-card', { hasText: 'Upwork' }).first();
     await page.locator('button.source-group-head').first().waitFor(); // los grupos llegan con el catálogo
@@ -273,7 +279,7 @@ try {
     try {
       await page.reload();
       await openTab(page, 'sources');
-      await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+      await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
       const group = page.getByRole('button', { name: /Google Jobs/ });
       await group.waitFor();
       if (await group.getAttribute('aria-expanded') !== 'true') await group.click();
@@ -325,7 +331,7 @@ try {
     assert.deepEqual(summary.orders.infojobs, custom);
     await page.reload();
     await openTab(page, 'sources');
-    await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+    await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
     const card = page.locator('article.source-route-card', { hasText: 'InfoJobs' }).first();
     await card.waitFor();
     // El orden guardado llega con el resumen, que se pide después de pintar la tarjeta: se espera a verlo en vez de leer a ciegas
@@ -404,7 +410,7 @@ try {
     state.brightEmpty = 'infojobs';
     try {
       await openTab(page, 'sources');
-      await page.getByRole('heading', { name: 'Fuentes de datos.' }).waitFor();
+      await page.getByRole('heading', { name: 'Fuentes', exact: true }).waitFor();
       const card = page.locator('article.source-route-card', { hasText: 'InfoJobs' }).first();
       await card.waitFor();
       const button = card.getByRole('button', { name: 'Probar ruta' });

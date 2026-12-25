@@ -1,3 +1,8 @@
+## Rediseño: Fuentes — 2026-12-25
+
+- Averías primero, con causa, siguiente paso y botón que lleva a donde se arregla; ficha en `docs/diseno/cambios/lote-3-fuentes.md`.
+- **Pruebas** (*tested*, servicios simulados): `flow.mjs` 70/70, `ui.mjs` 34/34, `interactive.mjs` 18/18, `faults.mjs` 2/2; sin desbordes a 1440, 1024 y 390. Sin mirar con la sesión real.
+
 ## Rediseño: Búsqueda automática — 2026-12-25
 
 - Lista editable de portales con detalle al lado; ficha en `docs/diseno/cambios/lote-3-busqueda-automatica.md`.
