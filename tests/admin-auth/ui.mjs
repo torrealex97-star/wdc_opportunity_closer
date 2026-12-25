@@ -710,28 +710,30 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   const folds = async () => { await alumna.getByTestId('notices').waitFor(); for (const fold of await alumna.locator('.sp-folds > details:not([open]) > summary').elementHandles()) await fold.click(); };
   assert.ok(await alumna.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal en móvil');
   assert.equal(await alumna.getByRole('button', { name: 'Guardar perfil' }).isDisabled(), true, 'sin consentimiento no se puede guardar');
+  if (process.env.SHOTS) await alumna.screenshot({ path: `${process.env.SHOTS}/perfil-primero.png`, fullPage: true });
   // `getByLabel('Nombre')` casa también con «Copiar Nombre y apellidos»: se pide el campo, no la etiqueta suelta.
   await alumna.getByLabel('Nombre', { exact: true }).fill('Lucía'); await alumna.getByRole('checkbox', { name: /closer/i }).first().check();
-  await alumna.getByLabel(/Enlace a tu vídeo/).fill('https://drive.google.com/file/d/abc/view');
+  await alumna.getByText('Añadir disponibilidad, vídeo o voz').click(); await alumna.getByLabel(/Enlace a tu vídeo/).fill('https://drive.google.com/file/d/abc/view');
   await alumna.getByLabel(/Acepto que Women Digital Closer/).check(); await alumna.getByRole('button', { name: 'Guardar perfil' }).click();
   await alumna.getByText('Perfil guardado. Ya puedes aplicar.').waitFor();
   state.external.set('ui|1', { id: '00000000-0000-4000-8000-000000000099', source: 'ui', external_id: '1', title: 'Closer de ventas remoto', company: 'Zeta', location: 'Madrid, España', url: 'https://jobs.example.com/ui1', salary: null, description: 'Buscamos una persona con experiencia en ventas para el equipo comercial de la empresa en España.', posted_at: new Date().toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString(), first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), editorial_status: 'approved', role: 'closer', spain: true, score: 70, raw: { is_remote: true }, also_seen: ['google', 'infojobs'] });
   await alumna.reload(); await folds(); await alumna.getByTestId('matches').getByText('Closer de ventas remoto').waitFor({ timeout: 8000 });
+  const cards = await alumna.getByTestId('matches').locator('.opportunity-card').count(); assert.ok(cards > 0); assert.equal(await alumna.getByTestId('matches').locator('.opportunity-card .pay-value').count(), cards, 'cada oferta va en su tarjeta, con lo que paga');
   assert.match(await alumna.getByTestId('matches').innerText(), /Remoto/); assert.match(await alumna.getByTestId('matches').innerText(), /No sabemos:/);
   // Atribución honesta: el anuncio se atribuye a la primera fuente y se dice dónde más se vio.
   assert.match(await alumna.getByTestId('matches').innerText(), /Vista también en: google · infojobs/, 'la oferta enseña las otras fuentes de also_seen');
   await alumna.reload(); await folds(); await alumna.waitForFunction(() => document.querySelector('#sp-name')?.value === 'Lucía', null, { timeout: 8000 });
   assert.equal(await alumna.getByLabel(/Enlace a tu vídeo/).inputValue(), 'https://drive.google.com/file/d/abc/view');
   assert.equal(await alumna.getByLabel('Nombre', { exact: true }).inputValue(), 'Lucía');
+  if (process.env.SHOTS) { await alumna.setViewportSize({ width: 1280, height: 900 }); await alumna.screenshot({ path: `${process.env.SHOTS}/espacio.png`, fullPage: true }); await alumna.setViewportSize({ width: 390, height: 844 }); await alumna.screenshot({ path: `${process.env.SHOTS}/espacio-movil.png`, fullPage: true }); }
   // Avisos por email: casilla PROPIA (no la del perfil), sin marcar por omisión; lo que se enseña es lo guardado, y se puede retirar.
   const alerts = alumna.getByTestId('student-alerts'); await alerts.waitFor();
-  assert.match(await alerts.innerText(), /desactivados/); assert.match(await alerts.innerText(), /3 ofertas al día/); assert.match(await alerts.innerText(), /pendiente de revisión legal/);
-  assert.equal(await alerts.getByRole('button', { name: 'Guardar avisos' }).isDisabled(), true, 'sin cambiar la casilla no hay nada que guardar');
-  await alerts.getByLabel('Quiero recibir estos avisos en mi email de acceso.').check(); await alerts.getByRole('button', { name: 'Guardar avisos' }).click(); await alerts.getByText('Avisos activados.').waitFor();
+  const flip = alerts.getByLabel('Quiero recibir estos avisos en mi email de acceso.'); assert.equal(await flip.isChecked(), false, 'sin permiso por omisión'); assert.match(await alerts.innerText(), /3 ofertas al día/); assert.match(await alerts.innerText(), /pendiente de revisión legal/);
+  await flip.click(); await alerts.getByText('Activado.', { exact: true }).waitFor(); assert.equal(await flip.isChecked(), true);
   assert.equal(state.alertPrefs.filter(r => r.opted_in_at).length, 1, 'el consentimiento quedó guardado');
-  await alumna.reload(); await folds(); await alumna.getByTestId('student-alerts').getByText('activados', { exact: false }).first().waitFor();
+  await alumna.reload(); await folds(); await alumna.getByTestId('student-alerts').getByRole('switch').waitFor();
   assert.equal(await alumna.getByTestId('student-alerts').getByLabel('Quiero recibir estos avisos en mi email de acceso.').isChecked(), true);
-  await alumna.getByTestId('student-alerts').getByLabel('Quiero recibir estos avisos en mi email de acceso.').uncheck(); await alumna.getByTestId('student-alerts').getByRole('button', { name: 'Guardar avisos' }).click(); await alumna.getByText('Avisos desactivados.').waitFor();
+  await alumna.getByTestId('student-alerts').getByRole('switch').click(); await alumna.getByText('Desactivado: no recibirás más.').waitFor();
   assert.equal(state.alertPrefs.filter(r => r.opted_in_at).length, 0, 'retirar el permiso se guarda');
   assert.ok(await alumna.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal en móvil');
   // Candidatura ASISTIDA: formulario base → preparar → revisar y copiar → abrir → «ya la he enviado». La app no envía nada.
@@ -740,10 +742,14 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   await kit.getByRole('textbox').fill('lucia@ejemplo.com'); await kit.getByRole('button', { name: 'Guardar y seguir' }).click(); await kit.getByText('¿A qué teléfono te llaman?').waitFor();
   await kit.getByRole('textbox').fill('12'); await kit.getByRole('button', { name: 'Guardar y seguir' }).click(); await kit.getByText('Ese teléfono no parece completo.').waitFor(); await kit.getByRole('button', { name: 'Este, luego' }).click(); await kit.getByText('¿En qué país vives?').waitFor();
   await alumna.reload(); await folds(); assert.equal(await alumna.getByTestId('app-form').getByLabel('Email de contacto').inputValue(), 'lucia@ejemplo.com', 'lo respondido aparece en el formulario completo');
+  // Un enlace que no vale en un bloque cerrado abre su bloque en vez de no guardar en silencio.
+  const blocks = () => alumna.getByTestId('app-form').locator('.af-block > summary'); await blocks().filter({ hasText: 'Contacto' }).click(); await alumna.getByLabel('LinkedIn (enlace)').fill('no-es-un-enlace'); await blocks().filter({ hasText: 'Contacto' }).click();
+  await alumna.getByRole('button', { name: 'Guardar formulario' }).click(); await alumna.getByLabel('LinkedIn (enlace)').waitFor(); await alumna.getByLabel('LinkedIn (enlace)').fill('');
+  await blocks().filter({ hasText: 'Tu experiencia' }).click(); await blocks().filter({ hasText: 'Cómo te presentas' }).click();
   await alumna.getByTestId('app-form').getByLabel('Email de contacto').fill('lucia@ejemplo.com'); await alumna.getByTestId('app-form').getByLabel('Teléfono').fill('600 11 22 33'); await alumna.getByTestId('app-form').getByLabel('Tu CV (enlace a tu Drive)').fill('https://drive.google.com/file/d/cv/view');
   await alumna.getByTestId('app-form').getByLabel('Presentación breve (2-3 frases)').fill('Cierro llamadas high ticket.'); await alumna.getByTestId('app-form').getByLabel('Años de experiencia en ventas').fill('3');
   await alumna.getByRole('button', { name: 'Guardar formulario' }).click(); await alumna.getByText('Formulario guardado.').waitFor();
-  assert.match(await alumna.getByTestId('app-form').locator('summary').innerText(), /completado al \d+ %/); assert.match(await alumna.getByTestId('app-missing').innerText(), /Te falta:/);
+  assert.match(await alumna.getByTestId('app-form').locator('summary').first().innerText(), /completado al \d+ %/); assert.match(await alumna.getByTestId('app-missing').innerText(), /Te falta:/);
   await alumna.getByTestId('matches').getByRole('button', { name: 'Preparar candidatura' }).first().click();
   await alumna.getByTestId('application').first().waitFor(); const msg = alumna.locator('textarea[id^="msg-"]').first(); await alumna.getByTestId('application').first().getByText('Mensaje de candidatura').click();
   assert.match(await msg.inputValue(), /Me llamo Lucía y me interesa el puesto de Closer de ventas remoto/); assert.match(await msg.inputValue(), /Cierro llamadas high ticket\./);
@@ -772,6 +778,11 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
     return [await send({ kind: 'practice', ref: 'precio', score: 72, detail: { axes: { empatia: 80, cierre: 64 }, difficulty: 'Media', mode: 'texto' } }), await send({ kind: 'training_review', ref: 'onboarding', detail: { met: 4, total: 4 } })];
   });
   assert.deepEqual(logged, [201, 201]);
+  // Guardadas: una que ya no está en el catálogo se dice y se puede quitar; antes desaparecía en silencio.
+  await alumna.goto(BASE + '/'); const kept = await alumna.evaluate(() => { const old = localStorage.getItem('wdc_saved_offers'); localStorage.setItem('wdc_saved_offers', JSON.stringify(['ya-no-existe'])); return old; }); await alumna.reload();
+  await alumna.getByRole('button', { name: 'Guardadas', exact: true }).click(); await alumna.getByText('Una de tus guardadas ya no está en el catálogo.').waitFor(); await alumna.getByRole('button', { name: 'Quitarla', exact: true }).click();
+  assert.equal(await alumna.evaluate(() => localStorage.getItem('wdc_saved_offers')), '[]'); await alumna.getByRole('button', { name: 'Ver ofertas', exact: true }).click(); await alumna.getByRole('heading', { name: 'Elige tu próxima oportunidad.' }).waitFor();
+  await alumna.evaluate(old => { if (old === null) localStorage.removeItem('wdc_saved_offers'); else localStorage.setItem('wdc_saved_offers', old); }, kept);
   await alumna.goto(BASE + '/'); await alumna.getByRole('button', { name: 'Mi progreso' }).click(); await alumna.getByRole('heading', { name: 'Tu progreso.' }).waitFor();
   await alumna.locator('.stat-strip').waitFor();
   const strip = await alumna.locator('.stat-strip').innerText(); assert.match(strip, /1\s*prácticas/); assert.match(strip, /72\s*nota media/);
