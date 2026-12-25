@@ -25,3 +25,16 @@ export const signedUrl = (key: string, agentId: string) =>
 
 export const createAgent = (key: string, body: object) =>
   call(key, '/v1/convai/agents/create', { method: 'POST', body: JSON.stringify(body) }, d => typeof d.agent_id === 'string' ? d.agent_id : null);
+
+export type VoicePlan = 'gratis' | 'pago';
+const plans = new Map<string, { plan: VoicePlan; at: number }>();
+/** Plan de la cuenta. `null` = no se pudo leer (hay claves sin ese permiso): no se da por gratuita. */
+export async function voicePlan(key: string, now = Date.now()): Promise<VoicePlan | null> {
+  const known = plans.get(key);
+  if (known && now - known.at < 600_000) return known.plan;
+  const read = await call(key, '/v1/user/subscription', { method: 'GET' }, d => typeof d.tier === 'string' ? d.tier : null);
+  if (!read.ok) return null;
+  const plan: VoicePlan = read.value === 'free' ? 'gratis' : 'pago';
+  plans.set(key, { plan, at: now });
+  return plan;
+}

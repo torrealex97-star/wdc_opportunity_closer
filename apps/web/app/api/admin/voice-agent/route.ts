@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { authenticate, originBlocked, withCookies } from '../../../../lib/adminAuth';
 import { getSecret } from '../../../../lib/integrations';
 import { createAgent } from '../../../../lib/voiceElevenlabs';
-import { agentBody, ensureAgent } from '../../../../lib/voiceAgent';
+import { agentBody, ensureAgent, retryWithoutVoice, withoutVoice } from '../../../../lib/voiceAgent';
 import { recordVoiceEvent } from '../../../../lib/voiceEvents';
 import { effectiveVoiceSettings, readVoiceSettingsState, writeVoiceSettings } from '../../../../lib/voiceSettings';
 
@@ -30,7 +30,8 @@ export async function POST(request: NextRequest) {
       return Response.json({ detail: `No se ha podido poner al día: ${updated.detail}`, reason: updated.kind }, { status: 502 });
     }
   }
-  const created = await createAgent(key, agentBody());
+  let created = await createAgent(key, agentBody());
+  if (!created.ok && retryWithoutVoice(created)) created = await createAgent(key, withoutVoice(agentBody()));
   if (!created.ok) {
     await recordVoiceEvent('elevenlabs_agents', created.kind, created.detail);
     return Response.json({ detail: `ElevenLabs no ha creado el agente: ${created.detail}`, reason: created.kind }, { status: 502 });

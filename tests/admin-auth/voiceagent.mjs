@@ -2,18 +2,19 @@
 // node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/voiceagent.mjs
 import assert from 'node:assert/strict';
 import http from 'node:http';
-let agent = null, patches = [], refuse = null;
+let agent = null, patches = [], refuse = null, badVoice = false, tier = 'free';
 const server = http.createServer(async (req, res) => {
   let body = ''; for await (const c of req) body += c;
   const send = (code, data) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
   if (refuse) return send(refuse, { detail: { message: 'missing permission' } });
-  if (req.method === 'PATCH') { const b = JSON.parse(body); patches.push(b); agent = { ...agent, ...b }; }
+  if (req.url.endsWith('/subscription')) return send(200, { tier });
+  if (req.method === 'PATCH') { const b = JSON.parse(body); if (badVoice && b.conversation_config.tts.voice_id) return send(402, { detail: { message: 'library voice' } }); patches.push(b); agent = { ...agent, ...b }; }
   return send(200, agent);
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 process.env.ELEVENLABS_API_BASE = `http://127.0.0.1:${server.address().port}`;
 const { agentBody, agentIsCurrent, ensureAgent, forgetAgents, AGENT_VERSION } = await import('../../apps/web/lib/voiceAgent.ts');
-const { CAST } = await import('../../apps/web/lib/voiceCast.ts');
+const { CAST, DEFAULT_VOICES_END, freePlanVoice, reserveVoice } = await import('../../apps/web/lib/voiceCast.ts');
 const { buildVoicePrompt, voiceOpening } = await import('../../apps/web/app/api/practice/prompts.ts');
 const { PRACTICE_SCENARIOS, scenarioById } = await import('../../apps/web/components/practiceScenarios.ts');
 const { fitTranscript, spokenText, DEBRIEF_LIMITS } = await import('../../apps/web/lib/callTranscript.ts');
@@ -34,6 +35,20 @@ await step('un agente antiguo o que graba se pone al día solo, una vez; el que 
   await ensureAgent('k', 'a1'); forgetAgents(); await ensureAgent('k', 'a1'); assert.equal(patches.length, 1);
   agent = { ...agent, tags: [AGENT_VERSION], platform_settings: { ...agent.platform_settings, privacy: { record_voice: true, retention_days: 0 } } };
   forgetAgents(); await ensureAgent('k', 'a1'); assert.equal(patches.length, 2, 'si alguien activa la grabación a mano, se vuelve a quitar');
+});
+await step('una voz que la cuenta no puede usar no impide dejar el agente sin grabar', async () => {
+  forgetAgents(); badVoice = true; agent = { tags: [], platform_settings: { privacy: { record_voice: true, retention_days: -1 } } }; patches = [];
+  assert.equal((await ensureAgent('k', 'a1')).ok, true); badVoice = false;
+  assert.equal(patches.length, 1); assert.equal('voice_id' in patches[0].conversation_config.tts, false); assert.ok(agentIsCurrent(agent));
+});
+await step('la voz de reserva es de España y distinta; la gratuita se acaba el 31 de diciembre', async () => {
+  const spain = new Set(Object.values(CAST).map(v => v.id));
+  for (const s of spoken) { const r = reserveVoice(s.id); assert.ok(spain.has(r.id)); assert.notEqual(r.id, CAST[s.id].id); assert.equal(r.gender, CAST[s.id].gender); }
+  assert.ok(spain.has(agentBody().conversation_config.tts.voice_id));
+  assert.ok(freePlanVoice('venta-fria', DEFAULT_VOICES_END - 1)); assert.equal(freePlanVoice('venta-fria', DEFAULT_VOICES_END), null);
+  const { voicePlan } = await import('../../apps/web/lib/voiceElevenlabs.ts');
+  assert.equal(await voicePlan('gratuita'), 'gratis'); tier = 'creator'; assert.equal(await voicePlan('pagada'), 'pago');
+  refuse = 401; assert.equal(await voicePlan('restringida'), null, 'sin permiso para leerlo no se da por gratuita'); refuse = null;
 });
 await step('sin poder comprobarlo no hay llamada', async () => {
   forgetAgents(); refuse = 401; const r = await ensureAgent('k', 'a1'); refuse = null;

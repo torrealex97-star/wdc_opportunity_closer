@@ -25,4 +25,10 @@ step('cuenta alumnas distintas, minutos por día, llamadas cortas y coste; el me
   assert.equal(b.students, 2); assert.equal(b.month.minutes, 6); assert.equal(b.month.cost_usd, .96); assert.equal(b.days.length, 30); assert.equal(b.days.at(-1).day, '2026-12-25');
   assert.equal(b.days.reduce((a, d) => a + d.minutes, 0), 10); assert.equal(b.calls, 3); assert.equal(b.short_calls, 1, 'la que sigue abierta no es corta'); assert.equal(b.cost_per_call.toFixed(2), '0.53');
 });
-console.log(`${n}/4 OK`);
+step('con la cuenta gratuita avisa de la voz; deja de funcionar cuando ElevenLabs retira las suyas', () => {
+  const free = voiceBoard({ ...good, plan: 'gratis' }), plan = b => b.needs.find(x => x.id === 'plan');
+  assert.equal(plan(free).ok, false); assert.match(plan(free).text, /España/); assert.equal(free.status, 'por_probar');
+  assert.equal(voiceBoard({ ...good, plan: 'gratis', now: new Date('2027-01-02T12:00:00Z') }).status, 'parada');
+  assert.equal(plan(voiceBoard({ ...good, plan: 'pago' })).ok, true); assert.equal(plan(voiceBoard({ ...good, plan: null })), undefined, 'sin leer no se inventa');
+});
+console.log(`${n}/5 OK`);

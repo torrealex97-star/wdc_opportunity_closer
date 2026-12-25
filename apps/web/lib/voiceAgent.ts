@@ -1,10 +1,9 @@
+import { reserveVoice } from './voiceCast';
 import { call, type ElevenResult } from './voiceElevenlabs';
 
 // Cómo es el agente de voz en ElevenLabs. Esta es la única configuración buena: la app la crea y, si el agente guardado es de otra versión,
 // la pone al día sola antes de abrir una llamada. Así nadie toca el panel de ElevenLabs y un cambio aquí llega a todas las llamadas.
-export const AGENT_VERSION = 'wdc-voz-3';
-/** Voces de serie de ElevenLabs: hablan español, pero con acento de fuera. Solo se usan si la voz española del personaje no está disponible. */
-export const STOCK_VOICE = { mujer: '21m00Tcm4TlvDq8ikWAM', hombre: 'cjVigY5qzO86Huf0OWal' } as const;
+export const AGENT_VERSION = 'wdc-voz-4';
 
 export const agentBody = (name = 'WDC · Sala de práctica') => ({
   name, tags: [AGENT_VERSION],
@@ -22,7 +21,7 @@ export const agentBody = (name = 'WDC · Sala de práctica') => ({
       },
     },
     asr: { quality: 'high', provider: 'scribe_v3_live', keywords: ['closer', 'setter', 'high ticket', 'CRM', 'lead', 'ticket', 'tasa de cierre', 'no-show', 'funnel', 'comisión'] },
-    tts: { model_id: 'eleven_v4_turbo', expressive_mode: true, voice_id: STOCK_VOICE.mujer, stability: 0.45, similarity_boost: 0.8, speed: 1 },
+    tts: { model_id: 'eleven_v4_turbo', expressive_mode: true, voice_id: reserveVoice('').id, stability: 0.45, similarity_boost: 0.8, speed: 1 },
     turn: {
       turn_model: 'turn_v3', turn_eagerness: 'normal', speculative_turn: true,
       // El método enseña a callar tras el precio: el cliente aguanta unos segundos antes de hablar.
@@ -48,6 +47,14 @@ const isPrivate = (a: Remote) => a.platform_settings?.privacy?.record_voice === 
 /** Al día = nuestra versión y, pase lo que pase con ella, sin grabar. */
 export const agentIsCurrent = (a: Remote) => Array.isArray(a.tags) && a.tags.includes(AGENT_VERSION) && isPrivate(a) && a.platform_settings?.auth?.enable_auth === true;
 
+/** La misma ficha sin voz propia. Cada llamada manda la suya, así que una voz que la cuenta no pueda usar no impide lo importante: no grabar. */
+export const withoutVoice = (body: ReturnType<typeof agentBody>) => {
+  const { voice_id: _, ...tts } = body.conversation_config.tts;
+  return { ...body, conversation_config: { ...body.conversation_config, tts } };
+};
+/** Falló por lo que pedimos (una voz, por ejemplo) y no por la clave ni porque ElevenLabs no responda. */
+export const retryWithoutVoice = (r: { status: number }) => [400, 402, 403, 422].includes(r.status);
+
 const path = (id: string) => `/v1/convai/agents/${encodeURIComponent(id)}`;
 export const readAgent = (key: string, id: string) => call(key, path(id), { method: 'GET' }, d => d as Remote);
 
@@ -59,7 +66,9 @@ export async function ensureAgent(key: string, id: string, { force = false, now 
   const current = await readAgent(key, id);
   if (!current.ok) return current;
   if (!force && agentIsCurrent(current.value)) { checked.set(id, now); return { ok: true, value: 'al_dia' }; }
-  const saved = await call(key, path(id), { method: 'PATCH', body: JSON.stringify(agentBody()) }, d => d as Remote);
+  const save = (body: object) => call(key, path(id), { method: 'PATCH', body: JSON.stringify(body) }, d => d as Remote);
+  let saved = await save(agentBody());
+  if (!saved.ok && retryWithoutVoice(saved)) saved = await save(withoutVoice(agentBody()));
   if (!saved.ok) return saved;
   if (!isPrivate(saved.value)) return { ok: false, kind: 'error', status: 502, detail: 'ElevenLabs no confirma que el agente no grabe la voz.' };
   checked.set(id, now);

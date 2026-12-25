@@ -1,3 +1,10 @@
+## La voz no depende de voces que caducan — 2026-12-25
+
+- **Hallazgo** (*inspected*, documentación de ElevenLabs): las voces «Default» caducan el 31-12-2026 y la cuenta gratuita no puede usar por API las de la biblioteca, que son las de España. Eran nuestra reserva y la voz de la ficha del agente.
+- **Corregido** (*tested*, servicios simulados): la reserva es otra voz de España; una voz rechazada no impide dejar el agente sin grabar; con cuenta gratuita se usa la «Default» mientras exista y Voz lo avisa. `voiceagent.mjs` 9/9, `voiceboard.mjs` 5/5.
+- **Pendiente del propietario:** plan de pago en ElevenLabs. Sin él, desde el 1 de enero las alumnas practican por escrito o con dictado. Ninguna llamada real hecha todavía.
+- **Aprendizaje**: la sala enseña solo la última frase; una llamada simulada debe dejar un par de segundos entre frases o la prueba falla a ratos.
+
 ## Practicar engancha y lleva a aplicar — 2026-12-25
 
 - Personajes con estrellas, recompensa real al terminar y un paso hacia la candidatura; ficha en `docs/diseno/cambios/lote-5-enganche.md`.

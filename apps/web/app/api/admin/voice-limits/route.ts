@@ -5,10 +5,11 @@ import { VOICE_CONSENT_VERSION } from '../../../../lib/voice';
 import { effectiveVoiceSettings, readVoiceSettingsState } from '../../../../lib/voiceSettings';
 import { monthSummary } from '../../../../lib/voiceUsage';
 import { currentCascade } from '../../../../lib/voiceEvents';
-import { listConnections } from '../../../../lib/integrations';
+import { getSecret, listConnections } from '../../../../lib/integrations';
 import { ORG } from '../../../../lib/external';
 import { serviceRest } from '../../../../lib/supabaseAuth';
 import { CALL_PROVIDER, WINDOW_DAYS, voiceBoard, type SessionRow, type UsageRow } from '../../../../lib/voiceBoard';
+import { voicePlan } from '../../../../lib/voiceElevenlabs';
 import { workerConfigured } from '../../../../lib/voiceWorker';
 
 export const dynamic = 'force-dynamic';
@@ -26,19 +27,20 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
   // 31 días cubren el mes en curso y la ventana de 30.
   const since = new Date(Date.now() - (WINDOW_DAYS + 1) * 864e5).toISOString().slice(0, 10);
-  const [month, cascade, stored, usage, sessions, consents, keys] = await Promise.all([
+  const [month, cascade, stored, usage, sessions, consents, keys, plan] = await Promise.all([
     monthSummary(), currentCascade(), readVoiceSettingsState(),
     rows<UsageRow>(`voice_usage?org_id=eq.${ORG}&day=gte.${since}&select=day,student_id,provider,seconds,cost_usd&limit=10000`),
     rows<SessionRow>(`voice_sessions?org_id=eq.${ORG}&opened_at=gte.${since}&select=opened_at,closed_at,seconds,max_seconds&limit=10000`),
     rows<unknown>(`student_voice_consent?org_id=eq.${ORG}&revoked_at=is.null&version=eq.${encodeURIComponent(VOICE_CONSENT_VERSION)}&select=student_id&limit=10000`),
     listConnections().catch(() => null),
+    getSecret('elevenlabs').then(key => key ? voicePlan(key) : null).catch(() => null),
   ]);
   const settings = effectiveVoiceSettings(stored.row);
   const eleven = cascade.order.find(e => e.id === CALL_PROVIDER);
   const board = voiceBoard({
     settings: stored.readable ? { enabled: settings.enabled, monthlyUsd: settings.monthlyUsd, agent: Boolean(settings.elevenlabsAgentId ?? process.env.ELEVENLABS_AGENT_ID) } : null,
     provider: eleven ? { state: eleven.state, reason: eleven.reason, tested: keys?.find(k => k.provider === 'elevenlabs')?.last_test_ok ?? null } : null,
-    usage, sessions, consents: consents?.length ?? null,
+    plan, usage, sessions, consents: consents?.length ?? null,
   });
   const use = new Map((month?.byProvider ?? []).map(u => [u.provider, u]));
   return withCookies(Response.json({

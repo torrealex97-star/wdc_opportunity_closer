@@ -17,7 +17,9 @@
 ## Reglas
 - La configuración del agente vive en `lib/voiceAgent.ts`. Al cambiarla se sube `AGENT_VERSION` y la app pone al día el agente antes de la siguiente llamada. No se toca en el panel de ElevenLabs.
 - Si no se puede confirmar que el agente no graba, no hay llamada.
-- Manda la voz elegida en Voz; si no, la del reparto; si esa no suena, una de serie.
+- Manda la voz elegida en Voz; si no, la del reparto; si esa no suena, otra también de España (`reserveVoice`).
+- Con la cuenta gratuita de ElevenLabs no suenan las voces de España: su API no deja usar la biblioteca. Queda la voz «Default», con acento de fuera, hasta el 31-12-2026, cuando ElevenLabs la retira. Voz lo avisa y lleva a los planes.
+- Una voz rechazada nunca impide poner el agente al día: se guarda sin voz, porque cada llamada manda la suya.
 
 ## Fallos corregidos
 - El agente real grababa el audio y lo conservaba sin límite, en contra de lo que se promete a las alumnas. Hubo 0 llamadas.
