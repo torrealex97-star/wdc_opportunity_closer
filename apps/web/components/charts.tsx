@@ -1,5 +1,5 @@
 'use client';
-import { int } from '../lib/fmt';
+import { int, usd } from '../lib/fmt';
 import { DIMS, hasFilters, type DimKey, type Filters } from '../lib/insights';
 
 // Piezas compartidas del panel: indicadores, filtros y gráficos con la marca. Sin librerías: HTML y SVG con los
@@ -60,6 +60,17 @@ export function Rows({ rows, picked, onPick, empty = 'Nada con estos filtros' }:
 
 export function Meter({ label, value, max, text }: { label: string; value: number | null; max: number | null; text: Node }) {
   return <div className="pn-row"><span>{label}</span><b>{text}</b>{value !== null && max ? <span className="pn-track" aria-hidden="true"><i style={{ width: `${Math.min(100, value / max * 100)}%` }} /></span> : null}</div>;
+}
+
+/** Gasto acumulado del mes frente a su tope. La línea de puntos es a dónde llega si se sigue gastando igual. */
+export function SpendLine({ points, days, total, forecast, cap }: { points: number[]; days: number; total: number; forecast: number; cap: number }) {
+  const top = Math.max(cap, forecast, 0.01) * 1.12, x = (day: number) => 300 * (day - 1) / Math.max(1, days - 1), y = (value: number) => 120 - value / top * 116, now = points.length;
+  const line = points.map((value, i) => `${x(i + 1)},${y(value)}`).join(' '), over = forecast > cap;
+  return <div className="pn-spend"><svg viewBox="0 0 300 122" preserveAspectRatio="none" role="img" aria-label={`Gastado ${usd(total)} de un tope de ${usd(cap)}. Al ritmo actual, el mes acaba en ${usd(forecast)}.`}>
+    <polygon points={`0,120 ${line} ${x(now)},120`} /><line className="is-cap" x1="0" x2="300" y1={y(cap)} y2={y(cap)} /><polyline points={line} />
+    {now < days && <line className="is-next" x1={x(now)} y1={y(total)} x2="300" y2={y(forecast)} />}</svg>
+    <dl><div><dt>Hoy</dt><dd>{usd(total)}</dd></div><div><dt>Previsto</dt><dd>{usd(forecast)}</dd></div><div><dt>Tope</dt><dd>{usd(cap)}</dd></div></dl>
+    <p className="pn-sub">{over ? 'Al ritmo actual se pasa del tope.' : 'Al ritmo actual no llega al tope.'}</p></div>;
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;

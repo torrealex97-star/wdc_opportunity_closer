@@ -1625,7 +1625,7 @@ await step('Formulario de empleadores: entra como borrador con el contacto apart
 });
 await step('Control de fuentes: exige sesión; cada fuente cae en un estado medido, el titular dice «X de N» y lo que no cualifica sale «a trabajar» con causa y siguiente paso', async () => {
   const savedJar = jar; jar = {};
-  assert.equal((await call('/api/admin/source-control')).status, 401);
+  assert.equal((await call('/api/admin/source-control')).status, 401); assert.equal((await call('/api/admin/source-board')).status, 401);
   jar = savedJar;
   const r = await call('/api/admin/source-control'); assert.equal(r.status, 200);
   const d = r.json; assert.match(d.headline, /^\d+ de \d+ fuentes dan ofertas cualificadas\.$/); assert.equal(d.window_days, 7);

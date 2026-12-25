@@ -195,7 +195,7 @@ await step('Fuentes: control de fuentes con titular «X de N», estados medidos 
   await page.getByTestId('dash-states').waitFor();
   assert.equal(await page.getByTestId('sources-drafts').count(), 0, 'la cifra de sin clasificar no se repite en la misma pantalla');
   for (const id of ['sources-pool', 'sources-all']) assert.equal(await page.getByTestId(id).count(), 1, `${id} se pinta una vez`);
-  await control.getByRole('button', { name: 'Ver todas en el panel de fuentes' }).click(); await page.getByRole('heading', { name: 'Todas las fuentes, en una tabla.' }).waitFor();
+  await control.getByRole('button', { name: 'Ver todas en el panel de fuentes' }).click(); await page.getByRole('heading', { name: 'Panel de fuentes', exact: true }).waitFor();
   await toSources(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
 });
@@ -238,27 +238,32 @@ await step('Voz: sección propia con topes, cascada del más barato al más caro
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
   await openTab(page, 'summary');
 });
-await step('Panel de fuentes: una tabla separada en de pago, gratuitas y empresas, con la conexión de cada una y las que no han recogido plegadas', async () => {
-  await openTab(page, 'engine'); await page.getByRole('heading', { name: 'Todas las fuentes, en una tabla.' }).waitFor();
-  const tabs = page.getByRole('tablist', { name: 'Tipo de fuente' }); await tabs.waitFor();
-  assert.deepEqual((await tabs.getByRole('tab').allInnerTexts()).map(t => t.replace(/\s*\d+$/, '').trim()), ['De pago', 'Gratuitas', 'Empresas y ATS']);
-  await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Tipo de fuente"] [role="tab"]')].every(t => /\d\s*$/.test(t.textContent ?? '')), null, { timeout: 15000 }); // los recuentos llegan con los datos
-  const counts = (await tabs.getByRole('tab').allInnerTexts()).map(t => Number(t.replace(/\s+/g, ' ').trim().match(/(\d+)$/)?.[1])); assert.equal(counts.reduce((a, b) => a + b, 0), catalog.length, 'los tres tipos suman todo el catálogo');
-  // De pago: las que no han recogido ni costado se pliegan, y se pueden abrir para ver su causa.
-  const engine = page.getByTestId('sources-engine'); await engine.getByLabel(/Mostrar las \d+ que aún no han recogido/).check();
-  await engine.getByTestId('engine-table').waitFor(); assert.ok(await engine.locator('tbody tr').count() > 0);
-  assert.match(await engine.getByTestId('engine-table').innerText(), /Sin vía verificada|Falta clave|Conectada|Mal conectada|Sin programar/, 'cada fila dice su conexión');
-  await tabs.getByRole('tab', { name: /Gratuitas/ }).click(); await engine.getByTestId('engine-table').waitFor();
-  // Las gratuitas del motor enseñan lo que el motor informa (catálogo y elegibles), con su nota, y un fallo del motor se ve con su causa.
-  assert.match(await engine.getByTestId('engine-note').innerText(), /«Recogidas» es su catálogo.*Último run del motor/);
-  const jobtoday = engine.locator('tr[data-source="jobtoday"]'); await jobtoday.waitFor();
-  const cells = (await jobtoday.locator('td').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim());
-  assert.equal(cells[1], '10'); assert.equal(cells[2], '4'); assert.match(cells[0], /Conectada.*Recoge cada día: 16 revisadas, 4 elegibles/);
-  await tabs.getByRole('tab', { name: /Empresas/ }).click(); await page.getByText(/Bolsas de empleo de empresas/).waitFor();
-  // Un fallo del motor se ve con su causa (HTTP 401 de Pennylane en el mock), no como «Conectada» con 0.
-  await engine.getByLabel(/Mostrar las \d+ que aún no han recogido/).check();
-  assert.match(await engine.locator('tr[data-source="ats-ashby-pennylane"]').innerText(), /Mal conectada.*falló: HTTP 401/s);
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
+await step('Panel de fuentes: cifras, decisión y ficha salen de lo recogido; los filtros no reparten el gasto a ojo; sin saldo no es un buscador roto', async () => {
+  // Una fuente de pago con 4 buenas de 34, 0,20 US$ de gasto y 2 búsquedas que no arrancaron por saldo.
+  const at = days => new Date(Date.now() - days * 86_400_000).toISOString(), keys = [], sample = [...state.external.values()][0];
+  for (let i = 0; i < 34; i++) { const k = `board|${i}`; keys.push(k); state.external.set(k, { ...sample, id: crypto.randomUUID(), source: 'apify-talent', external_id: k, editorial_status: i < 4 ? 'approved' : 'withdrawn', why: i < 4 ? null : 'sin_perfil', market: i < 2 ? 'ES' : 'LATAM', market_basis: null, role: 'closer', first_seen_at: at(i < 20 ? 1 : 12), expires_at: at(-10) }); }
+  const actor = { id: crypto.randomUUID(), org_id: 'cloud-wdc', source: 'apify-talent', actor: 'x/board', label: 'Talent', status: 'inactive', schedule_daily: false }, saved = state.apifyRuns; state.apifyActors.push(actor);
+  state.apifyRuns = [{ status: 'SUCCEEDED', cost_usd: 0.2, query: 'closer de ventas', items_new: 34, error: null }, ...[1, 2].map(() => ({ status: 'FAILED', cost_usd: null, error: "HTTP 403: You've used the $5.00 of monthly usage", query: null, items_new: null }))].map((run, i) => ({ id: crypto.randomUUID(), run_id: `board-${i}`, actor_id: actor.id, started_at: at(2), finished_at: at(2), items_total: 0, harvested: 0, ...run }));
+  try {
+    await openTab(page, 'engine'); await page.getByRole('heading', { name: 'Panel de fuentes', exact: true }).waitFor(); await page.getByRole('button', { name: 'Actualizar', exact: true }).click();
+    const engine = page.getByTestId('sources-engine'), row = engine.locator('tr[data-source="apify-talent"]'); await row.getByText('4 de 34').waitFor();
+    assert.match((await row.innerText()).replace(/\s+/g, ' '), /De pago 4 de 34 .*Ayer 0,05 Mantener/);
+    assert.match(await engine.getByTestId('engine-fails').innerText(), /2\s*de 3[\s\S]*2 por falta de saldo/);
+    await row.click(); const detail = engine.getByTestId('engine-detail'); const text = await detail.innerText();
+    assert.match(text, /No es de closer, setter ni cold calling\s*30/); assert.match(text, /1 de 3 terminaron bien; 2 no arrancaron por falta de saldo/); assert.match(text, /closer de ventas \(1\)\s*34/);
+    // Periodo y filtros: cambian las cifras; el gasto no se reparte por mercado.
+    await engine.getByRole('button', { name: '7 días' }).click(); await row.getByText('4 de 20').waitFor(); await engine.getByRole('button', { name: '30 días' }).click();
+    await engine.getByLabel('Mercado').selectOption('ES'); await row.getByText('2 de 2').waitFor(); assert.match(await engine.getByTestId('engine-cost').innerText(), /—[\s\S]*El gasto no se separa así/);
+    await engine.getByRole('button', { name: 'Quitar filtros' }).click();
+    // Las del motor enseñan su catálogo de hoy; las que nunca han recogido están en «Sin estrenar», con su causa.
+    await engine.getByLabel('Buscar fuente').fill('jobtoday'); assert.match((await engine.locator('tr[data-source="jobtoday"]').innerText()).replace(/\s+/g, ' '), /Gratis · catálogo de hoy 4 de 10/);
+    await engine.getByRole('button', { name: 'Quitar filtros' }).click(); await engine.getByRole('button', { name: /^Sin estrenar \d+/ }).click(); assert.ok(await engine.locator('tbody tr[data-source]').count() > 0);
+    // Un fallo del motor se ve con su causa (HTTP 401 de Pennylane en el simulador), no como un 0 mudo.
+    await engine.getByRole('button', { name: /^Todas \d+/ }).click(); await engine.getByLabel('Buscar fuente').fill('pennylane');
+    const broken = engine.locator('tr[data-source="ats-ashby-pennylane"]'); if (!await broken.count()) await engine.getByRole('button', { name: /^Sin estrenar \d+/ }).click();
+    await broken.click(); assert.match(await detail.innerText(), /falló: HTTP 401/); await detail.getByRole('button', { name: 'Gestionar en Empresas' }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin desbordamiento horizontal');
+  } finally { for (const k of keys) state.external.delete(k); state.apifyActors = state.apifyActors.filter(a => a !== actor); state.apifyRuns = saved; }
   await openTab(page, 'summary');
 });
 await step('Fuentes: catálogo completo (todas las del backend + las del motor) con filtros', async () => {

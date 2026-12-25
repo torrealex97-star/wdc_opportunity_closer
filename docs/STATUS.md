@@ -1,3 +1,11 @@
+## Rediseño, lote 3: Panel de fuentes — 2026-12-25
+
+- **Petición del propietario**: «Ahora sí avanza con todo». Detalle y reglas de decisión en `docs/diseno/cambios/lote-3-panel-de-fuentes.md`.
+- **Medido en la base real, solo lectura** (*verified*): casi todos los fallos de portales entre el 28 de noviembre y el 7 de diciembre (unas 75 búsquedas) fueron por saldo mensual de Apify agotado, no por los portales. Desde el 8 de diciembre no hay fallos de ese tipo.
+- **Cambios** (*tested*): `GET /api/admin/source-board` (solo lectura, con sesión, recuentos sin títulos ni empresas), `lib/sourceBoard.ts` (cálculo puro), `lib/sourceBoardData.ts` y `SourcesEngine.tsx`. Se retira `lib/sourceEngineView.ts`, sin uso; su caso «sin dato no es cero» pasa a `sourceboard.mjs`.
+- **Pruebas** (*tested*, servicios simulados): `flow.mjs` 68/68, `ui.mjs` 33/33, `interactive.mjs` 18/18, pruebas sueltas de `run.sh`, tipos, build y diseño. Sin desborde a 1440, 1024 y 390 px.
+- **Límites**: sin comprobar con la sesión real; Python sin ejecutar en local (no se tocó).
+
 ## Rediseño, lote 2: día de la alumna, tablero de Alumnas y registro de entradas — 2026-12-25
 
 - **Petición del propietario**: «Ahora sí avanza con todo», «asegúrate de que cada función y cada tracker funcione» y dejar «Oportunidades» como estaba. Detalle en `docs/diseno/cambios/lote-2-alumnas.md`.
