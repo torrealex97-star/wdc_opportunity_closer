@@ -232,6 +232,9 @@ const INPUT_EXTRAS: Record<string, Record<string, unknown>> = {
   'santamaria-automations/computrabajo-scraper': { postedWithinDays: 10, sortBy: 'newest', includeContactData: false },
   'abotapi/computrabajo-jobs-scraper': { postedWithinDays: 7, sortBy: 'newest' },
   'blackfalcondata/upwork-scraper': { maxAgeMinutes: 14_400, excludeEmptyFields: true },
+  // Milanuncios (esquema leído 26-dic): sin categoría busca en TODA la web y «setter» también es una raza de perro: 100 anuncios pagados con
+  // cachorros, libros y cuchillos, y 4 o 5 de trabajo.
+  'rastriq/milanuncios-scraper': { categorySlug: 'ofertas-de-empleo' },
   // Bumeran/Laborum (esquema leído 05-dic): `scrapeDetails` es false por defecto y sin él 100 % de las ofertas llegaba sin descripción.
   'memo23/bumeran-job-scraper': { scrapeDetails: true },
   // LinkedIn valig (experimento 05-dic, sin ejecutar aún por el límite del plan de Apify): LinkedIn trae «Account Executive/SDR» de software al buscar «closer».
