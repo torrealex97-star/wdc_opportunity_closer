@@ -44,7 +44,7 @@ Origen: pantallas y código **inspeccionados**; cifras **leídas** en la base (s
 | Formación (alumna) | Hecho (lote 5): el curso por el que va, responder y practicarlo; avance desde su cuenta |
 | Salón del éxito (alumna) | Hecho (lote 5): historia de la semana y la siguiente candidatura |
 | Entrada y contraseña (alumna) | Hecho (lote 5): primera vez a la vista, una contraseña visible y entra directa |
-| Formación, Salón del éxito, entrar y contraseña (alumna) | Pendiente |
+| Perfil, más ofertas, datos para aplicar, avisos y Guardadas (alumna) | Hecho (lote 6) |
 | Correos | Hecho (lote 4) |
 | Criterios de práctica, Usuarios | Pendiente: el propietario prioriza voz, candidaturas y juego de las alumnas (2026-12-25) |
 | «Oportunidades» de la alumna | No se toca |

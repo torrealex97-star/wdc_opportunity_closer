@@ -4,6 +4,10 @@ import { storyOfTheWeek, SUCCESS_STORIES } from '../../apps/web/lib/successStori
 // La vista de alumna pide oportunidades al montar; aquí solo interesa el Salón del éxito.
 const emptyCatalog = (route: import('@playwright/test').Route) => route.fulfill({ json: { items: [], total: 0 } });
 
+// Las miniaturas son de YouTube: se simulan para que la prueba no dependa de internet (si fallan, la app enseña iniciales).
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mPMr/9fDwAFqgJ/rXnQ2wAAAABJRU5ErkJggg==', 'base64');
+test.beforeEach(({ page }) => page.route('**/i.ytimg.com/**', route => route.fulfill({ contentType: 'image/png', body: pixel })));
+
 test('el Salón del éxito muestra los trece casos y solo carga el vídeo que se abre', async ({ page }) => {
   await page.route('**/api/backend/opportunities/search', emptyCatalog);
   await page.goto('/');

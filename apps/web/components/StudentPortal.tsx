@@ -2,10 +2,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, LoaderCircle, LogOut, Mail, Save, Trash2 } from 'lucide-react';
 import { ROLE_LABELS } from '../lib/vocabulary';
-import { ApplicationForm } from './StudentApplications';
+import { ApplicationForm, openInvalid } from './StudentApplications';
 import StudentPipeline from './StudentPipeline';
 import StudentToday from './StudentToday';
 import ApplyKit from './ApplyKit';
+import { OfferCard, type Offer } from './OfferCard';
 import PasswordField from './PasswordField';
 import VoiceConsentBox from './VoiceConsentBox';
 import StudentAlerts from './StudentAlerts';
@@ -55,23 +56,26 @@ function Login({ onLogin }: { onLogin: () => void }) {
   </div></div>;
 }
 
-type Match = { opportunity: { id: string; original_title: string; company: string; location: string; modality: string; compensation: string; source_url: string; also_seen?: string[] }; score: number; reasons: string[]; unknowns: string[] };
+type Match = { opportunity: Offer & { also_seen?: string[] }; score: number; reasons: string[]; unknowns: string[] };
 // Ofertas aprobadas por el equipo que encajan con su perfil. Solo recomienda: el envío lo hace ella en la web de la oferta.
 function Matches({ refreshKey, onPrepared, onLost }: { refreshKey: number; onPrepared: () => void; onLost: () => void }) {
+  const [all, setAll] = useState(false);
   const [msg, setMsg] = useState(''); const [busyId, setBusyId] = useState('');
   async function prepare(id: string) { setBusyId(id); setMsg(''); try { const r = await api<{ created: boolean }>('applications', { method: 'POST', body: JSON.stringify({ offer_id: id }) }); setMsg(r.created ? 'Candidatura preparada: la tienes arriba, en «Tus candidaturas».' : 'Ya tenías esta candidatura preparada: está arriba.'); onPrepared(); } catch (e) { const err = e as Error & { status?: number }; if (err.status === 401 || err.status === 403) onLost(); setMsg(err.message); } finally { setBusyId(''); } }
   const [data, setData] = useState<{ ready: boolean; hint?: string; matches: Match[] } | null>(null);
   useEffect(() => { api<{ ready: boolean; hint?: string; matches: Match[] }>('matches').then(setData).catch(() => setData({ ready: false, hint: 'No se pudieron cargar tus ofertas ahora mismo.', matches: [] })); }, [refreshKey]);
   if (!data) return <p className="muted"><LoaderCircle size={14} className="spin" /> Buscando ofertas para ti…</p>;
-  return <section aria-label="Ofertas para ti" data-testid="matches"><span className="eyebrow">OFERTAS PARA TI</span>
-    {!data.ready ? <p className="card-meta">{data.hint}</p> : !data.matches.length ? <p className="card-meta">Hoy no hay ofertas aprobadas que encajen con tu perfil. Vuelve mañana o amplía tus perfiles de interés.</p>
-      : <ol style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 12 }}>{data.matches.map(m => <li key={m.opportunity.id} className="search-panel">
-        <strong>{m.opportunity.original_title}</strong> · {m.opportunity.company} <span className="status ok" style={{ marginLeft: 6 }}>{m.score}% encaje</span>
-        <div className="card-meta">{m.opportunity.location} · {m.opportunity.modality} · {m.opportunity.compensation}</div>
-        {!!m.reasons.length && <div className="card-meta">Por qué: {m.reasons.join(' · ')}</div>}
-        {!!m.unknowns.length && <div className="card-meta muted">No sabemos: {m.unknowns.join(' · ')}</div>}
-        {!!m.opportunity.also_seen?.length && <div className="card-meta">Vista también en: <strong>{m.opportunity.also_seen.join(' · ')}</strong> (mismo anuncio en otra fuente).</div>}
-        <a href={m.opportunity.source_url} target="_blank" rel="noopener noreferrer">Ver el anuncio original</a> <button onClick={() => void prepare(m.opportunity.id)} disabled={busyId !== ''}>{busyId === m.opportunity.id ? <LoaderCircle size={14} className="spin" /> : null} Preparar candidatura</button></li>)}</ol>}
+  const shown = all ? data.matches : data.matches.slice(0, 4);
+  return <section aria-label="Ofertas para ti" data-testid="matches">
+    {!data.ready ? <p className="card-meta">{data.hint}</p> : !data.matches.length ? <p className="card-meta">Hoy no hay ofertas aprobadas que encajen con tu perfil. Vuelve mañana o añade otro puesto en «Tu perfil».</p>
+      : <><div className="opportunity-grid">{shown.map(m => { const { caution, ...offer } = m.opportunity; return <OfferCard key={offer.id} offer={offer} compact openLabel={busyId === offer.id ? 'Preparando…' : 'Preparar candidatura'} onOpen={() => { if (!busyId) void prepare(offer.id); }}>
+        <div className="mt-why">
+          {!!m.reasons.length && <p><strong>Encaja contigo:</strong> {m.reasons.join(' · ')}</p>}
+          {!!m.unknowns.length && <p>No sabemos: {m.unknowns.join(' · ')}</p>}
+          {caution && <p><strong>{caution.title}.</strong> {caution.flags.join(' ')}</p>}
+          {!!m.opportunity.also_seen?.length && <p>Vista también en: {m.opportunity.also_seen.join(' · ')}</p>}
+        </div></OfferCard>; })}</div>
+        {shown.length < data.matches.length && <button type="button" className="mt-more" onClick={() => setAll(true)}>Ver las {data.matches.length} ofertas</button>}</>}
     {msg && <div className="auth-note" role="status">{msg}</div>}
   </section>;
 }
@@ -99,6 +103,23 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
   }
   // Sin perfil guardado, el perfil es el primer paso. Después, lo primero es aplicar; el perfil y los avisos quedan plegados.
   const ready = Boolean(p.consent_at) || saves > 0, bump = () => setApps(n => n + 1);
+  // Primero lo que decide sus ofertas; lo demás es opcional y va plegado. Si un campo plegado no vale, se abre solo.
+  const chips = (key: 'target_roles' | 'languages', legend: string, options: Array<[string, string]>) => <fieldset className="chips"><legend>{legend}</legend><div>{options.map(([k, l]) => <label key={k}><input type="checkbox" checked={p[key].includes(k)} onChange={() => toggle(key, k)} /><span>{l}</span></label>)}</div></fieldset>;
+  const form = <form onSubmit={save} onInvalidCapture={openInvalid}>
+      {chips('target_roles', '¿Qué puesto buscas?', Object.entries(ROLE_LABELS))}
+      {chips('languages', '¿Qué idiomas hablas?', LANGS)}
+      <div className="sp-pair"><label htmlFor="sp-name">Nombre<input id="sp-name" maxLength={120} value={p.full_name ?? ''} onChange={e => setP({ ...p, full_name: e.target.value })} autoComplete="name" /></label>
+      <label htmlFor="sp-city">Ciudad<input id="sp-city" maxLength={80} value={p.city ?? ''} onChange={e => setP({ ...p, city: e.target.value })} autoComplete="address-level2" /></label></div>
+      <details className="sp-more"><summary>Añadir disponibilidad, vídeo o voz <small>opcional</small></summary>
+      <label htmlFor="sp-av">Disponibilidad<input id="sp-av" maxLength={200} placeholder="Ej.: tardes, jornada completa desde enero" value={p.availability ?? ''} onChange={e => setP({ ...p, availability: e.target.value })} /></label>
+      <label htmlFor="sp-video">Enlace a tu vídeo de presentación (en tu propio Drive)<input id="sp-video" type="url" maxLength={1000} placeholder="https://drive.google.com/…" value={p.video_url ?? ''} onChange={e => setP({ ...p, video_url: e.target.value })} /></label>
+      <p className="card-meta">No subimos ni guardamos tu vídeo: solo este enlace, por si una oferta pide un vídeo en su formulario. Comprueba que el enlace se puede abrir con «cualquiera con el enlace».</p>
+      <VoiceConsentBox /></details>
+      <label className="check-label" style={{ flexDirection: 'row', alignItems: 'flex-start' }}><input type="checkbox" checked={consent} disabled={Boolean(p.consent_at)} onChange={e => setConsent(e.target.checked)} /> <span>Acepto que Women Digital Closer guarde estos datos para recomendarme ofertas y ayudarme a preparar candidaturas. Estos datos no se envían a ninguna empresa ni a modelos de inteligencia artificial; solo viajan a un proveedor de IA si, al pedir ayuda para responder un formulario, marco expresamente esa casilla, y en la sala de práctica para simular la conversación. Puedo corregirlos o borrarlos aquí cuando quiera y retirar este permiso. He leído la <a href="/privacidad" target="_blank" rel="noopener noreferrer">política de privacidad</a> y los <a href="/terminos" target="_blank" rel="noopener noreferrer">términos y condiciones</a>. <em>(Texto provisional, pendiente de revisión legal.)</em></span></label>
+      {error && <div className="alert error" role="alert"><span>{error}</span></div>}
+      {notice && !fresh && <div className="auth-note" role="status">{notice}</div>}
+      <button className="primary" disabled={busy || (!p.consent_at && !consent)}>{busy ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />} Guardar perfil</button>
+    </form>;
   return <div className="sp"><header className="sp-top"><Brand /><nav aria-label="Tu espacio"><a href="/">Oportunidades</a><a href="/?tab=practica">Práctica</a><a href="/?tab=entrevista">Entrevistas</a><a href="/?tab=progreso">Mi progreso</a><button type="button" onClick={onLogout}><LogOut size={14} aria-hidden="true" /> Salir</button></nav></header>
     <main className="sp-main"><h1>Hola{p.full_name ? `, ${p.full_name.split(' ')[0]}` : ''}</h1>
     {fresh && <p className="auth-note" role="status">Perfil guardado. Ya puedes aplicar.</p>}
@@ -106,27 +127,14 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
       {ready && <StudentToday refreshKey={saves + apps} profileHref="#perfil" onPractice={() => { window.location.href = '/?tab=practica'; }} onSent={bump} />}
       {ready && <ApplyKit email={email} refreshKey={kit} onSaved={bump} />}
       {ready && <StudentPipeline refreshKey={apps} onLost={onLost} onChanged={() => setSaves(n => n + 1)} />}
-      <div className="sp-folds">
+      {!ready && <section id="perfil" className="sp-first"><h2>Dinos qué buscas y te enseñamos ofertas.</h2><p>Un minuto. Puedes cambiarlo o borrarlo cuando quieras.</p>{form}</section>}
+      {ready && <div className="sp-folds">
         {ready && <details data-testid="more-offers"><summary>Más ofertas para ti</summary><Matches refreshKey={saves} onPrepared={bump} onLost={onLost} /></details>}
-        <details id="perfil" ref={profileBox} open={!ready || undefined}><summary>Tu perfil</summary><p className="card-meta">Con esto elegimos ofertas para ti. Puedes cambiarlo o borrarlo cuando quieras.</p>
-    <form onSubmit={save}>
-      <label htmlFor="sp-name">Nombre<input id="sp-name" maxLength={120} value={p.full_name ?? ''} onChange={e => setP({ ...p, full_name: e.target.value })} autoComplete="name" /></label>
-      <label htmlFor="sp-city">Ciudad<input id="sp-city" maxLength={80} value={p.city ?? ''} onChange={e => setP({ ...p, city: e.target.value })} /></label>
-      <fieldset><legend>Perfiles que te interesan</legend>{Object.entries(ROLE_LABELS).map(([k, l]) => <label key={k} className="check-label" style={{ flexDirection: 'row', alignItems: 'center' }}><input type="checkbox" checked={p.target_roles.includes(k)} onChange={() => toggle('target_roles', k)} /> {l}</label>)}</fieldset>
-      <fieldset><legend>Idiomas</legend>{LANGS.map(([k, l]) => <label key={k} className="check-label" style={{ flexDirection: 'row', alignItems: 'center' }}><input type="checkbox" checked={p.languages.includes(k)} onChange={() => toggle('languages', k)} /> {l}</label>)}</fieldset>
-      <label htmlFor="sp-av">Disponibilidad<input id="sp-av" maxLength={200} placeholder="Ej.: tardes, jornada completa desde enero" value={p.availability ?? ''} onChange={e => setP({ ...p, availability: e.target.value })} /></label>
-      <label htmlFor="sp-video">Enlace a tu vídeo de presentación (en tu propio Drive)<input id="sp-video" type="url" maxLength={1000} placeholder="https://drive.google.com/…" value={p.video_url ?? ''} onChange={e => setP({ ...p, video_url: e.target.value })} /></label>
-      <p className="card-meta">No subimos ni guardamos tu vídeo: solo este enlace, por si una oferta pide un vídeo en su formulario. Comprueba que el enlace se puede abrir con «cualquiera con el enlace».</p>
-      <label className="check-label" style={{ flexDirection: 'row', alignItems: 'flex-start' }}><input type="checkbox" checked={consent} disabled={Boolean(p.consent_at)} onChange={e => setConsent(e.target.checked)} /> <span>Acepto que Women Digital Closer guarde estos datos para recomendarme ofertas y ayudarme a preparar candidaturas. Estos datos no se envían a ninguna empresa ni a modelos de inteligencia artificial; solo viajan a un proveedor de IA si, al pedir ayuda para responder un formulario, marco expresamente esa casilla, y en la sala de práctica para simular la conversación. Puedo corregirlos o borrarlos aquí cuando quiera y retirar este permiso. He leído la <a href="/privacidad" target="_blank" rel="noopener noreferrer">política de privacidad</a> y los <a href="/terminos" target="_blank" rel="noopener noreferrer">términos y condiciones</a>. <em>(Texto provisional, pendiente de revisión legal.)</em></span></label>
-      <VoiceConsentBox />
-      {error && <div className="alert error" role="alert"><span>{error}</span></div>}
-      {notice && !fresh && <div className="auth-note" role="status">{notice}</div>}
-      <button className="primary" disabled={busy || (!p.consent_at && !consent)}>{busy ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />} Guardar perfil</button>
-    </form>
-          <button type="button" className="link-button" onClick={() => void erase()} disabled={busy}><Trash2 size={14} aria-hidden="true" /> Borrar mi perfil</button></details>
+        {ready && <details id="perfil" ref={profileBox}><summary>Tu perfil <small>{p.target_roles.length ? p.target_roles.map(role => ROLE_LABELS[role as keyof typeof ROLE_LABELS] ?? role).join(' · ') : 'sin puesto elegido'}</small></summary>{form}
+          <button type="button" className="link-button" onClick={() => void erase()} disabled={busy}><Trash2 size={14} aria-hidden="true" /> Borrar mi perfil</button></details>}
         {ready && <ApplicationForm onLost={onLost} onSaved={() => { setKit(n => n + 1); bump(); }} />}
         {ready && <details data-testid="notices"><summary>Avisos por email</summary><StudentAlerts onLost={onLost} /><StudentReminders onLost={onLost} /></details>}
-      </div></>}
+      </div>}</>}
       <p className="card-meta"><a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a></p>
     </main></div>;
 }
