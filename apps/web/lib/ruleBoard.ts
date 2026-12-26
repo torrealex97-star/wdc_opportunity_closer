@@ -19,7 +19,7 @@ export type RuleLoss = {
 export type RuleBoard = { days: number; truncated: boolean; collected: number; approved: number; human: number; pending: number; other: number; sources: string[]; rules: RuleLoss[] };
 
 /** Orden en que juzga `judgeOffer`: cada regla solo ve lo que dejaron pasar las anteriores. */
-export const RULE_ORDER = ['no_es_oferta', 'enlace_cerrado', 'caducada', 'sin_perfil', 'sin_mercado', 'comercial_sin_claridad', 'score_bajo', 'idioma_dudoso', 'ingles_sin_espanol'] as const;
+export const RULE_ORDER = ['no_es_oferta', 'vende_formacion', 'enlace_cerrado', 'caducada', 'sin_perfil', 'sin_mercado', 'comercial_sin_claridad', 'score_bajo', 'idioma_dudoso', 'ingles_sin_espanol'] as const;
 export const SAMPLE = 60;
 const SALES = /\b(closers?|setters?|high.?ticket|appointment.?sett\w*|ventas|vendedor\w*|sales|comercial(?:es)?|televenta)\b/i;
 

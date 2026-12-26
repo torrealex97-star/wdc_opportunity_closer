@@ -375,8 +375,22 @@ console.log('PASS  una oferta retirada por puntos que ya llega al mínimo se vue
 
 // Milanuncios sin categoría trajo cachorros «setter», libros y cuchillos: por la dirección se sabe que no son trabajo.
 const milanuncios = category => judgeOffer({ ...good, url: `https://www.milanuncios.com/${category}/anuncio-1.htm` });
-for (const c of ['setters', 'libros', 'articulos-de-caza', 'adopciones', 'motos-clasicas']) assert.deepEqual([milanuncios(c).decision, milanuncios(c).why], ['withdraw', 'no_es_oferta'], c);
+for (const c of ['setters', 'libros', 'articulos-de-caza', 'adopciones', 'motos-clasicas', 'otros-cursos']) assert.deepEqual([milanuncios(c).decision, milanuncios(c).why], ['withdraw', 'no_es_oferta'], c);
 for (const c of ['comerciales', 'otros-comerciales-independientes', 'oportunidades-de-negocio', 'marketing', 'otras-empleo']) assert.equal(milanuncios(c).decision, 'approve', c);
 console.log('PASS  un anuncio de Milanuncios fuera de empleo no llega nunca a las alumnas');
+
+// Orden del propietario (26-dic): un curso anunciado como empleo no se acepta nunca, venga de donde venga. La academia que contrata, sí.
+const withText = description => judgeOffer({ ...good, description });
+for (const text of [
+  'Oportunidad laboral en el sector digital. Desde Sales Academy ofrecemos la oportunidad de formarte como Setter y Closer. Escríbeme y te cuento los detalles sobre la formación y cómo empezar.',
+  'Conviértete en closer de ventas desde casa y sin experiencia. Plazas limitadas en nuestra academia. Trabajo remoto con comisiones.',
+  'Curso online de closer y setter con prácticas. Inscríbete hoy y empieza a trabajar desde casa en ventas digitales.',
+]) assert.deepEqual([withText(text).decision, withText(text).why], ['withdraw', 'vende_formacion'], text);
+for (const text of [
+  'Somos la mayor academia de e-learning en español y buscamos un closer de ventas para cerrar matrículas de nuestros cursos por videollamada.',
+  'Buscamos setter para agendar reuniones. Posibilidad de convertirte en closer si demuestras habilidades de venta, con comisiones por cierre.',
+  'Buscamos closer para vender nuestro curso de closer. Formación inicial gratuita, fijo más comisiones y leads agendados.',
+]) assert.notEqual(withText(text).why, 'vende_formacion', text);
+console.log('PASS  un curso de closer anunciado como empleo no se acepta nunca; la academia que contrata sigue entrando');
 
 server.close();

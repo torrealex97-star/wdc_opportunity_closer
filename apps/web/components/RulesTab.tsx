@@ -16,6 +16,7 @@ import SourceIdeas from './SourceIdeas';
 // Recogida y reglas: ¿qué regla descarta demasiado? El recorrido de lo recogido, con lo que se pierde en cada regla y ejemplos.
 // `publish`: lo descartado se puede publicar a mano y la alumna lo verá. Sin puesto, sin país o ya viejo no llegaría a verlo.
 const RULE: Record<string, { does: string; next: string; publish?: true; place?: { label: string; tab: 'apify' } }> = {
+  vende_formacion: { does: 'Quita academias que anuncian su curso de closer o setter como si fuera un empleo.', next: 'Nada que ajustar: no se aceptan nunca.' },
   no_es_oferta: { does: 'Quita lo que no es un anuncio de trabajo: páginas de resultados y artículos en venta.', next: 'Nada que ajustar mientras los ejemplos sean listados.' },
   enlace_cerrado: { does: 'Quita anuncios cuyo enlace ya está cerrado.', next: 'Nada que ajustar: ya no se puede aplicar.' },
   caducada: { does: 'Quita anuncios publicados hace 10 días o más.', next: 'Si muchas llegan ya viejas, pide a esa búsqueda solo anuncios recientes.', place: { label: 'Ajustar búsquedas', tab: 'apify' } },

@@ -10,12 +10,12 @@ export const AUDIT_MAX = 2000;
 const PAGE = 500;
 // Columnas mínimas para `withdrawalReason`. Si esa función empieza a mirar otro campo, hay que traerlo aquí:
 // el tipo `Retirable` del motivo obliga a actualizarlo, y esta consulta es el único sitio que lo alimenta.
-const SELECT = 'id,source,title,company,url,editorial_status,verified_result,reviewed_by,score';
+const SELECT = 'id,source,title,company,url,description,editorial_status,verified_result,reviewed_by,score';
 
 export type RuleAuditMatch = {
   id: string; source: string; title: string; company: string | null; url: string;
   editorial_status: string; verified_result: string | null; reviewed_by: string | null; score: number | null;
-  /** Motivo de la regla: `no_es_oferta` (listado de portal) o `enlace_cerrado`. */
+  /** Motivo de la regla: `no_es_oferta` (listado de portal), `vende_formacion` (un curso) o `enlace_cerrado`. */
   why: string;
 };
 
@@ -34,12 +34,12 @@ export async function auditApprovedByRules(max = AUDIT_MAX): Promise<RuleAudit |
   const now = encodeURIComponent(new Date().toISOString());
   // Mismo paginador que el resto del panel: una página corta no prueba que no haya más, y un fallo devuelve null
   // (nunca una lista parcial disfrazada de completa).
-  const page = await pagedRest<RuleAuditMatch>(`external_offers?org_id=eq.${ORG}&editorial_status=in.(approved,published)&expires_at=gt.${now}&select=${SELECT}`, 'id.asc', max, PAGE);
+  const page = await pagedRest<RuleAuditMatch & { description: string | null }>(`external_offers?org_id=eq.${ORG}&editorial_status=in.(approved,published)&expires_at=gt.${now}&select=${SELECT}`, 'id.asc', max, PAGE);
   if (!page) return null;
   const matches: RuleAuditMatch[] = [];
   const by_reason: Record<string, number> = {};
-  for (const row of page.rows) {
-    const why = withdrawalReason(row);
+  for (const { description, ...row } of page.rows) { // el texto solo sirve para juzgar: no viaja al panel
+    const why = withdrawalReason({ ...row, description });
     if (!why) continue;
     by_reason[why] = (by_reason[why] ?? 0) + 1;
     matches.push({ ...row, why });

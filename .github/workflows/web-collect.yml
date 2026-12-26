@@ -7,17 +7,51 @@ name: Web collect (pasadas extra)
 # Destino: el despliegue de Vercel (closer-ia-ops.vercel.app), que es donde vive el cron de recogida con su CRON_SECRET. El dominio
 # app.womendigitalclosers.com lo sirve el Worker de Cloudflare `closer-web`, con otro CRON_SECRET: llamarlo daba 401 (medido el 01-dic).
 # La URL no es secreta, así que va aquí. Secreto del repositorio: CRON_SECRET (el mismo de Vercel). Sin él, el paso se salta y avisa.
+# 2026-12-26: GitHub se salta parte de los horarios (con 3 al día salían 2) y 330 ofertas recogidas a las 09:40 seguían sin revisar a las 13:00.
+# Ahora se intenta cada 2 h y solo corre si hace 5 h o más de la última recogida de verdad; además va siempre detrás de «Automejora», que es
+# la que acaba de traer ofertas nuevas.
 on:
   schedule:
-    - cron: '37 0,12,18 * * *'
+    - cron: '37 */2 * * *'
+  workflow_run:
+    workflows: [Automejora]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: web-collect
   cancel-in-progress: false
 jobs:
+  turno:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    outputs:
+      toca: ${{ steps.mirar.outputs.toca }}
+    steps:
+      - id: mirar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENTO: ${{ github.event_name }}
+          R: repos/${{ github.repository }}/actions
+        run: |
+          toca=si
+          if [ "$EVENTO" = workflow_run ]; then
+            sleep 240 # las búsquedas recién lanzadas tardan unos minutos en entregar
+          elif [ "$EVENTO" = schedule ]; then
+            desde=$(date -u -d '5 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+            # Cuenta el trabajo «collect», no la ejecución: una que solo miró el turno también acaba en verde. Si no se puede leer, se recoge.
+            for id in $(gh api "$R/workflows/web-collect.yml/runs?status=success&created=>=$desde&per_page=20" --jq '.workflow_runs[].id' || true); do
+              hecha=$(gh api "$R/runs/$id/jobs" --jq '[.jobs[]|select(.name=="collect" and .conclusion=="success")]|length' || echo 0)
+              if [ "$hecha" != 0 ]; then toca=no; break; fi
+            done
+          fi
+          echo "Toca recoger: $toca"; echo "toca=$toca" >> "$GITHUB_OUTPUT"
   collect:
+    needs: turno
+    if: needs.turno.outputs.toca == 'si'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

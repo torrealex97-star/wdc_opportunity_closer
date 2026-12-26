@@ -50,23 +50,38 @@ const INDEX_TITLE = /^\s*(?:ofertas? de (?:trabajo|empleo)|empleos? (?:de|en)|tr
 // Univision: con `s?` la regla las retiraba como si fueran listados (y una de ellas la había aprobado una
 // persona a mano).
 const INDEX_URL = /\/(?:ofertas-trabajo|ofertas-empleo|empleos|jobs?\/search|jobsearch|search\/jobs|vacantes)\b/i;
-// Milanuncios lleva la categoría en la dirección. Solo valen las de empleo y negocio: «setter» también es una raza de perro (26-dic).
+// Milanuncios lleva la categoría en la dirección. Solo valen las de empleo y negocio: «setter» también es una raza de perro (26-dic),
+// y en «otros-cursos» se anuncian academias que venden formación de closer como si fuera empleo.
 const MILANUNCIOS = /^https?:\/\/(?:www\.)?milanuncios\.com\/([a-z0-9-]+)\//i;
-const JOB_CATEGORY = /comercial|empleo|trabajo|venta|marketing|publicidad|telefon|telemark|teleoper|atencion|administrativ|secretari|negocio|cursos/i;
+const JOB_CATEGORY = /comercial|empleo|trabajo|venta|marketing|publicidad|telefon|telemark|teleoper|atencion|administrativ|secretari|negocio/i;
 const isOtherGoods = (url: string | null | undefined) => { const category = MILANUNCIOS.exec(url ?? '')?.[1]; return Boolean(category && !JOB_CATEGORY.test(category)); };
 const isIndexPage = (row: Retirable) => isOtherGoods(row.url) || (!row.company && INDEX_TITLE.test(row.title ?? '')) || INDEX_URL.test(row.url ?? '');
 
-// Campos que bastan para decidir una retirada (sin leer la descripción). La auditoría del catálogo usa
+// Anuncios que VENDEN formación de closer o setter como si fuera empleo (orden del propietario, 2026-12-26: no se aceptan nunca, de ninguna
+// fuente). Hacen falta dos señales: que ofrezca a quien lee formarse en el puesto y que lo que hay detrás sea un curso. Las academias que
+// contratan de verdad (Closer que vende matrículas, «te formamos gratis») no las cumplen y se quedan.
+const ROLE_WORD = '(?:setters?|closers?|cerrador(?:a|es)?)\\b';
+const LEARN_ROLE = new RegExp(`(?:f[oó]rmate|formarte|convertirte|convi[eé]rtete|aprender? a ser|certif[ií]ca(?:te|rte))[^.]{0,40}\\b${ROLE_WORD}`, 'i');
+const COURSE_BEHIND = /nuestr[oa]s? (?:academia|curso|formaci[oó]n|m[aá]ster|bootcamp)|\bacademy\b|sobre la formaci[oó]n|formaci[oó]n especializada|inscr[ií]bete|matric[uú]late|plazas limitadas|precio del curso/i;
+const COURSE_AD = new RegExp(`(?:curso|m[aá]ster|bootcamp|formaci[oó]n)[^.]{0,25}\\b${ROLE_WORD}`, 'i');
+const ENROL = /inscr[ií]bete|matric[uú]late|plazas limitadas|precio del curso|informaci[oó]n sobre (?:el curso|la formaci[oó]n)/i;
+const sellsTraining = (row: Retirable) => {
+  const text = `${row.title ?? ''}. ${row.description ?? ''}`;
+  return (LEARN_ROLE.test(text) && COURSE_BEHIND.test(text)) || (COURSE_AD.test(text) && ENROL.test(text));
+};
+
+// Campos que bastan para decidir una retirada. La auditoría del catálogo usa
 // exactamente este tipo, así que no puede quedarse corta de datos sin que el compilador lo diga.
-type Retirable = Pick<Row, 'title' | 'company' | 'url' | 'verified_result'>;
+type Retirable = Pick<Row, 'title' | 'company' | 'url' | 'verified_result' | 'description'>;
 
 /**
- * Lo que las reglas retiran sin mirar nada más: una página de resultados de un portal o un enlace ya cerrado.
+ * Lo que las reglas retiran sin mirar nada más: lo que no es una oferta, un curso anunciado como empleo o un enlace ya cerrado.
  * Se aísla para que la auditoría del catálogo (ofertas YA aprobadas) use el mismo criterio y no una copia que
  * se desincronice: una regla equivocada se vería en la auditoría antes de borrar nada.
  */
 export function withdrawalReason(row: Retirable): string | null {
   if (isIndexPage(row)) return 'no_es_oferta';
+  if (sellsTraining(row)) return 'vende_formacion';
   if (row.verified_result === 'closed') return 'enlace_cerrado';
   return null;
 }

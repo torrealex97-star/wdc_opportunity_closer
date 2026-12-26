@@ -1,10 +1,10 @@
 name: Automejora
 # Automejora diaria y semanal de la búsqueda (2026-12-26, orden del propietario). Llama a `GET /api/cron/tune` en el despliegue de Vercel,
-# el mismo destino y secreto que «Web collect». Dos pasadas: la primera decide (una vez al día) y las dos hacen el barrido barato por
+# el mismo destino y secreto que «Web collect». Tres pasadas: la primera decide (una vez al día) y todas hacen el barrido barato por
 # países y JSearch. No sube ningún tope. Va antes de la recogida de las 06:00 UTC para que esa pasada ya use lo decidido.
 on:
   schedule:
-    - cron: '13 4,15 * * *'
+    - cron: '13 4,10,16 * * *' # tres intentos: GitHub se salta alguno y repetir es seguro
   workflow_dispatch:
 permissions:
   contents: read
