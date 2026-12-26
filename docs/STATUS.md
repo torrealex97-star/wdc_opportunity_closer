@@ -1,3 +1,8 @@
+## Ver como alumna y ramas al día — 2026-12-26
+
+- #288 y las tres actualizaciones de librerías (#256, #255, #212) unidas a las pantallas nuevas; #291 sustituida por «perfil en un minuto» (*tested*).
+- Detalle: `docs/diseno/cambios/lote-8-ver-como-alumna.md`.
+
 ## Revisión de llamada: cabe una llamada de verdad — 2026-12-25
 
 - Un botón para traerla y una frase que cambiar; ficha en `docs/diseno/cambios/lote-5-revision.md`.
