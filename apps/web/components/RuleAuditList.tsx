@@ -9,7 +9,7 @@ import { offerStateLabel } from '../lib/offerStates';
 // Un fallo se muestra como fallo (con reintento), nunca como «0 ofertas que retirar».
 type Match = { id: string; source: string; title: string; company: string | null; url: string; editorial_status: string; verified_result: string | null; reviewed_by: string | null; score: number | null; why: string };
 type Audit = { scanned: number; matches: Match[]; by_reason: Record<string, number>; truncated: boolean };
-const REASON: Record<string, string> = { no_es_oferta: 'Es un listado del portal, no una oferta', enlace_cerrado: 'El enlace ya está cerrado' };
+const REASON: Record<string, string> = { no_es_oferta: 'Es un listado o un artículo en venta, no una oferta', enlace_cerrado: 'El enlace ya está cerrado' };
 const REVIEWED: Record<string, string> = { 'auto-reglas': 'por las reglas', 'auto-vigencia': 'por la vigencia automática', 'auto-retira': 'por las reglas' };
 
 export default function RuleAuditList({ onSessionLost }: { onSessionLost: () => void }) {

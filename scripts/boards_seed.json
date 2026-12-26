@@ -28,11 +28,6 @@
   },
   {
    "ats": "ashby",
-   "slug": "bigco",
-   "name": "LinkedIn — Turkey Tech Roles"
-  },
-  {
-   "ats": "ashby",
    "slug": "black-forest-labs",
    "name": "Black Forest Labs"
   },
@@ -148,11 +143,6 @@
   },
   {
    "ats": "ashby",
-   "slug": "lindy",
-   "name": "Lindy"
-  },
-  {
-   "ats": "ashby",
    "slug": "lovable",
    "name": "Lovable"
   },
@@ -263,11 +253,6 @@
   },
   {
    "ats": "ashby",
-   "slug": "toggl",
-   "name": "Toggl"
-  },
-  {
-   "ats": "ashby",
    "slug": "vapi",
    "name": "Vapi"
   },
@@ -285,11 +270,6 @@
    "ats": "ashby",
    "slug": "zapier",
    "name": "Zapier"
-  },
-  {
-   "ats": "greenhouse",
-   "slug": "abnormalsecurity",
-   "name": "Abnormal Security"
   },
   {
    "ats": "greenhouse",
@@ -398,11 +378,6 @@
   },
   {
    "ats": "greenhouse",
-   "slug": "hightouch",
-   "name": "Hightouch"
-  },
-  {
-   "ats": "greenhouse",
    "slug": "hootsuite",
    "name": "Hootsuite"
   },
@@ -468,18 +443,8 @@
   },
   {
    "ats": "greenhouse",
-   "slug": "safariai",
-   "name": "Safari AI"
-  },
-  {
-   "ats": "greenhouse",
    "slug": "scandit",
    "name": "Scandit"
-  },
-  {
-   "ats": "greenhouse",
-   "slug": "speechmatics",
-   "name": "Speechmatics"
   },
   {
    "ats": "greenhouse",
@@ -490,11 +455,6 @@
    "ats": "greenhouse",
    "slug": "sumup",
    "name": "SumUp"
-  },
-  {
-   "ats": "greenhouse",
-   "slug": "synthesia",
-   "name": "Synthesia"
   },
   {
    "ats": "greenhouse",

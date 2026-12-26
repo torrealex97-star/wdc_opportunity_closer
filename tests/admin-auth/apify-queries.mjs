@@ -212,6 +212,10 @@ step('Bumeran (memo23) pide la ficha de cada oferta (`scrapeDetails`): sin ella 
   assert.deepEqual(inputExtrasFor('MEMO23/Bumeran-Job-Scraper'), { scrapeDetails: true }, 'el nombre del actor no distingue mayúsculas');
 });
 
+step('Milanuncios (rastriq) busca solo en empleo: «setter» también es una raza de perro (26-dic: 100 anuncios pagados, casi ninguno trabajo)', () => {
+  assert.deepEqual(inputExtrasFor('rastriq/milanuncios-scraper'), { categorySlug: 'ofertas-de-empleo' });
+});
+
 step('LinkedIn valig: solo títulos de venta remota (`titleInclude`/`titleExclude`); si no mejora, basta borrar la línea de INPUT_EXTRAS y se vuelve a curious_coder', () => {
   const e = inputExtrasFor('valig/linkedin-jobs-scraper');
   assert.ok(Array.isArray(e.titleInclude) && e.titleInclude.includes('closer') && e.titleInclude.includes('setter') && e.titleInclude.includes('cold call'));

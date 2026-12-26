@@ -513,7 +513,7 @@ await step('Fuentes externas: filtra closers de España, verifica y aprueba; el 
   if (!(await auditPanel.evaluate(el => el.open))) await auditPanel.locator('summary').click();
   await auditPanel.getByRole('button', { name: /Comprobar de nuevo/ }).click();
   await page.getByTestId('rule-audit').getByText('Ofertas de trabajo de Closer').waitFor();
-  assert.match(await page.getByTestId('rule-audit').innerText(), /Es un listado del portal, no una oferta/);
+  assert.match(await page.getByTestId('rule-audit').innerText(), /Es un listado o un artículo en venta, no una oferta/);
   assert.match(await page.getByTestId('rule-audit').innerText(), /Solo lectura/);
   assert.equal([...state.external.values()].find(o => o.title === 'Ofertas de trabajo de Closer').editorial_status, 'approved', 'la auditoría no cambia ninguna oferta');
   state.external.delete('old-index'); // fuera del estado para no alterar los recuentos de los pasos siguientes

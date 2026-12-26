@@ -12,4 +12,5 @@ Sin primer repaso, sin cambios, repaso antiguo y fallo de lectura se dicen con f
 
 ## Comprobado
 - **Tested:** `autotune-view.mjs` y `ui.mjs` (1440 y 390 px, sin desbordar), con datos inventados.
+- **Verified (26-dic, producción):** primer repaso y barrido reales: 137 ofertas recogidas por 0,07 US$.
 - **Sin comprobar:** la pantalla con el primer repaso real.
