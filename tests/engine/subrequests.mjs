@@ -137,7 +137,9 @@ assert.equal(t.SOURCES.length, 30, 'el catálogo del motor tiene 30 fuentes: si 
 // 2026-12-17 (tarde): Jobgether suma +1 por el reintento del 403 intermitente de Cloudflare: 187 + 1 = 188.
 // 2026-12-18: RemotoJOB pasa de 1 fetch (feed general, inglés) a 3 términos de búsqueda en su feed
 // (`?s=ventas|comercial|closer`): 188 + 2 = 190.
-assert.equal(TOTAL_COST, 190, 'coste medido del barrido completo: 190 subrequests de fetch');
+// 2026-12-20: Freelancer cuenta los dos intentos de sus búsquedas y de sus detalles (10 → 20, +10) y
+// Jobicy declara su reintento (1 → 2, +1): 190 + 11 = 201.
+assert.equal(TOTAL_COST, 201, 'coste medido del barrido completo: 201 subrequests de fetch');
 
 // 8) Coste declarado POR RESULTADO de los dos conectores que declaran capacidad (Jobgether y Get on
 //    Board, categoría sales). Se calcula, no se escribe a mano: si mañana cambia un término o una página,
