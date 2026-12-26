@@ -375,7 +375,7 @@ console.log('PASS  una oferta retirada por puntos que ya llega al mínimo se vue
 
 // Milanuncios sin categoría trajo cachorros «setter», libros y cuchillos: por la dirección se sabe que no son trabajo.
 const milanuncios = category => judgeOffer({ ...good, url: `https://www.milanuncios.com/${category}/anuncio-1.htm` });
-for (const c of ['setters', 'libros', 'articulos-de-caza', 'adopciones', 'motos-clasicas']) assert.deepEqual([milanuncios(c).decision, milanuncios(c).why], ['withdraw', 'no_es_oferta'], c);
+for (const c of ['setters', 'libros', 'articulos-de-caza', 'adopciones', 'motos-clasicas', 'otros-cursos']) assert.deepEqual([milanuncios(c).decision, milanuncios(c).why], ['withdraw', 'no_es_oferta'], c);
 for (const c of ['comerciales', 'otros-comerciales-independientes', 'oportunidades-de-negocio', 'marketing', 'otras-empleo']) assert.equal(milanuncios(c).decision, 'approve', c);
 console.log('PASS  un anuncio de Milanuncios fuera de empleo no llega nunca a las alumnas');
 

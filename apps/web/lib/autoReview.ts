@@ -50,9 +50,10 @@ const INDEX_TITLE = /^\s*(?:ofertas? de (?:trabajo|empleo)|empleos? (?:de|en)|tr
 // Univision: con `s?` la regla las retiraba como si fueran listados (y una de ellas la había aprobado una
 // persona a mano).
 const INDEX_URL = /\/(?:ofertas-trabajo|ofertas-empleo|empleos|jobs?\/search|jobsearch|search\/jobs|vacantes)\b/i;
-// Milanuncios lleva la categoría en la dirección. Solo valen las de empleo y negocio: «setter» también es una raza de perro (26-dic).
+// Milanuncios lleva la categoría en la dirección. Solo valen las de empleo y negocio: «setter» también es una raza de perro (26-dic),
+// y en «otros-cursos» se anuncian academias que venden formación de closer como si fuera empleo.
 const MILANUNCIOS = /^https?:\/\/(?:www\.)?milanuncios\.com\/([a-z0-9-]+)\//i;
-const JOB_CATEGORY = /comercial|empleo|trabajo|venta|marketing|publicidad|telefon|telemark|teleoper|atencion|administrativ|secretari|negocio|cursos/i;
+const JOB_CATEGORY = /comercial|empleo|trabajo|venta|marketing|publicidad|telefon|telemark|teleoper|atencion|administrativ|secretari|negocio/i;
 const isOtherGoods = (url: string | null | undefined) => { const category = MILANUNCIOS.exec(url ?? '')?.[1]; return Boolean(category && !JOB_CATEGORY.test(category)); };
 const isIndexPage = (row: Retirable) => isOtherGoods(row.url) || (!row.company && INDEX_TITLE.test(row.title ?? '')) || INDEX_URL.test(row.url ?? '');
 
