@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { timeLeft, MIN_STEP_MS } from './cronBudget';
 import { usd as fmtUsd } from './fmt';
 import { accountOf, listAccounts } from './apifyAccounts';
-import { dailyApify, listActors, listRuns, monthSpent, RUN_CAP_USD, startRun, TEST_CAP_USD, windowsFor, listRunsFor, type ActorRow, type HarvestResult, type RunRow } from './apify';
+import { dailyApify, listActors, SWEEP_BY, listRuns, monthSpent, RUN_CAP_USD, startRun, TEST_CAP_USD, windowsFor, listRunsFor, type ActorRow, type HarvestResult, type RunRow } from './apify';
+import { isQuotaError, EXPLORE_H, NORMAL_H, type TunePlan } from './autotune';
+import { activePlan } from './autotuneStore';
 import { approvedBySource, ORG } from './external';
 import { approvedPerUsd, measuredCost, readBudget } from './paidBudget';
 import { expectedRunCost, paceRoutes } from './spendPlan';
@@ -16,7 +18,8 @@ import { serviceRest } from './supabaseAuth';
 const DAY = 24 * 3600 * 1000, FAIL = new Set(['FAILED', 'TIMED-OUT', 'TIMED_OUT', 'ABORTED']);
 export const MAX_ATTEMPTS = 3, MAX_PER_DAY = 6, MAX_FAILED_PER_DAY = 4, RECIPE_COOLDOWN_FAILS = 2;
 const isActive = (r: RunRow) => r.status === 'RUNNING' || (r.status === 'SUCCEEDED' && !r.finished_at);
-const isFailed = (r: RunRow) => FAIL.has(r.status) || (r.status === 'SUCCEEDED' && Boolean(r.finished_at) && r.harvested === 0);
+// La cuenta sin saldo no es un fallo del buscador: contarlo retiró buscadores buenos (05-07 dic).
+const isFailed = (r: RunRow) => (FAIL.has(r.status) && !isQuotaError(r.error)) || (r.status === 'SUCCEEDED' && Boolean(r.finished_at) && r.harvested === 0);
 const isGood = (r: RunRow) => r.status === 'SUCCEEDED' && Boolean(r.finished_at) && r.harvested > 0;
 const age = (r: RunRow, now: number) => now - Date.parse(r.started_at);
 
@@ -24,6 +27,7 @@ export type RecipeState = 'ok' | 'failed' | 'running' | 'unknown';
 export function recipeState(actorId: string | undefined, runs: RunRow[], now = Date.now()): { state: RecipeState; error?: string; items?: number } {
   const last = actorId ? runs.filter(r => r.actor_id === actorId && age(r, now) < DAY).sort((a, b) => b.started_at.localeCompare(a.started_at))[0] : undefined;
   if (!last) return { state: 'unknown' };
+  if (isQuotaError(last.error)) return { state: 'unknown' };
   if (isActive(last)) return { state: 'running' };
   if (isFailed(last)) return { state: 'failed', error: last.error ?? (last.harvested === 0 ? 'No devolvió ofertas.' : undefined) };
   return { state: 'ok', items: last.harvested };
@@ -46,6 +50,13 @@ export function orderRecipes(portal: Portal, rows: ActorRow[], runs: RunRow[], n
   const failed = (r: Recipe) => recipeState(rows.find(a => normalizeActor(a.actor) === normalizeActor(r.actor))?.id, runs, now).state === 'failed';
   const usable = recipesOf(portal, rows);
   return [...usable.filter(r => !failed(r)), ...usable.filter(failed)];
+}
+
+/** El buscador a prueba esta semana va primero; si no hay, el que mejor rinde medido. Uno que falló hoy no se adelanta. */
+export function preferActor(recipes: Recipe[], tuned: { actor?: string; trial?: string } | undefined, healthy: (actor: string) => boolean): Recipe[] {
+  const want = [tuned?.trial, tuned?.actor].find(a => a && healthy(a)); if (!want) return recipes;
+  const first = recipes.filter(r => normalizeActor(r.actor) === normalizeActor(want));
+  return [...first, ...recipes.filter(r => !first.includes(r))];
 }
 
 // Retirada automática: un buscador con 3 fallos seguidos que NO caen el mismo día y ninguna ejecución buena en 14
@@ -82,7 +93,7 @@ export function retirementCandidates(portal: Portal, rows: ActorRow[], runs: Run
 const templateFor = (portal: Portal, recipe: Recipe) => recipe.inputTemplate ?? portal.inputTemplate ?? null;
 const sameTemplate = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-async function ensureRows(portal: Portal, by: string): Promise<ActorRow[]> {
+export async function ensureRows(portal: Portal, by: string): Promise<ActorRow[]> {
   let rows = (await listActors() ?? []).filter(a => a.source === portal.source);
   for (const r of portal.recipes) {
     const existing = rows.find(a => normalizeActor(a.actor) === normalizeActor(r.actor));
@@ -114,11 +125,11 @@ async function recordStartFailure(row: ActorRow, error: string, by: string) {
 export const PORTAL_PRIORITY: Record<string, number> = { infojobs: 1, elempleo: -1 };
 
 // Errores que NO dependen del buscador: probar otro no sirve (presupuesto, clave, ya hay una búsqueda, base de datos).
-const GLOBAL_STOP = /Presupuesto|gasto del mes|Guarda antes la clave|rechaz[oó] la clave|Ya hay una ejecuci|registrar|cuenta de Apify (asignada|«)/i;
+const GLOBAL_STOP = /Presupuesto|gasto del mes|Guarda antes la clave|rechaz[oó] la clave|Ya hay una ejecuci|registrar|cuenta de Apify (asignada|«)|platform-feature-disabled|monthly usage|maximum usage|HTTP 402/i;
 
 export type SearchResult = { ok: true; recipe: string; actor: string; fallback: boolean; attempts: Array<{ recipe: string; error: string }> }
   | { ok: false; busy?: boolean; stopped?: boolean; /** Todo ya probado: no es un fallo ni se gasta. */ waiting?: boolean; error: string; attempts: Array<{ recipe: string; error: string }> };
-export async function searchPortal(portal: Portal, opts: { by: string; publicBase: string; test?: boolean; maxAttempts?: number; now?: number; maxChargeUsd?: number }): Promise<SearchResult> {
+export async function searchPortal(portal: Portal, opts: { by: string; publicBase: string; test?: boolean; maxAttempts?: number; now?: number; maxChargeUsd?: number; plan?: TunePlan | null }): Promise<SearchResult> {
   const now = opts.now ?? Date.now(), attempts: Array<{ recipe: string; error: string }> = [];
   const [rows, runs] = [await ensureRows(portal, opts.by), await listRuns(80) ?? []];
   const mine = runs.filter(r => rows.some(a => a.id === r.actor_id) && age(r, now) < DAY);
@@ -129,21 +140,23 @@ export async function searchPortal(portal: Portal, opts: { by: string; publicBas
   if (!manual && mine.filter(isFailed).length >= MAX_FAILED_PER_DAY) return { ok: false, stopped: true, error: 'Ya hay varios intentos sin resultado hoy en este portal; se vuelve a intentar mañana o desde «Probar ruta».', attempts };
   if (mine.length >= MAX_PER_DAY * 2 && !manual) return { ok: false, stopped: true, error: 'Ya se han hecho muchos intentos hoy en este portal; se vuelve a intentar mañana.', attempts };
   const waiting: string[] = [];
-  for (const recipe of orderRecipes(portal, rows, runs, now).slice(0, opts.maxAttempts ?? MAX_ATTEMPTS)) {
+  // Automejora: qué términos y qué buscador van primero. Una pulsación o una prueba del propietario siguen el orden de siempre.
+  const tuned = manual ? undefined : (opts.plan === undefined ? await activePlan(now) : opts.plan)?.portals[portal.source];
+  for (const recipe of preferActor(orderRecipes(portal, rows, runs, now), tuned, id => recipeState(rows.find(a => normalizeActor(a.actor) === normalizeActor(id))?.id, runs, now).state !== 'failed').slice(0, opts.maxAttempts ?? MAX_ATTEMPTS)) {
     const row = rows.find(a => normalizeActor(a.actor) === normalizeActor(recipe.actor)); if (!row) continue;
     // Entrada que ya falló dos veces hoy (HTTP 4xx, 0 elementos…): no se repite en una búsqueda automática; mañana, o desde «Probar ruta».
     if (!manual && runs.filter(r => r.actor_id === row.id && age(r, now) < DAY && isFailed(r)).length >= RECIPE_COOLDOWN_FAILS) { attempts.push({ recipe: recipe.name, error: 'Falló dos veces hoy: en pausa hasta mañana (revisar su entrada).' }); continue; }
     const usable = opts.test ? { ...row, max_items: portal.testItems } : row;
     // Reglas de búsqueda con memoria (searchRules.ts): no repite término+fecha ya recogidos y, si un término no trajo ofertas nuevas en una
     // fecha, lo prueba en otra. Una pulsación manual o una prueba no se frenan: usan el término del día de siempre.
-    const terms = queriesFor(portal);
+    const terms = tuned?.terms.length ? tuned.terms : queriesFor(portal);
     // La ventana sale de la plantilla de la FILA que de verdad se lanza (`usable`), no de la del catálogo: si la fila no se sincronizó, no se
     // promete una ventana que el actor no recibirá. El historial es el de ESE actor de los últimos días (no las 80 ejecuciones globales).
     const history = terms.length ? (await listRunsFor(row.id, 4)) ?? runs.filter(r => r.actor_id === row.id) : [];
     const pick = terms.length ? pickSearch(terms, history, { now, windows: windowsFor(usable.input_template), startIndex: dayIndex(now) }) : null;
     if (!pick && terms.length && !manual) { waiting.push(recipe.name); continue; }
-    const query = pick?.query ?? queryForDay(portal, now), country = countryForDay(portal, now);
-    const r = await startRun(usable, opts.by, opts.publicBase, { maxChargeUsd: opts.test ? TEST_CAP_USD : (opts.maxChargeUsd ?? RUN_CAP_USD), ...(pick?.window_hours ? { window: pick.window_hours } : {}), vars: { max_items: usable.max_items, ...(query ? { query } : {}), ...(country ? { country } : {}) } });
+    const query = pick?.query ?? (tuned?.terms.length ? tuned.terms[dayIndex(now) % tuned.terms.length] : queryForDay(portal, now)), country = countryForDay(portal, now);
+    const r = await startRun(usable, opts.by, opts.publicBase, { maxChargeUsd: opts.test ? TEST_CAP_USD : tuned?.trial && normalizeActor(tuned.trial) === normalizeActor(recipe.actor) ? Math.min(TEST_CAP_USD, opts.maxChargeUsd ?? RUN_CAP_USD) : (opts.maxChargeUsd ?? RUN_CAP_USD), ...(pick?.window_hours ? { window: pick.window_hours } : {}), vars: { max_items: usable.max_items, ...(query ? { query } : {}), ...(country ? { country } : {}) } });
     if (r.ok) return { ok: true, recipe: recipe.name, actor: recipe.actor, fallback: attempts.length > 0, attempts };
     if (GLOBAL_STOP.test(r.error)) return { ok: false, busy: /Ya hay una ejecuci/i.test(r.error), stopped: true, error: r.error, attempts };
     attempts.push({ recipe: recipe.name, error: r.error }); await recordStartFailure(row, r.error, opts.by);
@@ -156,6 +169,7 @@ export async function searchPortal(portal: Portal, opts: { by: string; publicBas
 // Tras recoger una ejecución: si terminó mal o sin ofertas, se lanza el siguiente buscador del mismo portal (una vez por incidente).
 export async function recoverAfter(run: RunRow, actor: ActorRow, result: HarvestResult, publicBase: string) {
   const portal = portalBySource(actor.source); if (!portal || !result.done) return undefined;
+  if (run.started_by === SWEEP_BY) return undefined; // una búsqueda del barrido sin ofertas es normal: no lanza otra más cara
   if (!(result.error || FAIL.has(result.status) || result.harvested === 0)) return undefined;
   const [rows, runs] = [(await listActors() ?? []).filter(a => a.source === portal.source), await listRuns(80) ?? []];
   const ids = new Set(rows.map(a => a.id)), now = Date.now();
@@ -213,10 +227,14 @@ export async function dailyAuto(publicBase: string, opts: { start?: boolean; dea
       }
     }
   }
+  const tuned = opts.start === false ? null : await activePlan(now);
   const pending = (opts.start === false ? [] : PORTALS).filter(portal => {
     const rows = actors.filter(a => a.source === portal.source); if (!rows.some(a => a.schedule_daily)) return false;
     const ids = new Set(rows.map(a => a.id));
-    return !runs.some(r => ids.has(r.actor_id) && (isGood(r) || isActive(r)) && age(r, now) < 20 * 3600 * 1000);
+    // El ritmo lo fija la automejora: dos al día lo que rinde, una prueba cada 14 días lo que no; sin plan, una al día.
+    const mine = tuned?.portals[portal.source], every = (mine?.every_h ?? NORMAL_H) * 3600 * 1000;
+    if (mine && mine.every_h >= EXPLORE_H && mine.last && now - Date.parse(mine.last) < every) return false;
+    return !runs.some(r => ids.has(r.actor_id) && (isGood(r) || isActive(r)) && age(r, now) < every);
   });
   if (pending.length) {
     const [budget, accounts] = await Promise.all([readBudget(), listAccounts()]);
@@ -237,7 +255,7 @@ export async function dailyAuto(publicBase: string, opts: { start?: boolean; dea
     return paceRoutes({ limitUsd: id ? accounts!.rows.find(row => row.id === id)!.monthly_usd : budget.usd, spentMonthUsd: spent, spentTodayUsd: spentToday, now: nowDate, runCapUsd: RUN_CAP_USD, routes: portals.map(p => {
       const ids = new Set(actors.filter(a => a.source === p.source).map(a => a.id));
       const mine = runs.filter(r => ids.has(r.actor_id));
-      return { code: p.id, qualified_per_usd: approvedPerUsd(mine, approved ? approved[p.source] ?? 0 : null), expected_usd: expectedRunCost(mine), priority: PORTAL_PRIORITY[p.id] ?? 0 };
+      return { code: p.id, qualified_per_usd: tuned?.portals[p.source]?.per_usd ?? approvedPerUsd(mine, approved ? approved[p.source] ?? 0 : null), expected_usd: expectedRunCost(mine), priority: PORTAL_PRIORITY[p.id] ?? 0 };
     }) });
     }));
     const plan = { order: plans.flatMap(p => p.order), caps: Object.assign({}, ...plans.map(p => p.caps)) as Record<string, number>, deferred: plans.flatMap(p => p.deferred) };
@@ -245,7 +263,7 @@ export async function dailyAuto(publicBase: string, opts: { start?: boolean; dea
     // conserva (los primeros en arrancar son los de más aprobadas por dólar) y el tope de gasto de cada ejecución (`plan.caps`) no cambia.
     const queue = plan.order.map(code => pending.find(p => p.id === code)).filter((p): p is Portal => Boolean(p));
     started.push(...await launchInParallel(queue, async portal => {
-      const r = await searchPortal(portal, { by: 'cron', publicBase, now, maxChargeUsd: plan.caps[portal.id] });
+      const r = await searchPortal(portal, { by: 'cron', publicBase, now, maxChargeUsd: plan.caps[portal.id], plan: tuned });
       return { actor: r.ok ? r.actor : portal.recipes[0].actor, ok: r.ok, ...(r.ok ? {} : { error: r.error, ...(r.waiting ? { waiting: true } : {}) }) };
     }, {
       concurrency: PARALLEL_PORTALS, deadline: opts.deadline, minMs: MIN_STEP_MS * 2,

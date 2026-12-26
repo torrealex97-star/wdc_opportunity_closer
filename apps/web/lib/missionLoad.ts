@@ -1,4 +1,4 @@
-import { ORG } from './external';
+import { ORG, TUNE_LOG_SOURCE } from './external';
 import { pagedRest } from './supabaseAuth';
 import type { Incident } from './sourceIncidents';
 import { computeMission, MISSION_ROLES, type Mission, type MOffer, type MNew, type MRun, type MActor, type MIngest } from './missionMetrics';
@@ -16,7 +16,7 @@ export async function loadMission(now = new Date()): Promise<Mission> {
     // Con las columnas de memoria (migración 20261129); si aún no existieran, se lee sin ellas y los términos quedan vacíos.
     pagedRest<MRun>(`apify_runs?org_id=eq.${ORG}&started_at=gte.${since}&select=${RUN_FIELDS},query,window_hours,items_new`, 'id.asc'),
     pagedRest<MActor>(`apify_actors?org_id=eq.${ORG}&select=id,source`, 'id.asc'),
-    pagedRest<MIngest>(`external_ingest_runs?org_id=eq.${ORG}&created_at=gte.${since}&select=source,received,created_at,note`, 'id.asc'),
+    pagedRest<MIngest>(`external_ingest_runs?org_id=eq.${ORG}&source=neq.${TUNE_LOG_SOURCE}&created_at=gte.${since}&select=source,received,created_at,note`, 'id.asc'),
     // Registro de incidencias (migración 20261130): abiertas + resueltas en 30 días. Si la tabla no existe, null → hueco declarado.
     pagedRest<Incident>(`source_incidents?org_id=eq.${ORG}&or=(closed_at.is.null,closed_at.gte.${incSince})&select=id,source,state,cause,evidence,next_step,review_on,opened_at,closed_at`, 'opened_at.desc'),
   ]);

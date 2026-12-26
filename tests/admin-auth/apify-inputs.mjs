@@ -73,7 +73,7 @@ step('diagnóstico: llegaron elementos pero ninguno guardable se dice con los ca
   assert.equal(noKeptText(10, 3, 'foo'), null); assert.equal(noKeptText(0, 0, ''), null);
 });
 
-step('actores base (2026-11-24): Computrabajo abotapi/reventadata, red Bumeran, OCC y LinkedIn Fantastic.jobs van delante con su entrada', () => {
+step('actores base (2026-11-24): Computrabajo abotapi/reventadata, red Bumeran, OCC y LinkedIn van delante con su entrada', () => {
   const find = (id, actor) => portalById(id).recipes.find(r => r.actor === actor);
   assert.equal(portalById('computrabajo').recipes[0].actor, 'abotapi/computrabajo-jobs-scraper');
   const day = Date.parse('2026-11-24T10:00:00Z');
@@ -84,7 +84,7 @@ step('actores base (2026-11-24): Computrabajo abotapi/reventadata, red Bumeran, 
   assert.ok(portalById('occ-mundial').recipes.some(r => r.actor === 'unfenced-group/occ-com-mx-scraper'));
   const li = fillTemplate(find('linkedin', 'fantastic-jobs/advanced-linkedin-job-search-api').inputTemplate, vars({ query: 'closer de ventas', country: 'US' }));
   assert.deepEqual(li.locationSearch, ['United States']); assert.deepEqual(li.aiLanguageFilter, ['Spanish']); assert.equal(li.limit, 10); assert.deepEqual(li.titleSearch, ['closer de ventas']);
-  assert.equal(portalById('linkedin').recipes[0].actor, 'fantastic-jobs/advanced-linkedin-job-search-api');
+  assert.equal(portalById('linkedin').recipes[0].actor, 'valig/linkedin-jobs-scraper');
   assert.ok(countryForDay(portalById('linkedin'), day));
   for (const id of ['computrabajo', 'laborum', 'occ-mundial', 'linkedin']) assert.equal(new Set(portalById(id).recipes.map(r => r.actor)).size, portalById(id).recipes.length, `${id}: sin actores repetidos`);
 });

@@ -17,6 +17,10 @@ export type ExternalOffer = { role?: string | null; spain?: boolean | null; scor
 export const SOURCE_RE = /^[a-z0-9-]{2,40}$/;
 /** Fuente interna donde el cron anota sus etapas: no es un portal y no aparece como fuente de ofertas. */
 export const CRON_LOG_SOURCE = 'cron-waterfall';
+/** Plan de la automejora (`autotuneStore.ts`): una fila por pasada, solo de añadir. */
+export const TUNE_LOG_SOURCE = 'autotune';
+/** Registros internos: no son fuentes de ofertas y no salen en recuentos ni listas. */
+export const isLogSource = (source: string) => source === CRON_LOG_SOURCE || source === TUNE_LOG_SOURCE;
 export const MAX_CANDIDATES = 300;
 // Revisores que NO son personas. Sus decisiones se cuentan aparte: si se confunden con las humanas, el panel
 // infla «decisiones humanas» y el acuerdo IA-persona compara a la IA consigo misma.
@@ -290,7 +294,7 @@ async function sourceNames(): Promise<string[] | null> {
   const names = new Set<string>(paused);
   for (const row of [...runs, ...recent]) {
     const source = (row as { source?: unknown } | null)?.source;
-    if (typeof source === 'string' && SOURCE_RE.test(source) && source !== CRON_LOG_SOURCE) names.add(source);
+    if (typeof source === 'string' && SOURCE_RE.test(source) && !isLogSource(source)) names.add(source);
   }
   return [...names].sort();
 }
@@ -395,7 +399,7 @@ export async function recentRuns(limit = 8): Promise<Array<{ source: string; via
 export async function runsThisMonth(now = new Date()): Promise<Array<{ note: string | null }> | null> {
   const since = encodeURIComponent(monthStart(now));
   const page = await pagedRest<{ note: string | null }>(
-    `external_ingest_runs?org_id=eq.${ORG}&created_at=gte.${since}&select=note`,
+    `external_ingest_runs?org_id=eq.${ORG}&source=neq.${TUNE_LOG_SOURCE}&created_at=gte.${since}&select=note`,
     'created_at.asc', Number.POSITIVE_INFINITY,
   );
   return page && !page.truncated ? page.rows : null;
