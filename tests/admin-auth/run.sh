@@ -214,6 +214,8 @@ node --experimental-strip-types tests/engine/language.mjs
 node --experimental-strip-types tests/engine/rolematch.mjs
 # Lease y latido del run: uno colgado se recupera como truncated con su fase, y el embudo no pinta ceros.
 node --experimental-strip-types tests/engine/runlease.mjs
+# Code review fase 4: claim atómico de /api/collect, coste con reintentos, JobToday ciudades honesto, filtro de rol y fechas seguras.
+node --experimental-strip-types tests/engine/reviewfase4.mjs
 # Una sola regla de idioma: la recuperación de retiradas también recibe el título, y la etiqueta de una fila rescatada no dice «inglés».
 node --experimental-strip-types tests/engine/langrecover.mjs
 node --experimental-strip-types tests/engine/latam.mjs

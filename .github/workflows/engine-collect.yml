@@ -18,7 +18,7 @@ jobs:
     # 15 min: la pasada completa pasó de 150 s (2026-12-07) a 260 s+ (2026-12-08, con los seis términos de
     # Jobgether y los reintentos de Workable) y ahora lleva además la SEGUNDA VUELTA de lo que cayó con
     # 429 (30 s de espera + el reintento de cada fuente). El job queda por encima del tope del curl.
-    timeout-minutes: 15
+    timeout-minutes: 17
     steps:
       # El repo tiene que estar en el runner: sin checkout, el paso del umbral no encuentra el test
       # (`Cannot find module … tests/engine/umbral_gratis.mjs`, visto en el run 48046039979).
@@ -39,8 +39,16 @@ jobs:
           # del curl queda dentro del tope del job (15 min) y por encima de la pasada más larga. 520 s
           # ya no basta: la pasada de las 13:57Z (390 s con 3 fuentes caídas) más la segunda vuelta
           # (30 s de espera + el reintento de cada caída) se va por encima de los 600 s.
-          code=$(curl -sS -o out.json -w '%{http_code}' --max-time 780 -X POST \
-            -H "X-Collect-Token: $COLLECT_TOKEN" "${ENGINE_URL%/}/api/collect" || echo 000)
+          lanzar() {
+            code=$(curl -sS -o out.json -w '%{http_code}' --max-time 780 -X POST \
+              -H "X-Collect-Token: $COLLECT_TOKEN" "${ENGINE_URL%/}/api/collect" || echo 000)
+          }
+          lanzar
+          # Con otra pasada viva el motor contesta `in_flight` al momento: se espera a que acabe y se
+          # intenta una vez más, para no perder la recogida del día.
+          if [ "$code" = "200" ] && grep -q '"in_flight"' out.json; then
+            echo "Hay otra pasada en curso: segundo intento en 90 s."; sleep 90; lanzar
+          fi
           echo "HTTP $code"; head -c 1500 out.json || true
           [ "$code" = "200" ]
       # La pasada dice su propio veredicto ANTES de leer el embudo: si deja gratuitas a cero, la
