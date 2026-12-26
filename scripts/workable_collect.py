@@ -28,6 +28,7 @@ import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
@@ -41,8 +42,10 @@ MARKETS = {'ES', 'MX', 'CO', 'AR', 'CL', 'PE', 'UY', 'EC', 'VE', 'CR', 'PA', 'DO
 SPANISH_HINT = re.compile(r'\b(ventas?|asesor[a]?|comerciales?|cerrador[a]?|agendador[a]?|televenta|captador[a]?|ejecutiv[oa]|representante|consultor[a]?)\b')
 BATCH = 100
 MAX_ENRICH = 60
+SHORT_URL = re.compile(r'^https://apply\.workable\.com/j/[A-Za-z0-9]+/?$')
 MAX_DESCRIPTION = 6000
 PAUSE_SECONDS = 1.0
+FRESH_DAYS = 10  # el mismo límite que la revisión del panel (`FRESH_DAYS` de apps/web/lib/autoReview.ts)
 TIMEOUT = (30, 300)
 
 
@@ -71,6 +74,21 @@ def parse_date(text):
     except (TypeError, ValueError):
         return None
     return dt.isoformat().replace('+00:00', 'Z') if dt else None
+
+
+def split_fresh(candidates, now=None):
+    """(recientes, cuántas viejas). El panel retira por caducada toda oferta de 10 días o más: enviarla solo gasta. Sin fecha no se supone vieja."""
+    limit = (now or datetime.now(UTC)) - timedelta(days=FRESH_DAYS)
+
+    def old(c):
+        try:
+            when = datetime.fromisoformat(str(c.get('posted_at') or ''))
+        except ValueError:
+            return False
+        return (when if when.tzinfo else when.replace(tzinfo=UTC)) <= limit
+
+    fresh = [c for c in candidates if not old(c)]
+    return fresh, len(candidates) - len(fresh)
 
 
 def scrub(text):
@@ -122,12 +140,19 @@ def parse_feed(stream):
 
 
 def detail_url(url):
-    """https://apply.workable.com/<cuenta>/j/<CÓDIGO>/ -> API pública de la ficha. Contrato NO verificado contra el servicio real."""
+    """https://apply.workable.com/<cuenta>/j/<CÓDIGO>/ -> API pública de la ficha."""
     parts = urllib.parse.urlparse(url)
     m = re.match(r'^/([^/]+)/j/([A-Za-z0-9]+)/?', parts.path)
     if parts.netloc != 'apply.workable.com' or not m:
         return None
     return f'https://apply.workable.com/api/v2/accounts/{m.group(1)}/jobs/{m.group(2)}'
+
+
+def resolve(url):
+    """El feed da enlaces cortos sin la cuenta (`/j/<CÓDIGO>`), que redirigen al completo (301 medido el 26-dic): se devuelve el final."""
+    request = urllib.request.Request(url, headers={'User-Agent': 'WDC-workable/1.0'})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return response.geturl()
 
 
 def fetch_detail(url):
@@ -136,11 +161,18 @@ def fetch_detail(url):
         return json.loads(response.read())
 
 
-def enrich(candidates, fetch=fetch_detail, sleep=time.sleep, pause=PAUSE_SECONDS, limit=MAX_ENRICH):
+def enrich(candidates, fetch=fetch_detail, sleep=time.sleep, pause=PAUSE_SECONDS, limit=MAX_ENRICH, resolve_fn=resolve):
     """Añade la descripción a los primeros `limit` candidatos. Devuelve (hechos, fallos, sin_tope): lo que no se enriquece sale sin descripción."""
     done, failed = 0, []
     for candidate in candidates[:limit]:
         api = detail_url(candidate['url'])
+        if not api and SHORT_URL.match(candidate['url']):
+            try:
+                api = detail_url(resolve_fn(candidate['url']))
+            except Exception as error:  # noqa: BLE001 - cada enlace falla a su manera
+                failed.append(f"{candidate['url']}: no se pudo seguir ({getattr(error, 'code', None) or type(error).__name__})")
+                sleep(pause)
+                continue
         if not api:
             failed.append(f"{candidate['url']}: URL sin patrón conocido")
             continue
@@ -153,7 +185,7 @@ def enrich(candidates, fetch=fetch_detail, sleep=time.sleep, pause=PAUSE_SECONDS
             else:
                 failed.append(f'{api}: sin texto en la respuesta')
         except Exception as error:  # noqa: BLE001 - cada ficha falla a su manera
-            failed.append(f'{api}: {type(error).__name__}')
+            failed.append(f"{api}: {getattr(error, 'code', None) or type(error).__name__}")
         sleep(pause)
     return done, failed, max(0, len(candidates) - limit)
 
@@ -187,10 +219,12 @@ def run(handle, dry_run, post=None, enrich_fn=enrich):
     except (ET.ParseError, EOFError, OSError) as error:
         report.update(truncated=True, error=f'feed cortado o no válido: {type(error).__name__}: {error}'[:200])
         return report
-    report.update(stats)
+    candidates, too_old = split_fresh(candidates)
+    candidates.sort(key=lambda c: c.get('posted_at') or '', reverse=True)  # el tope de fichas se gasta en lo más nuevo
+    report.update(stats, too_old=too_old)
     done, failed, skipped = enrich_fn(candidates)
     report.update(enriched=done, enrich_failed=len(failed), enrich_skipped=skipped, enrich_errors=failed[:5])
-    note = f"feed Workable: {stats['jobs_in_feed']} puestos, {stats['kept']} de rol; descripción {done}/{len(candidates)} (resto sin descripción, ficha sin verificar)"[:300]
+    note = f"feed Workable: {stats['jobs_in_feed']} puestos, {stats['kept']} de rol, {too_old} de más de {FRESH_DAYS} días sin enviar; descripción {done}/{len(candidates)}"[:300]
     if post and not dry_run:
         for i in range(0, len(candidates), BATCH):
             post(candidates[i:i + BATCH], note)

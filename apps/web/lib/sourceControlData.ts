@@ -13,7 +13,7 @@ import { TARGET_SOURCES } from './sourceTargets';
 
 // Datos del control total: la muestra por fuente (con el informe del motor) más lo que entró y se aprobó en la ventana de 7 días.
 // ATS que lee el colector de tableros (`scripts/boards_collect.py`); el código de fuente es `ats-<id>`.
-const BOARD_ATS = [{ id: 'greenhouse', name: 'Greenhouse' }, { id: 'ashby', name: 'Ashby' }, { id: 'smartrecruiters', name: 'SmartRecruiters' }, { id: 'recruitee', name: 'Recruitee' }, { id: 'teamtailor', name: 'Teamtailor' }] as const;
+const BOARD_ATS = [{ id: 'greenhouse', name: 'Greenhouse' }, { id: 'ashby', name: 'Ashby' }, { id: 'lever', name: 'Lever' }, { id: 'smartrecruiters', name: 'SmartRecruiters' }, { id: 'recruitee', name: 'Recruitee' }, { id: 'teamtailor', name: 'Teamtailor' }] as const;
 export const WINDOW_DAYS = 7;
 type Recent = { source: string; editorial_status: string };
 

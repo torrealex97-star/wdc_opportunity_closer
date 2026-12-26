@@ -7,7 +7,8 @@ name: Engine watchdog
 # Secretos: ENGINE_URL y COLLECT_TOKEN (los mismos del workflow de recogida).
 on:
   schedule:
-    - cron: '7 6 * * *'
+    # Cuatro veces al día (2026-12-26): con una, un motor parado podía tardar 24 h en levantarse.
+    - cron: '7 0,6,12,18 * * *'
   workflow_dispatch:
 permissions:
   contents: read

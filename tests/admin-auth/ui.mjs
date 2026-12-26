@@ -645,6 +645,13 @@ await step('Búsqueda automática (modo sencillo): portales en lenguaje llano, p
   const box = page.getByTestId('apify-accounts'); await box.getByRole('button', { name: 'Cambiar tope' }).click(); await box.getByLabel('Límite de gasto del mes').fill('7'); await box.getByRole('button', { name: 'Guardar límite' }).click();
   await box.getByText('Tope de la cuenta principal guardado.').waitFor(); await page.waitForFunction(() => /de\s7,00\sUS\$/.test(document.querySelector('[data-testid="search-cost"]')?.textContent ?? '')); state.paidBudget = undefined;
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // Lo que la app mejora sola: primero «aún no», después el repaso guardado, sin nombres técnicos.
+  const tune = page.getByTestId('autotune'); await tune.getByText('Aún no ha hecho su primer repaso').waitFor();
+  const portalPlan = st => ({ terms: [], main: [], every_h: 20, state: st, per_usd: 1, why: '' }), tuneAt = new Date().toISOString();
+  state.ingestRuns.unshift({ source: 'autotune', created_at: tuneAt, note: JSON.stringify({ v: 1, at: tuneAt, weekly_at: tuneAt, mean: 1, portals: { 'apify-indeed': portalPlan('impulsar') }, watching: [{}], pins: [], log: ['Indeed (España): pasa a dos búsquedas al día (12 buenas por 0.4 US$ en 30 días).', 'LinkedIn: esta semana se prueba otro buscador (autor/buscador-x).', 'InfoJobs: el cambio del 2026-12-20 dio peor resultado (1 buenas por dólar frente a 3). Se vuelve a lo anterior.'] }) });
+  await openTab(page, 'external'); await page.getByTestId('autotune').waitFor({ state: 'detached' }); await openTab(page, 'apify'); await tune.getByText('1 cambio en observación').waitFor();
+  assert.match(await tune.locator('[data-state="impulsar"]').innerText(), /1[\s\S]*Busca más[\s\S]*Indeed/); assert.match(await tune.innerText(), /Marcha atrás/); assert.ok(!/autor\//.test(await tune.innerText()));
+  state.ingestRuns = state.ingestRuns.filter(r => r.source !== 'autotune');
   state.apifyFailActors = new Set();
 });
 await step('Direcciones a vigilar: tres fuentes sin direcciones lo dicen; se añade, pausa y quita un canal; un error se explica; sin desbordar', async () => {

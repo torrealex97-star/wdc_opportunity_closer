@@ -119,3 +119,45 @@ def test_post_batches_by_source_and_reports_failures():
     result = bc.send(by_source, post, {'boards_ok': 2})
     assert sent == [('ats-greenhouse', 100), ('ats-greenhouse', 100), ('ats-greenhouse', 50)]
     assert result['sent'] == 250 and result['send_failed'][0]['source'] == 'ats-ashby'
+
+
+def test_lever_keeps_role_market_salary_and_date():
+    data = [{'id': 'x', 'text': 'Closer de ventas', 'hostedUrl': 'https://jobs.lever.co/acme/x', 'categories': {'location': 'Madrid'}, 'country': 'ES', 'workplaceType': 'remote', 'createdAt': 1766700000000,
+             'descriptionPlain': 'Cierras llamadas.', 'salaryRange': {'min': 20000, 'max': 30000, 'currency': 'EUR'}},
+            {'id': 'y', 'text': 'Data Engineer', 'hostedUrl': 'https://jobs.lever.co/acme/y', 'categories': {}}]
+    out = bc.parse_lever(data, 'acme', 'Acme')
+    assert kept(out) == ['Closer de ventas'] and out[0]['salary'] == '20000–30000 EUR' and out[0]['posted_at'].startswith('2025-12-2') and 'Remoto' in out[0]['location']
+    assert bc.parse_lever({'ok': False}, 'acme', 'Acme') == []
+
+
+def test_discovery_skips_known_boards_and_unsafe_names():
+    data = {'portales': [{'ats': 'ashby', 'slug': 'acme', 'name': 'Acme'}, {'ats': 'lever', 'slug': 'beta', 'name': 'Beta'}, {'ats': 'raro', 'slug': 'x1'}],
+            'empresas': [{'name': 'Gamma Ventas', 'slugs': ['gammaventas', 'gamma-ventas', '../mala']}]}
+    proven, guesses = bc.discovery_boards(data, [{'ats': 'ashby', 'slug': 'acme'}])
+    assert [(b['ats'], b['slug']) for b in proven] == [('lever', 'beta')]
+    assert {b['slug'] for b in guesses} == {'gammaventas', 'gamma-ventas'} and len(guesses) == 2 * len(bc.ADAPTERS) - 2
+
+
+def test_main_reads_new_company_portals_and_missing_ones_are_not_failures(monkeypatch, capsys, tmp_path):
+    seed = tmp_path / 'seed.json'
+    seed.write_text(json.dumps({'boards': [{'ats': 'greenhouse', 'slug': 'acme', 'name': 'Acme'}]}), encoding='utf-8')
+    fresh = {'jobs': [{'id': 5, 'title': 'Closer de ventas', 'absolute_url': 'https://job-boards.greenhouse.io/gamma/jobs/5', 'location': {'name': 'Madrid, Spain'}, 'content': 'x', 'first_published': bc.datetime.now(bc.UTC).isoformat()}]}
+
+    def fetch(url):
+        if '/boards/gamma/' in url:
+            return fresh
+        if '/boards/acme/' in url:
+            return GH
+        raise bc.FetchError(404, 'HTTP 404')
+
+    sent = []
+    real = bc.collect
+    monkeypatch.setattr(bc, 'collect', lambda boards, **kw: real(boards, fetch=fetch, workers=1, **kw))
+    monkeypatch.setattr(bc, 'fetch_companies', lambda *a: {'portales': [], 'empresas': [{'name': 'Gamma', 'slugs': ['gamma']}]})
+    monkeypatch.setattr(bc, 'post_ingest', lambda url, token, source, items, note: sent.extend((source, c['company']) for c in items))
+    monkeypatch.setenv('INGEST_URL', 'https://app.example.com/api/ingest')
+    monkeypatch.setenv('INGEST_TOKEN', 't')
+    assert bc.main(['--seed', str(seed)]) == 0
+    report = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert report['boards_failed'] == 0 and report['portales_nuevos']['existen'] == 1 and report['portales_nuevos']['con_ofertas'][0]['slug'] == 'gamma'
+    assert ('ats-greenhouse', 'Gamma') in sent and report['too_old'] >= 1, 'lo de más de 10 días no se envía'

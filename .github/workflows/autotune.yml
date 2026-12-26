@@ -14,7 +14,7 @@ concurrency:
 jobs:
   tune:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Lanzar automejora
         env:
@@ -25,11 +25,18 @@ jobs:
             echo "::warning::Falta el secreto CRON_SECRET: no se lanza la automejora."
             exit 0
           fi
-          # Un reintento: repetir es seguro (decide una vez al día, el barrido no repite una búsqueda en 20 h y tiene tope diario).
-          for intento in 1 2; do
-            code=$(curl -sS -o out.json -w '%{http_code}' --max-time 90 -H "Authorization: Bearer $CRON_SECRET" "$WEB_URL/api/cron/tune" || echo 000)
-            echo "Intento $intento · HTTP $code"; head -c 3000 out.json || true; echo
-            [ "$code" = "200" ] && exit 0
-            sleep 20
-          done
-          exit 1
+          # Primero decide; después lanza los portales con lo decidido. Un reintento por ruta: repetir es seguro (decide una vez al día, no se
+          # repite una búsqueda antes de su plazo y los topes se comprueban en cada llamada). Un fallo en una no deja sin correr la otra.
+          llamar() {
+            for intento in 1 2; do
+              code=$(curl -sS -o out.json -w '%{http_code}' --max-time 90 -H "Authorization: Bearer $CRON_SECRET" "$WEB_URL$1" || echo 000)
+              echo "$1 · intento $intento · HTTP $code"; head -c 3000 out.json || true; echo
+              [ "$code" = "200" ] && return 0
+              sleep 20
+            done
+            return 1
+          }
+          mal=0
+          llamar /api/cron/tune || mal=1
+          llamar /api/cron/apify || mal=1
+          exit $mal

@@ -2,8 +2,7 @@
 agent: claude
 status: in_progress
 branch: claude/sweet-heisenberg-vb3mx2
-touches: apps/web/lib/autotune.ts, apps/web/lib/autotuneStore.ts, apps/web/lib/sweep.ts, apps/web/app/api/cron/tune/, apps/web/lib/apifyAuto.ts, apps/web/lib/apify.ts, apps/web/lib/apifyCatalog.ts, apps/web/lib/rapidapiCollect.ts, .github/workflows/autotune.yml, tests/admin-auth/autotune.mjs
+touches: .github/workflows/autorreparacion.yml, .github/workflows/autotune.yml, .github/workflows/engine-watchdog.yml, apps/web/app/api/cron/apify/, apps/web/app/api/ingest/empresas/, apps/web/lib/companyDiscovery.ts, apps/web/lib/autotuneView.ts, apps/web/components/AutoTune.tsx, scripts/boards_collect.py, scripts/workable_collect.py
 date: 2026-12-26
 ---
-Automejora diaria y semanal de la búsqueda: términos, buscadores, frecuencia y reparto del gasto por ofertas aprobadas por dólar, vuelta atrás si
-empeora, barrido barato de países hispanos y reactivación de buscadores retirados por error. No sube topes ni toca migraciones.
+Lote 2 de la automejora: levantar lo que se rompe, portales de empresa nuevos cada semana, descripción de Workable y la vista «Lo que la app mejora sola». El lote 1 ya está en `main`.
