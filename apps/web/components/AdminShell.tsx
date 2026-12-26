@@ -332,7 +332,7 @@ export default function AdminShell() {
           {(current.group === 'Equipo' ? [current] : TABS.filter(t => t.group === current.group && !t.hidden)).map(t => <button key={t.id} type="button" role="tab" aria-selected={t.id === tab || t.label === current.label} onClick={() => go(t.id)}>{t.label}</button>)}
         </div>
         <label className="admin-jump">Sección<select value={tab} onChange={e => go(e.target.value as Tab)}>{GROUPS.map(group => <optgroup label={group} key={group}>{TABS.filter(t => t.group === group && !t.hidden).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}</select></label>
-        <a className="local-badge" href="/" target="_blank" rel="noopener noreferrer" aria-label="Ver la app de alumnas" title="Ver la app de alumnas"><BriefcaseBusiness size={14} /> Ver la app</a></header>
+        <a className="local-badge" href="/admin/alumna" target="_blank" rel="noopener noreferrer" aria-label="Ver como alumna (vista previa)" title="Ver como alumna (vista previa)"><BriefcaseBusiness size={14} /> Ver como alumna</a></header>
       <main className={screen ? 'is-screen' : undefined}>
         {/* Las pantallas ya rediseñadas traen su propia barra (título, periodo y filtros). */}
         {!screen && <div className="page-heading"><div><span className="eyebrow">{current.eyebrow}</span><h1>{current.title}</h1><p>{current.lead}</p></div></div>}

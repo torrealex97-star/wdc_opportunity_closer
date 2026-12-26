@@ -1,30 +1,27 @@
 import { NextRequest } from 'next/server';
-import { originBlocked, withCookies } from '../../../../lib/adminAuth';
-import { authenticateStudent } from '../../../../lib/studentAuth';
+import { noStoreJson, studentGate } from '../../../../lib/studentAuth';
 import { MAX_SAVED, addSaved, cleanRefs, listSaved, removeSaved } from '../../../../lib/savedOffersStore';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 // Guardadas de la alumna logueada. PATCH añade y quita, y es repetible sin efectos: devuelve siempre la lista completa.
-const headers = { 'Cache-Control': 'no-store' };
-
 export async function GET(request: NextRequest) {
-  const auth = await authenticateStudent(request);
-  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status, headers });
-  const saved = await listSaved(auth.student.user_id);
-  return withCookies(saved ? Response.json({ saved }, { headers }) : Response.json({ detail: 'No se pudieron leer tus guardadas.' }, { status: 503, headers }), auth.setCookies);
+  const gate = await studentGate(request);
+  if (gate.kind === 'error') return gate.response;
+  if (gate.kind === 'preview') return noStoreJson({ preview: true, saved: null }, 200, gate.preview.setCookies); // guarda en su navegador
+  const saved = await listSaved(gate.auth.student.user_id);
+  return saved ? noStoreJson({ saved }, 200, gate.auth.setCookies) : noStoreJson({ detail: 'No se pudieron leer tus guardadas.' }, 503, gate.auth.setCookies);
 }
 
 export async function PATCH(request: NextRequest) {
-  if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
-  const auth = await authenticateStudent(request);
-  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status, headers });
-  const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers }), auth.setCookies);
+  const gate = await studentGate(request, { write: true });
+  if (gate.kind === 'error') return gate.response;
+  const reply = (body: unknown, status = 200) => noStoreJson(body, status, gate.auth.setCookies);
   const body = await request.json().catch(() => null) as { add?: unknown; remove?: unknown } | null;
   const add = cleanRefs(body?.add ?? []), remove = cleanRefs(body?.remove ?? []);
   if (!add || !remove || !add.length && !remove.length) return reply({ detail: 'Oferta no válida.' }, 422);
-  const uid = auth.student.user_id;
+  const uid = gate.auth.student.user_id;
   if (remove.length && !await removeSaved(uid, remove)) return reply({ detail: 'No se pudo quitar de guardadas.' }, 503);
   const added = await addSaved(uid, add);
   if (added === 'full') return reply({ detail: `Puedes guardar hasta ${MAX_SAVED} ofertas. Quita alguna para guardar otra.` }, 409);

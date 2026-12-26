@@ -28,6 +28,14 @@ await step('login y Resumen: contador del objetivo, pendientes y siguiente paso'
   await page.goto(BASE + '/admin'); await page.getByLabel('Email').fill('owner@test.dev'); await page.getByLabel('Contraseña').fill('Correcta-12345');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await page.getByRole('heading', { name: 'Resumen', exact: true }).waitFor();
+  assert.equal(await page.getByRole('link', { name: /Ver como alumna/ }).getAttribute('href'), '/admin/alumna', 'el panel enlaza a la vista previa de alumna');
+  // Vista previa: el espacio de la alumna, el primer día y con el perfil hecho, sin poder guardar.
+  const [asStudent] = await Promise.all([page.waitForEvent('popup'), page.getByRole('link', { name: /Ver como alumna/ }).click()]); await asStudent.getByTestId('preview-alumna').waitFor(); await asStudent.goto(BASE + '/alumna'); await asStudent.getByTestId('preview-alumna').waitFor();
+  await asStudent.getByRole('heading', { name: 'Dinos qué buscas y te enseñamos ofertas.' }).waitFor(); assert.ok(await asStudent.getByRole('button', { name: 'Guardar perfil' }).isDisabled());
+  await asStudent.getByRole('button', { name: 'Ver después del primer día' }).click(); await asStudent.getByText('Todos tus datos para aplicar').waitFor();
+  const [folds, board] = await Promise.all([asStudent.locator('.sp-folds').boundingBox(), asStudent.getByRole('heading', { name: 'Tus candidaturas' }).boundingBox()]); assert.ok(folds.y > board.y + board.height && Math.abs(folds.x - board.x) < 4, 'la vista previa conserva la misma columna que ve la alumna');
+  if (process.env.SHOTS) { await asStudent.waitForTimeout(800); await asStudent.screenshot({ path: `${process.env.SHOTS}/vista-previa.png`, fullPage: true }); }
+  assert.equal(await asStudent.getByRole('button', { name: 'Salir' }).count(), 0); await asStudent.getByRole('link', { name: 'Volver al panel' }).waitFor(); await asStudent.close();
   await page.getByText('Faltan 13').waitFor();
   assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '7');
   // Dos colas separadas: la máquina clasifica los borradores y a la persona le quedan las excepciones.

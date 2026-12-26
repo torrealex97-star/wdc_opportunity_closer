@@ -1,6 +1,7 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { externalForStudent, mergeStudentSearch, type StudentSearchItem } from '../../../../lib/externalSurface';
 import { authenticateStudent, studentLoginRequired } from '../../../../lib/studentAuth';
+import { authenticate as authenticateAdmin } from '../../../../lib/adminAuth';
 import { engineFetch } from '../../../../lib/engineTransport';
 
 export const dynamic = 'force-dynamic';
@@ -28,8 +29,13 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   let sessionCookies: string[] = [];
   if (engine && studentLoginRequired() && path.join('/') === 'opportunities/search') {
     const auth = await authenticateStudent(request);
-    if (!auth.ok) return Response.json({ detail: 'Inicia sesión como alumna.' }, { status: auth.status });
-    sessionCookies = auth.setCookies; // si la sesión se renovó, los tokens nuevos deben llegar al navegador
+    if (auth.ok) sessionCookies = auth.setCookies; // si la sesión se renovó, los tokens nuevos deben llegar al navegador
+    else {
+      // La vista previa del panel (/admin/alumna) usa la misma búsqueda con sesión de operador: misma proyección permitida para la alumna.
+      const admin = await authenticateAdmin(request);
+      if (!admin.ok) return Response.json({ detail: 'Inicia sesión como alumna.' }, { status: auth.status });
+      sessionCookies = admin.setCookies;
+    }
   }
   if (local && !process.env.CAREER_LOCAL_TOKEN) return Response.json({ detail: 'Inicia la aplicación con npm run dev desde la raíz.' }, { status: 503 });
   if (path.some(p => !/^[a-zA-Z0-9_-]+$/.test(p))) return new Response(null, { status: 400 });
