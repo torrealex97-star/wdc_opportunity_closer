@@ -15,6 +15,8 @@ const env = { ...process.env, PORT: String(PORT), SUPABASE_URL: 'http://127.0.0.
 const run = (flag) => spawn('npx', ['--no-install', 'next', 'start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(PORT)], { env: { ...env, ...(flag ? { STUDENT_LOGIN_REQUIRED: flag } : {}) }, stdio: 'ignore', detached: true });
 const up = async () => { for (let i = 0; i < 60; i++) { try { await fetch(BASE + '/'); return; } catch { await new Promise(r => setTimeout(r, 500)); } } throw new Error('la app no arrancó'); };
 const search = (cookie) => fetch(BASE + '/api/backend/opportunities/search', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, host: `127.0.0.1:${PORT}`, ...(cookie ? { cookie } : {}) }, body: JSON.stringify({ market: 'any', days: 10 }) });
+const adminLogin = () => fetch(BASE + '/api/admin/session', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, host: `127.0.0.1:${PORT}` }, body: JSON.stringify({ email: 'owner@test.dev', password: 'Correcta-12345' }) });
+const studentApi = (path, cookie, init = {}) => fetch(`${BASE}/api/student/${path}`, { ...init, headers: { origin: BASE, host: `127.0.0.1:${PORT}`, ...(cookie ? { cookie } : {}), ...(init.body ? { 'content-type': 'application/json' } : {}) } });
 
 const results = []; let child;
 const step = async (name, fn) => { try { await fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, e.message]); } };
@@ -63,6 +65,33 @@ try {
     const refresh = login.headers.getSetCookie().map(c => c.split(';')[0]).find(c => c.startsWith('wdc_student_rt='));
     const r = await search(refresh); assert.notEqual(r.status, 401);
     assert.ok(r.headers.getSetCookie().some(c => c.startsWith('wdc_student_at=') && /HttpOnly/.test(c)), 'el proxy debe reenviar la cookie renovada');
+  });
+  await step('flag activo: `/admin/alumna` exige sesión de operador y abre todas las lecturas de alumna sin escrituras', async () => {
+    const anon = await fetch(BASE + '/admin/alumna', { redirect: 'manual' });
+    assert.ok([307, 308].includes(anon.status), `sin sesión: ${anon.status}`); assert.match(anon.headers.get('location') ?? '', /\/admin$/);
+    const fake = await fetch(BASE + '/admin/alumna', { redirect: 'manual', headers: { cookie: 'wdc_admin_at=falsa' } });
+    assert.ok([307, 308].includes(fake.status), `cookie falsa: ${fake.status}`);
+    const login = await adminLogin(); assert.equal(login.status, 200);
+    const cookie = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+    const page = await fetch(BASE + '/admin/alumna', { redirect: 'manual', headers: { cookie, host: `127.0.0.1:${PORT}` } });
+    assert.equal(page.status, 200); assert.match(await page.text(), /Vista previa de alumna/);
+    assert.notEqual((await search(cookie)).status, 401, 'la búsqueda acepta la sesión de operador para la vista previa');
+    const home = await fetch(BASE + '/', { redirect: 'manual', headers: { cookie } });
+    assert.equal(home.status, 200, 'la sesión de operador abre `/` en vista previa'); assert.match(await home.text(), /Vista previa de alumna/);
+    const session = await studentApi('session', cookie); assert.equal(session.status, 200);
+    const sessionBody = await session.json(); assert.equal(sessionBody.authenticated, true); assert.equal(sessionBody.preview, true); assert.equal(sessionBody.email, 'owner@test.dev');
+    const progress = await studentApi('progress?days=30', cookie); assert.equal(progress.status, 200);
+    const progressBody = await progress.json(); assert.equal(progressBody.preview, true); assert.equal(progressBody.progress.days, 30); assert.equal(progressBody.metrics.xp.xp, 0);
+    assert.equal((await (await studentApi('profile', cookie)).json()).profile, null);
+    assert.deepEqual((await (await studentApi('applications', cookie)).json()).applications, []);
+    assert.equal((await studentApi('progress?days=30')).status, 401, 'sin sesión la lectura sigue pidiendo alumna');
+    const write = await studentApi('profile', cookie, { method: 'PUT', body: JSON.stringify({ full_name: 'x' }) });
+    assert.equal(write.status, 403); assert.match((await write.json()).detail, /vista previa/i);
+    assert.equal((await (await studentApi('saved', cookie)).json()).saved, null, 'las guardadas de la vista previa no salen de ninguna cuenta');
+    assert.equal((await studentApi('saved', cookie, { method: 'PATCH', body: JSON.stringify({ add: ['ext-1'] }) })).status, 403);
+    // Sesión del panel caducada: se renueva y los datos nuevos llegan al navegador; si no, el operador se queda fuera del panel.
+    const renewed = await studentApi('session', cookie.split('; ').find(c => c.startsWith('wdc_admin_rt=')));
+    assert.equal((await renewed.json()).preview, true); assert.ok(renewed.headers.getSetCookie().some(c => c.startsWith('wdc_admin_at=')), 'la sesión renovada del panel se devuelve');
   });
   await stop();
   child = run(''); await up();

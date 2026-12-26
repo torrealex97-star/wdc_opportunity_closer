@@ -24,7 +24,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) throw Object.assign(new Error(typeof (data as { detail?: string }).detail === 'string' ? (data as { detail: string }).detail : 'La operación falló.'), { status: response.status });
   return data as T;
 }
-const Brand = () => <a className="brand" href="/alumna" aria-label="Women Digital Closer · Acceso"><img className="brand-logo" src="/brand/wdc-logo.png" alt="" width={367} height={158} /></a>;
+const Brand = ({ preview = false }: { preview?: boolean }) => <a className="brand" href={preview ? '/admin' : '/alumna'} aria-label="Women Digital Closer · Acceso"><img className="brand-logo" src="/brand/wdc-logo.png" alt="" width={367} height={158} /></a>;
 
 function Login({ onLogin }: { onLogin: () => void }) {
   const [mode, setMode] = useState<'login' | 'first' | 'forgot'>('login');
@@ -80,11 +80,12 @@ function Matches({ refreshKey, onPrepared, onLost }: { refreshKey: number; onPre
   </section>;
 }
 
-function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () => void; onLost: () => void }) {
+function ProfileForm({ email, onLogout, onLost, preview = false }: { email: string; onLogout: () => void; onLost: () => void; preview?: boolean }) {
   const [p, setP] = useState<Profile>({ full_name: '', city: '', target_roles: [], languages: ['es'], availability: '', video_url: '', consent_at: null });
   const [consent, setConsent] = useState(false);
   const [saves, setSaves] = useState(0);
   const [apps, setApps] = useState(0); const [kit, setKit] = useState(0); const [loaded, setLoaded] = useState(false); const [fresh, setFresh] = useState(false);
+  const [full, setFull] = useState(false); // solo en la vista previa: primer día o con el perfil hecho
   const profileBox = useRef<HTMLDetailsElement>(null);
   // «Completar mi perfil» apunta a #perfil: un pliegue cerrado no se abre solo con el enlace.
   useEffect(() => { const show = () => { if (location.hash === '#perfil' && profileBox.current) { profileBox.current.open = true; profileBox.current.scrollIntoView(); } }; show(); window.addEventListener('hashchange', show); return () => window.removeEventListener('hashchange', show); }, [loaded]);
@@ -102,7 +103,7 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
     try { await api('profile', { method: 'DELETE' }); clearStudentLocalData(); setP({ full_name: '', city: '', target_roles: [], languages: ['es'], availability: '', video_url: '', consent_at: null }); setConsent(false); setNotice('Tu perfil, tu formulario y tus candidaturas se han borrado.'); setFresh(false); setSaves(0); setKit(n => n + 1); setApps(n => n + 1); } catch (err) { fail(err as Error); } finally { setBusy(false); }
   }
   // Sin perfil guardado, el perfil es el primer paso. Después, lo primero es aplicar; el perfil y los avisos quedan plegados.
-  const ready = Boolean(p.consent_at) || saves > 0, bump = () => setApps(n => n + 1);
+  const ready = preview ? full : Boolean(p.consent_at) || saves > 0, bump = () => setApps(n => n + 1);
   // Primero lo que decide sus ofertas; lo demás es opcional y va plegado. Si un campo plegado no vale, se abre solo.
   const chips = (key: 'target_roles' | 'languages', legend: string, options: Array<[string, string]>) => <fieldset className="chips"><legend>{legend}</legend><div>{options.map(([k, l]) => <label key={k}><input type="checkbox" checked={p[key].includes(k)} onChange={() => toggle(key, k)} /><span>{l}</span></label>)}</div></fieldset>;
   const form = <form onSubmit={save} onInvalidCapture={openInvalid}>
@@ -120,10 +121,7 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
       {notice && !fresh && <div className="auth-note" role="status">{notice}</div>}
       <button className="primary" disabled={busy || (!p.consent_at && !consent)}>{busy ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />} Guardar perfil</button>
     </form>;
-  return <div className="sp"><header className="sp-top"><Brand /><nav aria-label="Tu espacio"><a href="/">Oportunidades</a><a href="/?tab=practica">Práctica</a><a href="/?tab=entrevista">Entrevistas</a><a href="/?tab=progreso">Mi progreso</a><button type="button" onClick={onLogout}><LogOut size={14} aria-hidden="true" /> Salir</button></nav></header>
-    <main className="sp-main"><h1>Hola{p.full_name ? `, ${p.full_name.split(' ')[0]}` : ''}</h1>
-    {fresh && <p className="auth-note" role="status">Perfil guardado. Ya puedes aplicar.</p>}
-    {!loaded ? <p className="muted" role="status"><LoaderCircle size={14} className="spin" /> Cargando…</p> : <>
+  const view = !loaded ? <p className="muted" role="status"><LoaderCircle size={14} className="spin" /> Cargando…</p> : <>
       {ready && <StudentToday refreshKey={saves + apps} profileHref="#perfil" onPractice={() => { window.location.href = '/?tab=practica'; }} onSent={bump} />}
       {ready && <ApplyKit email={email} refreshKey={kit} onSaved={bump} />}
       {ready && <StudentPipeline refreshKey={apps} onLost={onLost} onChanged={() => setSaves(n => n + 1)} />}
@@ -134,16 +132,21 @@ function ProfileForm({ email, onLogout, onLost }: { email: string; onLogout: () 
           <button type="button" className="link-button" onClick={() => void erase()} disabled={busy}><Trash2 size={14} aria-hidden="true" /> Borrar mi perfil</button></details>}
         {ready && <ApplicationForm onLost={onLost} onSaved={() => { setKit(n => n + 1); bump(); }} />}
         {ready && <details data-testid="notices"><summary>Avisos por email</summary><StudentAlerts onLost={onLost} /><StudentReminders onLost={onLost} /></details>}
-      </div>}</>}
+      </div>}</>;
+  return <div className="sp"><header className="sp-top"><Brand preview={preview} /><nav aria-label="Tu espacio"><a href="/">Oportunidades</a><a href="/?tab=practica">Práctica</a><a href="/?tab=entrevista">Entrevistas</a><a href="/?tab=progreso">Mi progreso</a>{preview ? <a href="/admin">Volver al panel</a> : <button type="button" onClick={onLogout}><LogOut size={14} aria-hidden="true" /> Salir</button>}</nav></header>
+    <main className="sp-main"><h1>Hola{p.full_name ? `, ${p.full_name.split(' ')[0]}` : ''}</h1>
+    {preview && <div className="auth-note" role="status" data-testid="preview-alumna"><strong>Vista previa de alumna.</strong> {full ? 'Así queda su espacio después, todavía sin ofertas ni candidaturas.' : 'Así lo ve el primer día.'} Aquí no se guarda nada. <button type="button" className="link-button" onClick={() => setFull(!full)}>{full ? 'Ver el primer día' : 'Ver después del primer día'}</button></div>}
+    {fresh && <p className="auth-note" role="status">Perfil guardado. Ya puedes aplicar.</p>}
+    {preview ? <fieldset className="sp-view" disabled>{view}</fieldset> : view}
       <p className="card-meta"><a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a></p>
     </main></div>;
 }
 
 export default function StudentPortal() {
-  const [state, setState] = useState<{ loading: boolean; email: string | null }>({ loading: true, email: null });
-  const refresh = useCallback(() => { api<{ authenticated: boolean; email?: string }>('session').then(d => setState({ loading: false, email: d.authenticated ? d.email ?? null : null })).catch(() => setState({ loading: false, email: null })); }, []);
+  const [state, setState] = useState<{ loading: boolean; email: string | null; preview: boolean }>({ loading: true, email: null, preview: false });
+  const refresh = useCallback(() => { api<{ authenticated: boolean; email?: string; preview?: boolean }>('session').then(d => setState({ loading: false, email: d.authenticated ? d.email ?? null : null, preview: Boolean(d.preview) })).catch(() => setState({ loading: false, email: null, preview: false })); }, []);
   useEffect(refresh, [refresh]);
   if (state.loading) return <div className="auth-wrap"><p className="muted"><LoaderCircle className="spin" size={18} /> Cargando…</p></div>;
   if (!state.email) return <Login onLogin={refresh} />;
-  return <ProfileForm email={state.email} onLogout={() => { clearStudentLocalData(); void api('session', { method: 'DELETE' }).finally(() => setState({ loading: false, email: null })); }} onLost={() => setState({ loading: false, email: null })} />;
+  return <ProfileForm email={state.email} preview={state.preview} onLogout={() => { clearStudentLocalData(); void api('session', { method: 'DELETE' }).finally(() => setState({ loading: false, email: null, preview: false })); }} onLost={() => setState({ loading: false, email: null, preview: false })} />;
 }

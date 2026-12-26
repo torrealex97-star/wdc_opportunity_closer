@@ -15,6 +15,9 @@ export type AuthResult =
   | { ok: true; admin: Admin; setCookies: string[] }
   | { ok: false; status: 401 | 403 | 503; detail: string };
 
+// Lo mínimo que necesita la sesión: sirve un NextRequest y también las páginas de servidor (cookies() + headers()).
+export type AuthRequest = { cookies: { get(name: string): { value: string } | undefined }; headers: { get(name: string): string | null } };
+
 const secure = () => (process.env.NODE_ENV === 'production' ? '; Secure' : '');
 const cookie = (name: string, value: string, maxAge: number) =>
   `${name}=${value}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure()}`;
@@ -32,7 +35,7 @@ export const sessionAvailable = () => authConfigured() && allowlistConfigured();
 // con la petición llegando por loopback, el panel local se abre como propietario. Es el equivalente a
 // `local single-operator mode` del resto del repo, no autenticación hospedada: `next start` y Vercel
 // corren con NODE_ENV=production y nunca entran aquí. El servidor de desarrollo escucha en 127.0.0.1.
-export const localDevOperator = (request: NextRequest): Admin | null => {
+export const localDevOperator = (request: Pick<AuthRequest, 'headers'>): Admin | null => {
   if (process.env.NODE_ENV === 'production' || sessionAvailable()) return null;
   const host = (request.headers.get('host') ?? '').toLowerCase();
   const hostname = host.startsWith('[') ? host.slice(1, host.indexOf(']')) : host.split(':')[0];
@@ -50,7 +53,7 @@ async function authorize(email: string): Promise<AuthResult | Admin> {
   return role ? { email, role } : { ok: false, status: 403, detail: 'Tu usuario no está autorizado para este panel.' };
 }
 
-export async function authenticate(request: NextRequest): Promise<AuthResult> {
+export async function authenticate(request: AuthRequest): Promise<AuthResult> {
   if (!sessionAvailable()) {
     const local = localDevOperator(request);
     return local

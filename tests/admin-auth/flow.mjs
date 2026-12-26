@@ -338,10 +338,13 @@ await step('alumnas: invitación, recuperación, login, perfil con consentimient
   const top = recs.json.matches.find(m => m.opportunity.original_title === 'Closer de ventas Sevilla'); assert.ok(top.reasons.some(r => /tu ciudad/.test(r)) && top.score >= 70);
   const bad = await call('/api/student/profile', { ...own, method: 'PUT', body: { full_name: 'Ana', video_url: 'http://insegura.test/v', consent: true } }); assert.equal(bad.json.profile.video_url, null, 'http se descarta');
   assert.equal((await call('/api/student/profile', { ...own, method: 'PUT', body: { video_url: 'https://10.0.0.1/x', consent: true } })).json.profile.video_url, null, 'IP literal se descarta');
-  // Aislamiento entre superficies: la sesión de alumna no abre el panel ni al revés
+  // Aislamiento entre superficies: la sesión de alumna no abre el panel; la del panel solo abre la vista previa de
+  // alumna en modo de solo lectura (estado vacío de una alumna nueva, nunca los datos de una alumna real).
   assert.equal((await call('/api/admin/students', { cookies: false, headers: { cookie: studentCookie() } })).status, 401);
   assert.equal((await call('/api/admin/external', { cookies: false, headers: { cookie: studentCookie() } })).status, 401);
-  assert.equal((await call('/api/student/profile', { cookies: false, headers: { cookie: `wdc_admin_at=${jar.wdc_admin_at}` } })).status, 401);
+  const adminPreview = await call('/api/student/profile', { cookies: false, headers: { cookie: `wdc_admin_at=${jar.wdc_admin_at}` } });
+  assert.equal(adminPreview.status, 200); assert.equal(adminPreview.json.preview, true); assert.equal(adminPreview.json.profile, null);
+  assert.equal((await call('/api/student/profile', { cookies: false, headers: { cookie: `wdc_admin_at=${jar.wdc_admin_at}` }, method: 'PUT', body: { full_name: 'x', consent: true } })).status, 403);
   // Pausar corta el acceso (con su token aún vivo) y reactivar lo devuelve; la lista la ve el panel
   const id = (await call('/api/admin/students')).json.students.find(x => x.email === E).id;
   assert.equal((await call('/api/admin/students/board', { cookies: false })).status, 401, 'sin sesión del panel no hay tablero');
@@ -491,8 +494,9 @@ await step('candidaturas asistidas: formulario base, borrador, copia, seguimient
   assert.deepEqual((await call('/api/student/saved', B)).json.saved, ['ext-1'], 'quitar la suya no toca la de otra alumna');
   assert.equal((await call('/api/student/saved', { cookies: false })).status, 401); assert.equal((await save(A, { add: ['a"),x'] })).status, 422); assert.equal((await save(A, {})).status, 422);
   assert.equal((await save(A, { add: Array.from({ length: 300 }, (_, i) => `ext-n${i}`) })).status, 409, 'hay un tope por alumna');
-  // Panel y alumna no se mezclan
-  assert.equal((await call('/api/student/applications', { cookies: false, headers: { cookie: `wdc_admin_at=${jar.wdc_admin_at}` } })).status, 401);
+  // Panel y alumna no se mezclan: la sesión del panel solo abre la vista previa de alumna (lista vacía, sin datos reales).
+  const adminApps = await call('/api/student/applications', { cookies: false, headers: { cookie: `wdc_admin_at=${jar.wdc_admin_at}` } });
+  assert.equal(adminApps.status, 200); assert.equal(adminApps.json.preview, true); assert.deepEqual(adminApps.json.applications, []);
   // Nada se envía: ninguna petición saliente a la oferta ni a correo durante todo el flujo (el mock del motor solo ve lecturas)
   // Supresión total: perfil, formulario base y candidaturas
   assert.equal((await call('/api/student/profile', { ...A, method: 'DELETE' })).status, 200);

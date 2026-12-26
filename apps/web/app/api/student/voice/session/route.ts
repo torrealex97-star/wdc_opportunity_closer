@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server';
-import { originBlocked, withCookies } from '../../../../../lib/adminAuth';
+import { originBlocked } from '../../../../../lib/adminAuth';
 import { jsonObject } from '../../../../../lib/jsonBody';
-import { authenticateStudent } from '../../../../../lib/studentAuth';
+import { noStoreJson, studentGate } from '../../../../../lib/studentAuth';
 import { studentByEmail } from '../../../../../lib/students';
 import { voiceStatus } from '../../../../../lib/voice';
 import { voiceGate } from '../../../../../lib/voiceQuota';
@@ -38,9 +38,11 @@ function readHistory(value: unknown): Array<{ role: 'user' | 'coach'; content: s
 // con la voz del navegador (siempre hay una vía): nunca se deja a la alumna sin sala.
 export async function POST(request: NextRequest) {
   if (originBlocked(request)) return Response.json({ detail: 'Origen no permitido' }, { status: 403 });
-  const auth = await authenticateStudent(request);
-  if (!auth.ok) return Response.json({ detail: auth.detail }, { status: auth.status });
-  const reply = (body: unknown, status = 200) => withCookies(Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), auth.setCookies);
+  const gate = await studentGate(request);
+  if (gate.kind === 'error') return gate.response;
+  if (gate.kind === 'preview') return noStoreJson({ preview: true, detail: 'La llamada de voz no está disponible en la vista previa.', reason: 'preview', fallback: 'browser' }, 403, gate.preview.setCookies);
+  const auth = gate.auth;
+  const reply = (body: unknown, status = 200) => noStoreJson(body, status, auth.setCookies);
   const row = await studentByEmail(auth.student.email);
   if (!row) return reply({ detail: 'Tu cuenta no tiene acceso al portal de alumnas.' }, 403);
   const body = await jsonObject(request) as { scenario_id?: unknown; application_id?: unknown; include_profile?: unknown; history?: unknown; retry?: unknown; stock_voice?: unknown };
@@ -71,8 +73,8 @@ export async function POST(request: NextRequest) {
   }
   if (active.length > 0) return reply({ detail: 'Ya tienes una llamada abierta. Ciérrala antes de abrir otra.', reason: 'already_open', fallback: 'browser' }, 409);
   const [used, month] = await Promise.all([usedSecondsToday(row.id), monthSummary()]);
-  const gate = voiceGate({ usedSecondsToday: used, spentUsdMonth: month?.spentUsd ?? null, sessionEstimateUsd: estimateUsd('elevenlabs_agents', 60, settings.prices) ?? 0 }, env);
-  if (!gate.allowed) return reply({ detail: 'Has llegado al límite de voz.', reason: gate.reason, fallback: 'browser' }, 429);
+  const voice = voiceGate({ usedSecondsToday: used, spentUsdMonth: month?.spentUsd ?? null, sessionEstimateUsd: estimateUsd('elevenlabs_agents', 60, settings.prices) ?? 0 }, env);
+  if (!voice.allowed) return reply({ detail: 'Has llegado al límite de voz.', reason: voice.reason, fallback: 'browser' }, 429);
 
   // Hoy el cliente de voz habla con ElevenLabs. Si la cascada lo ha pausado o no hay clave/agente, se cae a la voz del navegador.
   const cascade = await currentCascade();
@@ -104,7 +106,7 @@ export async function POST(request: NextRequest) {
   // Manda la voz que eligió el propietario; si no, la del reparto. `stock_voice` es el segundo intento, cuando esa voz no abre la llamada.
   // Con la cuenta gratuita solo suena una voz «Default»: se usa directamente, sin perder un intento.
   const voiceId = onlyFree ?? (body.stock_voice === true ? reserveVoice(scenario.id).id : settings.voiceIds[scenario.id] ?? settings.defaultVoiceId ?? CAST[scenario.id]?.id);
-  const maxSeconds = Math.min(gate.remainingSeconds, settings.dailySeconds);
+  const maxSeconds = Math.min(voice.remainingSeconds, settings.dailySeconds);
   const sessionId = await openSession(row.id, 'elevenlabs_agents', maxSeconds);
   if (!sessionId) return reply({ detail: 'No se pudo abrir la llamada.', fallback: 'browser' }, 503);
   const ticket = signTicket({ id: sessionId, sid: row.id, provider: 'elevenlabs_agents', startedAt: Date.now(), maxSeconds });
