@@ -328,6 +328,14 @@ export function startMocks({ authPort, enginePort }) {
       if (req.method === 'DELETE') { state.appProfiles.delete(uid); return send(res, 204, {}); }
       return send(res, 200, state.appProfiles.has(uid) ? [state.appProfiles.get(uid)] : []);
     }
+    if (url.pathname === '/rest/v1/student_saved_offers') {
+      state.savedOffers ??= []; const q = Object.fromEntries(url.searchParams);
+      const refs = q.offer_ref?.startsWith('in.(') ? q.offer_ref.slice(4, -1).split(',').map(ref => ref.replaceAll('"', '')) : null;
+      const hit = row => `eq.${row.user_id}` === q.user_id && (!refs || refs.includes(row.offer_ref));
+      if (req.method === 'POST') { for (const row of body) if (!state.savedOffers.some(o => o.user_id === row.user_id && o.offer_ref === row.offer_ref)) state.savedOffers.push(row); return send(res, 201, []); }
+      if (req.method === 'DELETE') { if (!q.user_id) return send(res, 400, {}); state.savedOffers = state.savedOffers.filter(row => !hit(row)); return send(res, 204, {}); }
+      const rows = state.savedOffers.filter(hit).reverse(), offset = Number(q.offset) || 0; return send(res, 200, rows.slice(offset, offset + (Number(q.limit) || 1000)));
+    }
     if (url.pathname === '/rest/v1/student_applications') {
       state.applications ??= []; const q = Object.fromEntries(url.searchParams); const eqv = k => q[k]?.startsWith('eq.') ? q[k].slice(3) : null;
       const inList = k => q[k]?.startsWith('in.(') ? q[k].slice(4, -1).split(',') : null;

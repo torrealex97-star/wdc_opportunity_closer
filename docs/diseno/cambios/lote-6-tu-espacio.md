@@ -16,6 +16,6 @@
 
 ## Comprobado
 - `ui.mjs` 37/37, `interactive.mjs` 18/18, `flow.mjs` 71/71 y `tests/browser`, con servicios simulados.
-- **Límite conocido:** las guardadas siguen viviendo en cada navegador. Llevarlas a su cuenta necesita una tabla nueva, y eso lo aprueba el propietario.
+- **Guardadas en la cuenta:** ver [lote 7](lote-7-guardadas.md).
 
 Capturas con datos inventados: [perfil](lote-6-tu-espacio/perfil.png) · [espacio](lote-6-tu-espacio/espacio.png)

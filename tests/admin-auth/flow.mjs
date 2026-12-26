@@ -484,12 +484,20 @@ await step('candidaturas asistidas: formulario base, borrador, copia, seguimient
   assert.equal((await call('/api/student/applications', { ...B, method: 'PATCH', body: { id: app.id, status: 'discarded' } })).status, 404);
   assert.equal((await call(`/api/student/applications?id=${app.id}`, { ...B, method: 'DELETE' })).status, 404); assert.equal(state.applications.length, 1);
   assert.equal((await call('/api/student/application-profile', B)).json.profile, null);
+  // Guardadas: cada alumna las suyas, repetir no duplica, sin sesión no se leen y lo mal formado se rechaza
+  const save = (who, body) => call('/api/student/saved', { ...who, method: 'PATCH', body });
+  assert.deepEqual((await save(A, { add: ['ext-1', 'ext-2'] })).json.saved.toSorted(), ['ext-1', 'ext-2']); assert.equal((await save(A, { add: ['ext-1'] })).json.saved.length, 2);
+  assert.deepEqual((await save(B, { add: ['ext-1'] })).json.saved, ['ext-1']); assert.deepEqual((await save(A, { remove: ['ext-1'] })).json.saved, ['ext-2']);
+  assert.deepEqual((await call('/api/student/saved', B)).json.saved, ['ext-1'], 'quitar la suya no toca la de otra alumna');
+  assert.equal((await call('/api/student/saved', { cookies: false })).status, 401); assert.equal((await save(A, { add: ['a"),x'] })).status, 422); assert.equal((await save(A, {})).status, 422);
+  assert.equal((await save(A, { add: Array.from({ length: 300 }, (_, i) => `ext-n${i}`) })).status, 409, 'hay un tope por alumna');
   // Panel y alumna no se mezclan
   assert.equal((await call('/api/student/applications', { cookies: false, headers: { cookie: `wdc_admin_at=${jar.wdc_admin_at}` } })).status, 401);
   // Nada se envía: ninguna petición saliente a la oferta ni a correo durante todo el flujo (el mock del motor solo ve lecturas)
   // Supresión total: perfil, formulario base y candidaturas
   assert.equal((await call('/api/student/profile', { ...A, method: 'DELETE' })).status, 200);
   assert.equal(state.applications.filter(a => a.user_id === app.user_id).length, 0); assert.equal([...state.appProfiles.values()].length, 0);
+  assert.equal(state.savedOffers.length, 1, 'borrar sus datos borra sus guardadas y solo las suyas');
   // Borrar una candidatura propia
   mk('23', 'approved', 'Closer de ventas Madrid'); const p2 = await call('/api/student/applications', { ...B, method: 'POST', body: { offer_id: 'ext-00000000-0000-4000-8000-000000000023' } }); assert.equal(p2.status, 201);
   assert.equal((await call(`/api/student/applications?id=${p2.json.application.id}`, { ...B, method: 'DELETE' })).status, 200);

@@ -778,15 +778,20 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
     return [await send({ kind: 'practice', ref: 'precio', score: 72, detail: { axes: { empatia: 80, cierre: 64 }, difficulty: 'Media', mode: 'texto' } }), await send({ kind: 'training_review', ref: 'onboarding', detail: { met: 4, total: 4 } })];
   });
   assert.deepEqual(logged, [201, 201]);
-  // Guardadas: una que ya no está en el catálogo se dice y se puede quitar; antes desaparecía en silencio.
-  await alumna.goto(BASE + '/'); const kept = await alumna.evaluate(() => { const old = localStorage.getItem('wdc_saved_offers'); localStorage.setItem('wdc_saved_offers', JSON.stringify(['ya-no-existe'])); return old; }); await alumna.reload();
-  await alumna.getByRole('button', { name: 'Guardadas', exact: true }).click(); await alumna.getByText('Una de tus guardadas ya no está en el catálogo.').waitFor(); await alumna.getByRole('button', { name: 'Quitarla', exact: true }).click();
-  assert.equal(await alumna.evaluate(() => localStorage.getItem('wdc_saved_offers')), '[]'); await alumna.getByRole('button', { name: 'Ver ofertas', exact: true }).click(); await alumna.getByRole('heading', { name: 'Elige tu próxima oportunidad.' }).waitFor();
-  await alumna.evaluate(old => { if (old === null) localStorage.removeItem('wdc_saved_offers'); else localStorage.setItem('wdc_saved_offers', old); }, kept);
+  // Guardadas en la cuenta: lo que había en este navegador se sube, se ve en otro dispositivo y quitarla allí la quita aquí.
+  await alumna.evaluate(() => { localStorage.setItem('wdc_saved_offers', JSON.stringify(['ya-no-existe'])); localStorage.removeItem('wdc_saved_offers_synced'); });
+  await alumna.goto(BASE + '/'); await alumna.locator('.opportunity-card').first().waitFor();
+  await alumna.getByRole('button', { name: /^Guardar /i }).first().click(); await alumna.getByRole('button', { name: /^Quitar de guardadas /i }).first().waitFor();
+  const other = await browser.newContext({ storageState: { cookies: (await alumna.context().storageState()).cookies, origins: [] } }); const laptop = await other.newPage();
+  await laptop.goto(BASE + '/'); await laptop.getByRole('button', { name: 'Guardadas', exact: true }).click();
+  await laptop.getByText('Una de tus guardadas ya no está en el catálogo.').waitFor(); assert.equal(await laptop.locator('.opportunity-card').count(), 1, 'la guardada en el móvil sale en el ordenador');
+  await laptop.getByRole('button', { name: 'Quitarla', exact: true }).click(); await laptop.getByText('Una de tus guardadas ya no está en el catálogo.').waitFor({ state: 'detached' });
+  await laptop.getByRole('button', { name: /^Quitar de guardadas /i }).click(); await laptop.getByRole('button', { name: 'Ver ofertas', exact: true }).waitFor(); await other.close();
+  await alumna.reload(); await alumna.getByRole('button', { name: 'Guardadas', exact: true }).click(); await alumna.getByRole('button', { name: 'Ver ofertas', exact: true }).click(); await alumna.getByRole('heading', { name: 'Elige tu próxima oportunidad.' }).waitFor();
   await alumna.goto(BASE + '/'); await alumna.getByRole('button', { name: 'Mi progreso' }).click(); await alumna.getByRole('heading', { name: 'Tu progreso.' }).waitFor();
   await alumna.locator('.stat-strip').waitFor();
   const strip = await alumna.locator('.stat-strip').innerText(); assert.match(strip, /1\s*prácticas/); assert.match(strip, /72\s*nota media/);
-  await alumna.getByTestId('saved-offers').waitFor(); assert.match(strip, /\d+\s*guardadas en este navegador/, 'las guardadas locales se muestran con su etiqueta');
+  await alumna.getByTestId('saved-offers').waitFor(); assert.match(await alumna.getByTestId('saved-offers').innerText(), /^\s*\d+\s*guardadas\s*$/, 'las guardadas son las de su cuenta');
   assert.match(await alumna.getByTestId('applications-gap').innerText(), /Tiempos por etapa: no medidos/);
   // La formación cuenta cursos: el repaso aprobado (4/4) deja Onboarding como aprobado, no «estudiado».
   assert.match(await alumna.locator('.student-progress .plain-list li', { hasText: 'Onboarding' }).innerText(), /Aprobado/);
