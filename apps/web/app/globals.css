@@ -1964,3 +1964,8 @@ main.is-screen .engine-alert,main.is-screen>.card-meta,.pn>.alert{margin:14px 24
 .mt-why{display:grid;gap:7px;margin-bottom:16px;font-size:var(--text-sm);line-height:1.5}.mt-why p{color:var(--secondary)}.mt-why strong{color:var(--ink)}.mt-more{margin-top:18px;min-height:48px}
 @media(max-width:700px){.sp-first{padding:24px 18px}.sp-pair{grid-template-columns:minmax(0,1fr)}.af-block>summary small{max-width:62%}}
 .sp .sp-view{display:contents}
+/* Lo que la app mejora sola (Búsqueda automática) */
+.at{margin-bottom:28px;padding-bottom:24px;border-bottom:1px solid var(--line)}.at header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px;margin-bottom:14px}.at header p{margin:0}
+.at-split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px 40px}.at-groups>div{display:grid;grid-template-columns:52px minmax(0,1fr);gap:0 12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}.at-groups>div>b{font-family:var(--font-display);font-size:34px;line-height:1;font-weight:600;text-align:right}.at-groups>div[data-state=impulsar]>b{color:var(--accent)}
+.at-groups p{margin:3px 0 0;font-size:13.5px;color:var(--secondary)}.at-watch{padding-top:12px}.at h3{font-size:14px;margin:0 0 4px}.at ul{margin:0;padding:0;list-style:none}.at li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}.at li:last-child{border:0}.at time{color:var(--secondary)}.at-error{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+@media(max-width:760px){.at-split{grid-template-columns:minmax(0,1fr)}.at li{grid-template-columns:minmax(0,1fr);gap:2px}}

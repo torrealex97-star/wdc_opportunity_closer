@@ -5,6 +5,7 @@ import { inView, perGood, sortPortals, type PortalStats, type SearchSort, type S
 import { Kpi, Note, Segment, Spark } from './charts';
 import SourceTargets from './SourceTargets';
 import ApifyAccounts from './ApifyAccounts';
+import AutoTune from './AutoTune';
 import PortalActors from './PortalActors';
 import { ArrowLeft, CloudDownload, LoaderCircle, Pencil, Play, Plus, RefreshCcw, Search, Trash2 } from 'lucide-react';
 
@@ -114,6 +115,7 @@ export default function ApifyTab({ owner, onSessionLost, goApis }: { owner: bool
       </>}</aside>
     </div>
     <div className="sa-below">
+    <AutoTune onSessionLost={onSessionLost} />
     <ApifyAccounts owner={owner} onSessionLost={onSessionLost} onCap={load} />
     <SourceTargets owner={owner} onSessionLost={onSessionLost} />
     <details className="search-panel" style={{ marginBottom: 24 }} data-testid="apify-advanced"><summary><strong>Opciones avanzadas</strong>&nbsp;<span className="card-meta" style={{ margin: 0 }}>(solo si sabes lo que haces: añadir un buscador a mano)</span></summary>

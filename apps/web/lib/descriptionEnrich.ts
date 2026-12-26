@@ -42,11 +42,22 @@ export function descriptionFromPage(html: string, url: string): { text: string; 
   return text.length >= MIN_USEFUL ? { text: text.slice(0, 4000), source: 'meta' } : null;
 }
 
+/**
+ * Ofertas que esperaban a una persona SOLO por no traer descripción y ya la tienen (el recolector la consiguió después): vuelven a borrador para
+ * que se juzguen. Nunca toca lo que decidió una persona ni lo retirado.
+ */
+export async function requeueDescribed(): Promise<boolean> {
+  const filter = `org_id=eq.${ORG}&editorial_status=eq.needs_review&reviewed_by=like.auto-*&auto_review->>why=eq.sin_descripcion&description=match.${encodeURIComponent(`^.{${SHORT},}`)}`;
+  const response = await serviceRest(`external_offers?${filter}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ editorial_status: 'draft' }) }).catch(() => null);
+  return Boolean(response?.ok);
+}
+
 export type EnrichSummary = { checked: number; enriched: number; skipped: number; failed_writes: number; truncated?: boolean };
 
 export async function enrichDescriptions(deps: { deadline?: number; max?: number; fetchImpl?: typeof fetch } = {}): Promise<EnrichSummary> {
   const out: EnrichSummary = { checked: 0, enriched: 0, skipped: 0, failed_writes: 0 };
   const max = Math.min(deps.max ?? MAX_PER_PASS, MAX_PER_PASS);
+  if (!await requeueDescribed()) out.failed_writes++;
   const now = encodeURIComponent(new Date().toISOString());
   // Ofertas vivas con perfil comercial y sin descripción útil, en borrador, en la cola humana o ya publicadas. Se piden más filas de las que se leen porque
   // las que no tocan todavía (reintento a las 24 h, 3 intentos agotados) se saltan.

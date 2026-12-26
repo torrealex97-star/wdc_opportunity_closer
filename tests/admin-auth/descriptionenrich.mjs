@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 
-const rows = new Map(); const patches = [];
+const rows = new Map(); const patches = [], requeues = [];
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x'); let body = '';
   req.on('data', c => body += c);
   req.on('end', () => {
     const send = (s, d) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(d)); };
     if (!url.pathname.endsWith('/external_offers')) return send(200, []);
+    if (req.method === 'PATCH' && !url.searchParams.get('id')) { requeues.push({ query: url.search, body: JSON.parse(body) }); return send(200, []); }
     if (req.method === 'PATCH') { const id = url.searchParams.get('id')?.replace('eq.', ''); patches.push({ id, query: url.search, body: JSON.parse(body) }); const r = rows.get(id); if (r && url.searchParams.get('editorial_status') === `eq.${r.editorial_status}`) Object.assign(r, JSON.parse(body)); return send(200, []); }
     const wanted = (url.searchParams.get('editorial_status') ?? '').replace(/^in\.\(|\)$/g, '').split(',');
     const short = (url.searchParams.get('description') ?? '').startsWith('imatch.');
@@ -34,6 +35,12 @@ await step('descripción de la página: JobPosting primero, meta descripción de
   const meta = `<html><head><meta name="description" content="${long}"></head></html>`; assert.equal(descriptionFromPage(meta, 'https://jobs.example.com/x')?.source, 'meta');
   assert.equal(descriptionFromPage(page('Corta.'), 'https://jobs.example.com/x'), null); assert.equal(descriptionFromPage('<html></html>', 'https://jobs.example.com/x'), null);
   assert.ok(MIN_USEFUL >= 100);
+});
+
+await step('la que ya consiguió descripción vuelve a revisarse, y solo si la apartó la app por eso', async () => {
+  seed(); await enrichDescriptions({}); const q = decodeURIComponent(requeues.at(-1).query);
+  assert.deepEqual(requeues.at(-1).body, { editorial_status: 'draft' });
+  for (const part of ['editorial_status=eq.needs_review', 'reviewed_by=like.auto-*', 'auto_review->>why=eq.sin_descripcion', 'description=match.^.{40,}']) assert.ok(q.includes(part), part);
 });
 
 await step('lee el anuncio, guarda la descripción y vuelve a puntuar; marca el intento', async () => {

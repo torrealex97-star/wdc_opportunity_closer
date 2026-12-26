@@ -1,0 +1,50 @@
+name: Autorreparación
+# Levanta solo lo que se rompe (2026-12-26, orden del propietario). Cuando una recogida o un vigilante termina en rojo, espera a que pase el
+# bloqueo (la mayoría son temporales: 429, 503, Cloudflare 1015), pide una pasada nueva al motor si el fallo era suyo y repite el trabajo
+# fallido. Como mucho dos veces por ejecución; si sigue mal, se queda en rojo para que se vea. No cambia ninguna comprobación.
+# Medido el 24-dic: una sola fuente bloqueada dejó tres trabajos en rojo todo el día.
+on:
+  workflow_run:
+    workflows: [Engine collect, Engine watchdog, Engine review, Ciclo diario SOFIA, Boards collect, Workable collect, JobSpy collect, 'Web collect (pasadas extra)', Automejora]
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: write
+jobs:
+  reparar:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Esperar, pedir pasada si hace falta y repetir
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          NOMBRE: ${{ github.event.workflow_run.name }}
+          ENGINE_URL: ${{ secrets.ENGINE_URL }}
+          COLLECT_TOKEN: ${{ secrets.COLLECT_TOKEN }}
+        run: |
+          # Se espera aquí dentro el resultado: una repetición lanzada con este permiso no vuelve a disparar este trabajo.
+          for minutos in 15 30; do
+            echo "«$NOMBRE» en rojo: se repite en $minutos min."; sleep $((minutos * 60))
+            case "$NOMBRE" in
+              'Engine watchdog'|'Engine review'|'Ciclo diario SOFIA')
+                # Estos solo miden: repetirlos sin una pasada nueva daría el mismo rojo.
+                if [ -n "$ENGINE_URL" ] && [ -n "$COLLECT_TOKEN" ]; then
+                  code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 780 -X POST -H "X-Collect-Token: $COLLECT_TOKEN" "${ENGINE_URL%/}/api/collect" || echo 000)
+                  echo "Pasada nueva del motor: HTTP $code"
+                fi ;;
+            esac
+            gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs" >/dev/null
+            sleep 30
+            for _ in $(seq 60); do
+              estado=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '.status + " " + (.conclusion // "")' || echo desconocido)
+              case "$estado" in completed*) break ;; esac
+              sleep 45
+            done
+            echo "Resultado: $estado"
+            [ "$estado" = "completed success" ] && { echo "Levantado."; exit 0; }
+          done
+          echo "::error::«$NOMBRE» sigue en rojo tras dos intentos: hay que mirarlo."
+          exit 1

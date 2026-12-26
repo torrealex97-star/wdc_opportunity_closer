@@ -15,6 +15,16 @@ Dos pasadas al día (04:13 y 15:13 UTC). No sube ningún tope: ordena, reparte y
 - **Dónde queda**: una fila por decisión en `external_ingest_runs`, fuente `autotune`, con su texto en `log`. Si deja de correr 4 días, el plan caduca y vuelve el reparto de siempre.
 - **Filtros en origen añadidos**: fecha en Trabajos.com (10 días), Computrabajo (7-10) y Upwork (10); fecha, país y título en Indeed y LinkedIn.
 
+
+### 0.b Mantenimiento que la app hace sola (2026-12-26, orden del propietario)
+- **Levantar lo que se rompe:** `autorreparacion.yml`. Una recogida o un vigilante en rojo se repite a los 15 y a los 30 min; si el que falla solo mide (vigilante, revisión, ciclo), antes se pide una pasada nueva al motor. Tras dos intentos se queda en rojo a propósito. El vigilante del motor pasa cuatro veces al día.
+- **Portales de Apify con reloj propio:** `/api/cron/apify`, llamado desde `autotune.yml` después de decidir. En la recogida general les quedaban 9 s y muchas pasadas acababan sin arrancar ninguno. Mismas puertas de gasto; el hueco o el gasto ilegibles significan no lanzar.
+- **Portales de empresa nuevos, gratis:** el colector de tableros pide a `/api/ingest/empresas` las empresas con ofertas aprobadas en 60 días y comprueba si tienen portal propio en Greenhouse, Ashby, Lever, Recruitee, Teamtailor o SmartRecruiters: cada empresa una vez por semana. El portal que da una oferta pasa a leerse a diario porque la propia oferta lo recuerda (`raw.ats`, `raw.board`): no hay lista que mantener. Que una empresa no tenga portal no es un fallo.
+- **Solo lo que se busca:** Workable y los tableros ya no envían ofertas de más de 10 días (el panel las retiraba por caducadas: 243 de 298 en Workable).
+- **Workable, descripción:** el feed pasó a dar enlaces cortos sin la cuenta (`/j/<CÓDIGO>`) y ninguna oferta la recibía (0 de 285 el 25-dic). Ahora se sigue la redirección. Lo que esperaba a una persona solo por no tener descripción vuelve a revisión cuando la consigue.
+- **Dónde se ve:** Búsqueda automática → «Lo que la app mejora sola» (`lib/autotuneView.ts`), sin nombres técnicos.
+- **Sin automatizar:** contratar o probar buscadores de pago que no estén ya en el catálogo. Cada uno pide sus propios campos; lanzarlo a ciegas gasta sin filtro de fecha, idioma ni puesto. Cada semana se prueba uno de los del catálogo aún sin estrenar.
+
 ## 1. APIs oficiales (InfoJobs, Adzuna, Jooble)
 Se recogen solas cada día a las 06:00 UTC y desde el botón «Recoger APIs ahora» (Panel → Fuentes externas).
 1. **InfoJobs**: cuenta de desarrollador en developer.infojobs.net → crear aplicación → `client_id` y `client_secret`. En Panel → APIs pega `client_id:client_secret`.

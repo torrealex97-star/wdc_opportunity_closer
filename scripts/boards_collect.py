@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'apps' / 'api'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from career.vocabulary import fold
-from workable_collect import MARKETS, SPANISH_HINT, TAG, role_match, scrub
+from workable_collect import MARKETS, SPANISH_HINT, TAG, role_match, scrub, split_fresh
 
 SEED = Path(__file__).resolve().parent / 'boards_seed.json'
 BATCH = 100
@@ -137,6 +137,18 @@ def parse_recruitee(data, slug, name):
     return _clean(out)
 
 
+def parse_lever(data, slug, name):
+    out = []
+    for j in data if isinstance(data, list) else []:
+        where, pay = j.get('categories') or {}, j.get('salaryRange') or {}
+        salary = f"{pay['min']}–{pay['max']} {pay.get('currency') or ''}".strip() if pay.get('min') and pay.get('max') else None
+        created = j.get('createdAt')
+        posted = datetime.fromtimestamp(created / 1000, UTC).isoformat() if isinstance(created, (int, float)) and created > 0 else None
+        out.append(make('lever', slug, name, j.get('id'), j.get('text'), j.get('hostedUrl'), where.get('location'), j.get('country'), j.get('workplaceType') == 'remote', posted,
+                        j.get('descriptionPlain') or j.get('description'), salary))
+    return _clean(out)
+
+
 def parse_teamtailor(text, slug, name):
     """RSS `https://<host>/jobs.rss`. La ubicación sale de los elementos `locations/location/{city,country}` si existen; si no, queda vacía."""
     root = ET.fromstring(text)
@@ -154,6 +166,7 @@ def parse_teamtailor(text, slug, name):
 ADAPTERS = {
     'greenhouse': (lambda s: f'https://boards-api.greenhouse.io/v1/boards/{s}/jobs?content=true', parse_greenhouse),
     'ashby': (lambda s: f'https://api.ashbyhq.com/posting-api/job-board/{s}?includeCompensation=true', parse_ashby),
+    'lever': (lambda s: f'https://api.lever.co/v0/postings/{s}?mode=json', parse_lever),
     'smartrecruiters': (lambda s: f'https://api.smartrecruiters.com/v1/companies/{s}/postings?limit=100', parse_smartrecruiters),
     'recruitee': (lambda s: f'https://{s}.recruitee.com/api/offers/', parse_recruitee),
     'teamtailor': (lambda s: f'https://{s}.teamtailor.com/jobs.rss', parse_teamtailor),
@@ -248,6 +261,43 @@ def post_ingest(url, token, source, candidates, note):
         return json.loads(response.read())
 
 
+def discovery_boards(data, known):
+    """(portales que ya dieron ofertas, portales posibles de las empresas de hoy), sin repetir los de la lista propia."""
+    taken = {(b['ats'], b['slug']) for b in known}
+    proven, guesses = [], []
+
+    def add(target, ats, slug, name):
+        if ats in ADAPTERS and re.fullmatch(r'[a-z0-9._-]{2,60}', slug or '') and (ats, slug) not in taken:
+            taken.add((ats, slug))
+            target.append({'ats': ats, 'slug': slug, 'name': name or slug})
+
+    for b in data.get('portales') or []:
+        add(proven, b.get('ats'), str(b.get('slug') or ''), b.get('name'))
+    for company in data.get('empresas') or []:
+        for slug in company.get('slugs') or []:
+            for ats in ADAPTERS:
+                if '-' not in slug or ats not in ('greenhouse', 'recruitee'):  # estos dos registran el nombre sin guiones
+                    add(guesses, ats, slug, company.get('name'))
+    return proven, guesses
+
+
+def fetch_companies(ingest_url, token):
+    request = urllib.request.Request(ingest_url.rstrip('/') + '/empresas', headers={'Authorization': f'Bearer {token}'})
+    with urllib.request.urlopen(request, timeout=45) as response:
+        return json.loads(response.read())
+
+
+def drop_old(by_source):
+    """Fuera lo de más de 10 días: el panel lo retiraría por caducado. Devuelve cuántas."""
+    total = 0
+    for source, items in list(by_source.items()):
+        by_source[source], old = split_fresh(items)
+        total += old
+        if not by_source[source]:
+            del by_source[source]
+    return total
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--dry-run', action='store_true')
@@ -260,7 +310,25 @@ def main(argv=None):
         sys.exit('Faltan INGEST_URL e INGEST_TOKEN (secretos del repositorio).')
     boards = [b for b in json.loads(Path(args.seed).read_text(encoding='utf-8'))['boards'] if not args.only or b['ats'] == args.only]
     boards = boards[:args.limit] if args.limit else boards
+    started = time.monotonic()
+    guesses, discovery = [], None
+    if url and token and not args.limit:
+        try:
+            proven, guesses = discovery_boards(fetch_companies(url, token), boards)
+            boards += [b for b in proven if not args.only or b['ats'] == args.only]
+            guesses = [b for b in guesses if not args.only or b['ats'] == args.only]
+        except Exception as error:  # noqa: BLE001 - sin la lista de empresas se leen los tableros de siempre, y se dice
+            discovery = {'error': f"{type(error).__name__} {getattr(error, 'code', '')}".strip()}
     report, by_source = collect(boards)
+    if guesses:
+        # Lo normal es que una empresa NO tenga portal en un sistema dado: un 404 aquí no es un fallo y no se mezcla con los tableros conocidos.
+        left = DEADLINE_SECONDS - (time.monotonic() - started)
+        found, extra = collect(guesses, deadline=max(0, left))
+        discovery = {'comprobados': found['boards_total'] - found['boards_skipped'], 'existen': found['boards_ok'], 'con_ofertas': found['boards_with_roles'], 'sin_tiempo': found['boards_skipped']}
+        for source, items in extra.items():
+            seen = {c['url'] for c in by_source.get(source, [])}
+            by_source.setdefault(source, []).extend(c for c in items if c['url'] not in seen)
+    report.update(portales_nuevos=discovery, too_old=drop_old(by_source))
     if args.dry_run:
         for source, items in by_source.items():
             print(f'[{source}] {len(items)}', *[f"  - {c['company']}: {c['title']} ({c['location']}) desc={'sí' if c['description'] else 'NO'}" for c in items[:15]], sep='\n', flush=True)
