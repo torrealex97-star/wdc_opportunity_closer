@@ -1,3 +1,12 @@
+## Automejora de la búsqueda — 2026-12-26
+
+- **Orden del propietario**: que la app ajuste sola filtros, términos y reparto del gasto cada día y cada semana, y deshaga lo que empeore.
+- Dos veces al día (`autotune.yml` → `/api/cron/tune`, *tested*; sin verificar aún con datos reales): decide una vez al día, barre países hispanos por céntimos y da a JSearch su propio reloj. Reglas y topes: `docs/EXTERNAL_SOURCES.md` §0.
+- **Aprendizaje**: el 05-07 dic la cuenta de Apify sin saldo se contó como fallo de cada buscador y retiró varios buenos. Un error de cuenta nunca puntúa contra el buscador; los retirados por eso vuelven solos, una vez.
+- **Aprendizaje**: medir con «las últimas 80 ejecuciones» hundía para siempre a quien dejaba de correr (Indeed, desde el 07-dic). Se mide por 30 días.
+- «Guardadas» enseñaba un instante la lista general y afirmaba con ella «ya no está en el catálogo»; ahora ese instante cuenta como cargando. Era también el fallo intermitente de la prueba de alumnas en `main`.
+- **Motor publicado** (con el sí del propietario): versión `0d5b1fde`, *verified*. Primera pasada: 834 cualificadas frente a 811, 30 de 30 fuentes. Baja `jobtoday-agente-comercial` (28 → 15) porque ya no entra lo que no lleva un puesto de ventas en el título; sube `freehire-latam` (23 → 93). Vuelta atrás: `2125602f`.
+
 ## Arreglos del motor recuperados (#289) — 2026-12-26
 
 - El propietario pidió recuperarlos en `main`, **sin publicar el motor**: siguen sin efecto hasta lanzar `engine-deploy.yml`, que requiere su permiso.

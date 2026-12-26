@@ -55,6 +55,11 @@ const CURATED: Portal[] = [
     queries: ['closer de ventas', 'setter de ventas', 'cold caller', 'televenta', 'closer high ticket', 'cerrador de ventas'],
     plain: 'Uno de los portales con más ofertas comerciales en España.',
     recipes: [
+      // 26-dic: pasa de último a primero. Probado en vivo con 5 búsquedas de céntimos: cobra 0,00009 US$ por oferta (misceres, 0,005: 55 veces más),
+      // filtra por fecha en origen, trae fecha, empresa y descripción, y cubre los países hispanos. Sin `location`: con «España» fijo no
+      // valía para otro país. Es también el buscador del barrido diario por países (`sweep.ts`).
+      { actor: 'valig/indeed-jobs-scraper', name: 'Buscador de Indeed D',
+        inputTemplate: { title: '{{query}}', country: '{{country_lc}}', limit: '{{max_items}}', datePosted: '7' } },
       { actor: 'misceres/indeed-scraper', name: 'Buscador de Indeed A',
         inputTemplate: { position: '{{query}}', country: 'ES', location: 'España', maxItemsPerSearch: '{{max_items}}' } },
       { actor: 'kaix/indeed-scraper', name: 'Buscador de Indeed B',
@@ -67,8 +72,6 @@ const CURATED: Portal[] = [
       // el valor que acepta; si no encajara, buscaría en EE. UU.— y `datePosted: '7'` es su enum de última semana, dentro de la regla de
       // frescura de 10 días. Descartado `curious_coder/indeed-scraper`: cobra 20 USD AL MES (renta), no por oferta; una renta no entra en
       // `apify_runs.cost_usd`, así que el tope mensual no la vería, y 20 USD se comen el tope entero (15).
-      { actor: 'valig/indeed-jobs-scraper', name: 'Buscador de Indeed D',
-        inputTemplate: { title: '{{query}}', country: '{{country_lc}}', location: '{{location}}', limit: '{{max_items}}', datePosted: '7' } },
     ],
   },
   {
@@ -108,6 +111,10 @@ const CURATED: Portal[] = [
     // en español se sigue cubriendo con las fuentes que sí filtran por idioma.
     countries: ['ES', 'MX', 'CO', 'AR', 'CL', 'PE'],
     recipes: [
+      // 26-dic: primero. Probado en vivo («closer», España, 7 días): 6 ofertas, las 6 de closer y de esa semana, por 0,003 US$. Filtra por título
+      // en origen (`INPUT_EXTRAS`), así que no se paga lo que no es. El buscador A cobra 0,001 por oferta y ~1 de cada 20 servía.
+      { actor: 'valig/linkedin-jobs-scraper', name: 'Buscador de LinkedIn E',
+        inputTemplate: { keywords: '{{query}}', location: '{{country_name}}', datePosted: '{{linkedin_window}}', limit: '{{max_items}}' } },
       // Base de datos de ofertas de LinkedIn ya indexadas (sin raspar la web en vivo): desde 1,50 US$ por 1.000, `limit` mínimo 10.
       // Esquema leído el 2026-11-24: `titleSearch[]`, `locationSearch[]` (nombre de país en inglés), `timeRange` 7d, `removeAgency`,
       // `aiLanguageFilter[]` («Spanish»: así EE. UU. solo trae ofertas en español).
@@ -135,8 +142,6 @@ const CURATED: Portal[] = [
       // LinkedIn, así que usa `{{linkedin_window}}` igual que el buscador B (una semana por defecto; 24 h cuando la regla lo pide).
       // `{{country_name}}` respeta el país del día (España, LatAm o EE. UU.), no fija España como C. Descartado `bebity/linkedin-jobs-scraper`:
       // renta de 15 USD al mes, fuera de `cost_usd` (el tope mensual no la vería) y por el importe del tope entero.
-      { actor: 'valig/linkedin-jobs-scraper', name: 'Buscador de LinkedIn E',
-        inputTemplate: { keywords: '{{query}}', location: '{{country_name}}', datePosted: '{{linkedin_window}}', limit: '{{max_items}}' } },
     ],
   },
   {

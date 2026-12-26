@@ -18,6 +18,8 @@ const base = () => (process.env.APIFY_API_BASE ?? 'https://api.apify.com').repla
 // Valor del entorno: es el respaldo cuando el propietario aún no ha guardado un límite en el panel. El
 // límite que MANDA es el guardado (paid_budget, editable en Apify → «Límite de gasto del mes»).
 export const MONTHLY_BUDGET_USD = () => Number(process.env.APIFY_MONTHLY_BUDGET_USD) > 0 ? Number(process.env.APIFY_MONTHLY_BUDGET_USD) : 10;
+/** Quién lanza el barrido barato por países (`sweep.ts`): terminar con 0 ofertas es normal ahí, no un fallo del buscador. */
+export const SWEEP_BY = 'barrido';
 const RESERVE_USD = 1; // lo que se reserva por ejecución en curso hasta conocer su coste real
 
 export type ActorRow = { id: string; label: string; actor: string; source: string; /** `inactive` = retirado de la cascada (a mano o por fallos repetidos); cualquier otro valor está en uso. */ status?: string; input_template: Record<string, unknown> | null; max_items: number; memory_mb: number; timeout_s: number; schedule_daily: boolean; created_by: string; created_at: string };
@@ -72,7 +74,7 @@ const TARGET_FIELDS = new Set([...SYNONYMS.start_urls, ...SYNONYMS.target_names]
 export const targetFields = (missing: string[]): string[] => missing.filter(k => TARGET_FIELDS.has(norm(k)));
 export const NO_TARGETS_MESSAGE = 'Esta fuente necesita direcciones: añádelas en Búsqueda automática → «Direcciones a vigilar» y vuelve a probar.';
 /** ISO de dos letras → nombre en inglés (los buscadores con lista cerrada de países piden uno u otro). */
-export const COUNTRY_NAMES: Record<string, string> = { ES: 'Spain', MX: 'Mexico', CO: 'Colombia', AR: 'Argentina', CL: 'Chile', PE: 'Peru', US: 'United States', VE: 'Venezuela', EC: 'Ecuador', PA: 'Panama' };
+export const COUNTRY_NAMES: Record<string, string> = { ES: 'Spain', MX: 'Mexico', CO: 'Colombia', AR: 'Argentina', CL: 'Chile', PE: 'Peru', US: 'United States', VE: 'Venezuela', EC: 'Ecuador', PA: 'Panama', UY: 'Uruguay', CR: 'Costa Rica', DO: 'Dominican Republic' };
 const NAME_TO_ISO = Object.fromEntries(Object.entries(COUNTRY_NAMES).map(([iso, name]) => [name.toLowerCase(), iso]));
 /** Código ISO en mayúsculas de un valor que puede ser «Spain» o «es». */
 export const isoOf = (value: string): string => (value.length === 2 ? value.toUpperCase() : NAME_TO_ISO[value.toLowerCase()] ?? value.slice(0, 2).toUpperCase());
@@ -187,6 +189,11 @@ export async function mainSpent(): Promise<number | null> {
 export async function listActors(): Promise<ActorRow[] | null> {
   const r = await serviceRest(`apify_actors?org_id=eq.${ORG}&select=*&order=created_at.asc`); const rows = r.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows : null;
 }
+/** Una ejecución por su identificador: el aviso de Apify la encuentra aunque el barrido haya lanzado decenas después. */
+export async function findRun(runId: string): Promise<RunRow | null> {
+  const r = await serviceRest(`apify_runs?org_id=eq.${ORG}&run_id=eq.${encodeURIComponent(runId)}&select=*&limit=1`).catch(() => null);
+  const rows = r?.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows[0] ?? null : null;
+}
 /** Ejecuciones de UN actor en los últimos `days` días (la lectura global de 80 filas pierde las antiguas de un actor ocupado). */
 export async function listRunsFor(actorId: string, days = 4): Promise<RunRow[] | null> {
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
@@ -199,8 +206,9 @@ export async function runsSince(days: number): Promise<RunRow[] | null> {
   const page = await pagedRest<RunRow>(`apify_runs?org_id=eq.${ORG}&started_at=gte.${encodeURIComponent(new Date(Date.now() - days * 86_400_000).toISOString())}&select=*`, 'started_at.desc').catch(() => null);
   return page && !page.truncated ? page.rows : null;
 }
+/** Últimas ejecuciones de la cascada. El barrido barato lanza decenas al día y taparía el historial de los demás portales: va aparte. */
 export async function listRuns(limit = 15): Promise<RunRow[] | null> {
-  const r = await serviceRest(`apify_runs?org_id=eq.${ORG}&select=*&order=started_at.desc&limit=${limit}`); const rows = r.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows : null;
+  const r = await serviceRest(`apify_runs?org_id=eq.${ORG}&started_by=neq.${SWEEP_BY}&select=*&order=started_at.desc&limit=${limit}`); const rows = r.ok ? await r.json().catch(() => null) : null; return Array.isArray(rows) ? rows : null;
 }
 
 /** Ejecuciones sin cerrar, sean de cuando sean: mirando solo las últimas, una antigua se quedaba abierta y reservando saldo para siempre. */
@@ -219,6 +227,11 @@ const INPUT_EXTRAS: Record<string, Record<string, unknown>> = {
   'blackfalcondata/talent-com-jobs-scraper': { includeDetails: true, daysOld: 10 },
   // Infoempleo (esquema leído 05-dic): sin `publishedWithin` entraban 76 caducadas de 88 de perfil (algunas de 2025). Valores 1 · 7 · 15 · any.
   'bibian/infoempleo-jobs-scraper': { publishedWithin: '7', remoteMode: 'remote' },
+  // 26-dic (esquemas leídos): estos buscadores descartan lo antiguo ANTES de cobrarlo, y no se les pedía. 10 días = la regla de frescura de la app.
+  'bibian/trabajos-jobs-scraper': { publishedWithinDays: 10 }, // 124 caducadas de 401 en 30 días
+  'santamaria-automations/computrabajo-scraper': { postedWithinDays: 10, sortBy: 'newest', includeContactData: false },
+  'abotapi/computrabajo-jobs-scraper': { postedWithinDays: 7, sortBy: 'newest' },
+  'blackfalcondata/upwork-scraper': { maxAgeMinutes: 14_400, excludeEmptyFields: true },
   // Bumeran/Laborum (esquema leído 05-dic): `scrapeDetails` es false por defecto y sin él 100 % de las ofertas llegaba sin descripción.
   'memo23/bumeran-job-scraper': { scrapeDetails: true },
   // LinkedIn valig (experimento 05-dic, sin ejecutar aún por el límite del plan de Apify): LinkedIn trae «Account Executive/SDR» de software al buscar «closer».
@@ -279,7 +292,63 @@ export async function startRun(actor: ActorRow, by: string, publicBase: string, 
   return { ok: false, error: `Apify lanzó la ejecución ${run.id} pero no se pudo registrar en la base de datos: no se recogerá sola. Anótala y revisa la conexión a Supabase.` };
 }
 
+// ---- barrido barato: muchas búsquedas pequeñas de una vez ----
+export type BatchItem = { actor: ActorRow; /** Etiqueta que se guarda como término: «closer · mx». */ label: string; vars: Partial<Vars>; capUsd: number };
+/**
+ * Lanza varias búsquedas de céntimos leyendo UNA vez la cuenta, el gasto del mes y la firma del aviso (`startRun` lo lee en cada una y no
+ * cabrían en el reloj). Cada ejecución lleva su tope duro en Apify (`maxTotalChargeUsd`) y se anota con ese tope como coste provisional: así
+ * el gasto del mes nunca se queda corto mientras corre; al recogerla se guarda el coste real. Lo que no cabe en el mes no se lanza.
+ */
+export async function startBatch(items: BatchItem[], publicBase: string, opts: { roomUsd: number; deadline?: number; concurrency?: number }): Promise<{ started: number; failed: Array<{ label: string; error: string }>; skipped: number; reserved_usd: number; error?: string }> {
+  const out = { started: 0, failed: [] as Array<{ label: string; error: string }>, skipped: 0, reserved_usd: 0 };
+  const accounts = await listAccounts();
+  if (!accounts) return { ...out, skipped: items.length, error: 'No se pudieron leer las cuentas de Apify; por seguridad no se lanza.' };
+  // Una cuenta puede tener varios portales: su hueco del mes se comparte.
+  const ctx = new Map<string, { token: string | null; room: number; id: string | null }>();
+  for (const source of new Set(items.map(i => i.actor.source))) {
+    const account = accountOf(accounts, source), key = account?.id ?? '';
+    if (ctx.has(key)) continue;
+    const spent = await monthSpent(account ? account.id : accounts.ready ? null : undefined);
+    const limit = account ? account.monthly_usd : await budgetLimitUsd();
+    ctx.set(key, { id: account?.id ?? null, token: account && !account.enabled ? null : account ? await accountToken(account.id) : await apifyToken(), room: spent === null ? 0 : limit - spent });
+  }
+  const hookToken = await webhookToken();
+  const hook = hookToken ? Buffer.from(JSON.stringify([{ eventTypes: ['ACTOR.RUN.SUCCEEDED', 'ACTOR.RUN.FAILED', 'ACTOR.RUN.TIMED_OUT', 'ACTOR.RUN.ABORTED'], requestUrl: `${publicBase}/api/apify/webhook?t=${hookToken}` }])).toString('base64') : '';
+  if (![...ctx.values()].some(c => c.token)) return { ...out, skipped: items.length, error: 'No hay clave de Apify utilizable: guárdala en la pestaña APIs o activa su cuenta.' };
+  let next = 0, stop: string | undefined;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++], c = ctx.get(accountOf(accounts, item.actor.source)?.id ?? '')!;
+      if (stop || !c.token || c.room < item.capUsd || out.reserved_usd + item.capUsd > opts.roomUsd + 1e-9 || timeLeft(opts.deadline) < MIN_STEP_MS) { out.skipped++; continue; }
+      c.room -= item.capUsd; out.reserved_usd += item.capUsd; // se aparta antes de esperar: dos trabajadores no gastan el mismo hueco
+      const input = { ...(fillTemplate(item.actor.input_template, varsFor(item.actor, item.vars)) as Record<string, unknown>), ...inputExtrasFor(item.actor.actor) };
+      const params = new URLSearchParams({ timeout: '300', maxItems: String(item.vars.max_items ?? item.actor.max_items), maxTotalChargeUsd: String(item.capUsd), ...(hook ? { webhooks: hook } : {}) });
+      const response = await api(`/v2/acts/${actorPath(item.actor.actor)}/runs?${params}`, c.token, { method: 'POST', body: JSON.stringify(input) }).catch(() => null);
+      const body = response ? await response.json().catch(() => null) : null;
+      const run = response?.ok ? (body as { data?: { id?: string; defaultDatasetId?: string } } | null)?.data : undefined;
+      if (!run?.id) {
+        c.room += item.capUsd; out.reserved_usd -= item.capUsd;
+        const error = response ? response.ok ? 'Apify no devolvió el identificador de la ejecución.' : apifyRejection(response.status, body) : 'Apify no respondió.';
+        out.failed.push({ label: item.label, error });
+        if (/HTTP 40[123]/.test(error)) stop = error; // cuenta sin saldo o clave rechazada: insistir no arregla nada
+        continue;
+      }
+      const row = JSON.stringify({ org_id: ORG, actor_id: item.actor.id, run_id: run.id, dataset_id: run.defaultDatasetId ?? null, status: 'RUNNING', started_by: SWEEP_BY, query: item.label, cost_usd: item.capUsd, ...(c.id ? { account_id: c.id } : {}) });
+      let saved = false;
+      for (let attempt = 0; attempt < 2 && !saved; attempt++) saved = (await serviceRest('apify_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: row }).catch(() => null))?.ok === true;
+      if (saved) out.started++; else out.failed.push({ label: item.label, error: `Apify lanzó la ejecución ${run.id} pero no se pudo registrar.` });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(opts.concurrency ?? 6, items.length) }, worker));
+  out.reserved_usd = Math.round(out.reserved_usd * 1e6) / 1e6;
+  return { ...out, ...(stop ? { error: stop } : {}) };
+}
+
 // ---- elementos del dataset -> candidatos ----
+/** Campo que unos actores dan como texto y otros como objeto (`employer: {name…}`, `description: {text, html}`): se toma la parte que toca. */
+const part = (v: unknown, keys: string[]): unknown => v && typeof v === 'object' && !Array.isArray(v) ? keys.map(k => (v as Record<string, unknown>)[k]).find(x => typeof x === 'string' && x) ?? v : v;
+const place = (v: unknown): unknown => { if (!v || typeof v !== 'object' || Array.isArray(v)) return v; const o = v as Record<string, unknown>; return typeof o.countryName === 'string' ? [o.city, o.countryName].filter(x => typeof x === 'string' && x).join(', ') : v; };
+const payRange = (v: unknown): unknown => { if (!v || typeof v !== 'object') return undefined; const o = v as Record<string, unknown>; return o.min || o.max ? `${[...new Set([o.min, o.max].filter(Boolean))].join('–')} ${o.currencyCode ?? ''}${o.unitOfWork ? ` / ${String(o.unitOfWork).toLowerCase()}` : ''}`.trim() : undefined; };
 const text = (v: unknown): string | null => typeof v === 'string' ? v : typeof v === 'number' ? String(v) : v && typeof v === 'object' ? Object.values(v as Record<string, unknown>).filter(x => typeof x === 'string' && x).join(', ') || null : null;
 export function mapItem(item: Record<string, unknown>): Candidate | null {
   // Publicación de una red (sin campos de oferta de empleo): solo vale si ofrece trabajo de ventas; el texto va tal cual.
@@ -304,14 +373,14 @@ export function mapItem(item: Record<string, unknown>): Candidate | null {
   // rellena `salary`; el texto literal del presupuesto queda en `raw` sin disfrazarse.
   const isProject = first(item, ['projectid', 'budgetcurrency', 'ishourly']) !== undefined;
   const min = first(item, ['minamount', 'salarymin']), max = first(item, ['maxamount', 'salarymax']), cur = text(first(item, ['currency'])) ?? '€', interval = text(first(item, ['interval']));
-  const structured = text(first(item, ['salary', 'salaryrange', 'salarydescription', 'compensation', 'wage']))
+  const structured = text(first(item, ['salary', 'salaryrange', 'salarydescription', 'compensation', 'wage']) ?? payRange(first(item, ['basesalary'])))
     ?? (isProject ? null : (min || max ? `${[min, max].filter(Boolean).join('–')} ${cur}${interval ? ` / ${interval}` : ''}` : null));
   return {
     external_id: text(first(item, ['id', 'jobid', 'jobkey', 'key', 'externalid', 'projectid', 'projectslug', 'slug'])) ?? url, title, url, salary: structured,
-    company: text(first(item, ['company', 'companyname', 'employer', 'organization', 'hiringorganization'])),
-    location: text(first(item, ['location', 'joblocation', 'city', 'clientcountry'])),
-    description: text(first(item, ['description', 'jobdescription', 'descriptiontext', 'snippet'])),
-    posted_at: text(first(item, ['dateposted', 'postedat', 'publishedat', 'posteddate', 'published', 'date', 'created', 'listeddate'])),
+    company: text(part(first(item, ['company', 'companyname', 'employer', 'organization', 'hiringorganization']), ['name'])),
+    location: text(place(first(item, ['location', 'joblocation', 'city', 'clientcountry']))),
+    description: text(part(first(item, ['description', 'jobdescription', 'descriptiontext', 'snippet']), ['text'])),
+    posted_at: text(first(item, ['dateposted', 'postedat', 'publishedat', 'posteddate', 'datepublished', 'published', 'date', 'created', 'listeddate'])),
     raw: { site: text(first(item, ['site', 'source', 'platform'])) ?? '', job_type: text(first(item, ['jobtype', 'employmenttype'])) ?? '', is_remote: first(item, ['isremote', 'remote']) === true, provider: 'apify', item_keys: Object.keys(item).slice(0, 40).join(','),
       ...(isProject ? { kind: 'freelance_project', budget_text: text(first(item, ['budget', 'budgetrange'])) } : {}) },
   };
@@ -364,7 +433,7 @@ export async function harvestRun(run: RunRow, actor: ActorRow, budgetMs = 40000)
   // `items_new` va en un PATCH APARTE y opcional: si la migración 20261129 aún no está aplicada (o falla la lectura), el cierre y el coste
   // de una ejecución ya pagada NO se bloquean. Solo se anota si ninguna otra ejecución de la misma fuente se solapó (si no, el recuento
   // por fuente no se puede atribuir a esta ejecución y queda en null = desconocido).
-  if (finished) {
+  if (finished && run.started_by !== SWEEP_BY) {
     const [all, recent] = [await listActors(), await listRuns(40)];
     const peers = new Set((all ?? []).filter(a => a.source === actor.source && a.id !== actor.id).map(a => a.id));
     const overlapped = !all || !recent || recent.some(r => peers.has(r.actor_id) && Date.parse(r.started_at) >= Date.parse(run.started_at) - 3_600_000);

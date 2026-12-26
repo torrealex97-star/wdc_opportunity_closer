@@ -72,11 +72,11 @@ step('LinkedIn A busca solo en los mercados en español y reparte el tope entre 
   assert.equal(input.limitPerSource, 34, 'el tope se reparte entre tres países, no entre cuatro');
 });
 
-step('LinkedIn ya no ofrece el buscador que devolvía 404 y conserva seis (la base de Fantastic.jobs va delante)', () => {
+step('LinkedIn ya no ofrece el buscador que devolvía 404 y conserva seis (el barato con filtro de título va delante)', () => {
   const actors = linkedin.recipes.map(r => r.actor);
   assert.equal(actors.length, 6, 'cinco de siempre y el repuesto del 2026-12-03');
-  assert.equal(actors[0], 'fantastic-jobs/advanced-linkedin-job-search-api');
-  assert.deepEqual(actors.slice(-1), ['valig/linkedin-jobs-scraper'], 'el repuesto va al final de la cascada');
+  // 2026-12-26: probado en vivo (6 de 6 de closer, 0,00036 US$ por oferta, filtro de título en origen): pasa de último a primero.
+  assert.deepEqual(actors.slice(0, 2), ['valig/linkedin-jobs-scraper', 'fantastic-jobs/advanced-linkedin-job-search-api']);
   assert.ok(!actors.includes('crawlworks/linkedin-job-scraper'), 'crawlworks daba 404 en la API pública (2026-11-22)');
   assert.ok(actors.includes('cheap_scraper/linkedin-job-scraper'), 'entra el candidato auditado');
 });
@@ -132,7 +132,7 @@ step('«cerrajero» no entra por la puerta de atrás: el clasificador determinis
 
 step('LinkedIn B/C e InfoJobs: la plantilla de cada actor se rellena con su campo, país España y sin credenciales', () => {
   const vars = { max_items: 10, query: 'appointment setter' };
-  const [, , b, c] = linkedin.recipes; // delante van la base de Fantastic.jobs y curious_coder
+  const [, , , b, c] = linkedin.recipes; // delante van valig, la base de Fantastic.jobs y curious_coder
   const inB = fillTemplate(b.inputTemplate, vars);
   assert.deepEqual(inB.keyword, ['appointment setter'], 'B espera `keyword` como lista');
   // 2026-12-05: fuera EE. UU. también aquí (el mismo motivo que en A: devuelve anuncios en inglés).
@@ -219,11 +219,11 @@ step('LinkedIn valig: solo títulos de venta remota (`titleInclude`/`titleExclud
   assert.deepEqual(inputExtrasFor('curious_coder/linkedin-jobs-scraper'), {}, 'el actor de siempre no cambia (vuelta atrás)');
 });
 
-step('repuestos añadidos el 2026-12-03: van al final de su cascada y reciben el campo que pide su esquema', () => {
+step('repuestos añadidos el 2026-12-03: reciben el campo que pide su esquema', () => {
   const vars = varsFor({ max_items: 10 }, { query: 'closer de ventas' });
   const input = (id, actor) => fillTemplate(portalById(id).recipes.find(r => r.actor === actor).inputTemplate, vars);
-  assert.equal(portalById('indeed').recipes.at(-1).actor, 'valig/indeed-jobs-scraper', 'detrás de los tres de siempre');
-  assert.deepEqual(input('indeed', 'valig/indeed-jobs-scraper'), { title: 'closer de ventas', country: 'es', location: 'España', limit: 10, datePosted: '7' }, 'busca por `title` y su país va en minúsculas');
+  assert.equal(portalById('indeed').recipes[0].actor, 'valig/indeed-jobs-scraper', '2026-12-26: primero, 55 veces más barato y con fecha y país en origen');
+  assert.deepEqual(input('indeed', 'valig/indeed-jobs-scraper'), { title: 'closer de ventas', country: 'es', limit: 10, datePosted: '7' }, 'busca por `title` y su país va en minúsculas');
   assert.deepEqual(input('linkedin', 'valig/linkedin-jobs-scraper'), { keywords: 'closer de ventas', location: 'Spain', datePosted: 'r604800', limit: 10 });
   assert.equal(portalById('multi').recipes[0].actor, 'aakash19/jobspy', 'JobSpy sigue primero');
   assert.deepEqual(input('multi', 'openclawai/job-board-scraper'), { searchTerms: ['closer de ventas'], location: 'España', sites: ['indeed', 'linkedin', 'glassdoor', 'google'], countryIndeed: 'spain', hoursOld: 240 }, '`countryIndeed` en minúsculas; sin `maxResults`: manda su defecto (20 por portal) y el tope de la ejecución recorta');

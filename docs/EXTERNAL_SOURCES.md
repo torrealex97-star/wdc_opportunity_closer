@@ -2,6 +2,19 @@
 
 Qué hace cada pieza y qué tiene que hacer el operador. Contexto y riesgos: [ADR-011](decisions/ADR-011-external-sources-tos.md).
 
+## 0. Automejora: quién decide qué se busca (2026-12-26)
+Dos pasadas al día (04:13 y 15:13 UTC). No sube ningún tope: ordena, reparte y espacia dentro de los que puso el propietario.
+- **Medida única**: ofertas aprobadas de closer, setter, cold caller y SDR por dólar gastado, en 30 días. Con poco gasto se acerca a la media.
+- **Términos**: tres de cada cuatro búsquedas para lo que trae aprobadas; una para probar algo nuevo. Lo que no trae nada descansa 14 días.
+- **Ritmo**: dos al día lo que rinde 1,5 veces la media; una prueba cada 14 días lo que no rinde. Nada se apaga para siempre.
+- **Vuelta atrás**: un cambio por portal a la vez. Con 4 búsquedas y 0,05 US$ después, si da menos del 60 % de lo de antes, se recupera lo anterior y se fija 14 días.
+- **Semanal**: un solo buscador nuevo a prueba, en el portal que peor rinde, con tope de 0,50 US$ por búsqueda.
+- **Barrido por países** (`lib/sweep.ts`): Indeed y LinkedIn de valig, 11 países hispanos cada uno, hasta 24 búsquedas por pasada y **0,15 US$ al día como máximo**. Solo si el portal está encendido y sin pausar. Cada búsqueda lleva su tope duro en Apify.
+- **JSearch**: hasta 6 búsquedas al día repartiendo 180 de las 200 gratuitas del mes.
+- **Prioridad del propietario** (`PORTAL_PRIORITY`: InfoJobs primero, Elempleo último): sigue mandando sobre la medida.
+- **Dónde queda**: una fila por decisión en `external_ingest_runs`, fuente `autotune`, con su texto en `log`. Si deja de correr 4 días, el plan caduca y vuelve el reparto de siempre.
+- **Filtros en origen añadidos**: fecha en Trabajos.com (10 días), Computrabajo (7-10) y Upwork (10); fecha, país y título en Indeed y LinkedIn.
+
 ## 1. APIs oficiales (InfoJobs, Adzuna, Jooble)
 Se recogen solas cada día a las 06:00 UTC y desde el botón «Recoger APIs ahora» (Panel → Fuentes externas).
 1. **InfoJobs**: cuenta de desarrollador en developer.infojobs.net → crear aplicación → `client_id` y `client_secret`. En Panel → APIs pega `client_id:client_secret`.

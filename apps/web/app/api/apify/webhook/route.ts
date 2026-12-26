@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { harvestRun, listActors, listRuns, webhookTokenValid } from '../../../../lib/apify';
+import { findRun, harvestRun, listActors, webhookTokenValid } from '../../../../lib/apify';
 import { recoverAfter } from '../../../../lib/apifyAuto';
 import { publicBaseUrl } from '../../../../lib/adminAuth';
 
@@ -14,8 +14,7 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null) as { resource?: { id?: unknown }; eventData?: { actorRunId?: unknown } } | null;
   const runId = typeof body?.resource?.id === 'string' ? body.resource.id : typeof body?.eventData?.actorRunId === 'string' ? body.eventData.actorRunId : '';
   if (!/^[A-Za-z0-9]{6,40}$/.test(runId)) return Response.json({ detail: 'Ejecución no válida.' }, { status: 422 });
-  const [runs, actors] = await Promise.all([listRuns(60), listActors()]);
-  const run = runs?.find(r => r.run_id === runId); const actor = actors?.find(a => a.id === run?.actor_id);
+  const [run, actors] = await Promise.all([findRun(runId), listActors()]); const actor = actors?.find(a => a.id === run?.actor_id);
   if (!run || !actor) return Response.json({ detail: 'Ejecución desconocida.' }, { status: 404 });
   const result = await harvestRun(run, actor, 45000);
   // Si esta ejecución terminó mal o sin ofertas, se lanza el siguiente buscador del mismo portal.

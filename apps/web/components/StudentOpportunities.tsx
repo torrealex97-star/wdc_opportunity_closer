@@ -91,7 +91,10 @@ export default function StudentOpportunities({ hosted = false, preview = false }
   const [training, setTraining] = useState(false);
   const [progress, setProgress] = useState(false);
   const [success, setSuccess] = useState(false);
-  const [busy, setBusy] = useState(true);
+  const [loading, setBusy] = useState(true);
+  // Al entrar o salir de Guardadas hay un instante con la lista de la otra vista: cuenta como cargando, para no afirmar nada con ella.
+  const [loadedSaved, setLoadedSaved] = useState(false);
+  const busy = loading || loadedSaved !== saved;
   const [error, setError] = useState('');
   const [degraded, setDegraded] = useState(false);
   const [detail, setDetail] = useState<Offer | null>(null);
@@ -136,7 +139,7 @@ export default function StudentOpportunities({ hosted = false, preview = false }
   useEffect(() => {
     let stopped = false;
     const id = ++sequence.current;
-    setBusy(true); setError(''); setWider(null); setDegraded(false); setPage(1);
+    setBusy(true); setLoadedSaved(saved); setError(''); setWider(null); setDegraded(false); setPage(1);
     // Hosted: Guardadas son las de la alumna (filtrado en cliente);
     // el marcador starred_only del engine queda como curación del operador.
     request<Results>('opportunities/search', saved ? savedStudentQuery(hosted) : applied)
