@@ -876,18 +876,18 @@ await step('Apify sencillo: portales con buscadores de repuesto (arranque fallid
   const adm = jar; jar = {}; await call('/api/admin/session', { method: 'POST', body: { email: 'adm@test.dev', password: 'Admin-pass-12345' } });
   assert.equal((await post({ action: 'search_now', portal: 'indeed' })).status, 403, 'solo el propietario gasta crédito'); jar = adm;
   // 1) el primer buscador no arranca → se usa el segundo, y el fallo queda anotado
-  state.apifyFailActors = new Set(['misceres~indeed-scraper']);
+  state.apifyFailActors = new Set(['valig~indeed-jobs-scraper']);
   let calls = state.apifyCalls.length;
   let r = await post({ action: 'search_now', portal: 'indeed', test: true }); assert.equal(r.status, 202, JSON.stringify(r.json));
-  assert.equal(r.json.fallback, true); assert.equal(r.json.recipe, 'Buscador de Indeed B'); assert.match(r.json.message, /Prueba lanzada en Indeed/);
-  const c = state.apifyCalls.at(-1); assert.equal(c.actor, 'kaix~indeed-scraper'); assert.equal(state.apifyCalls.length, calls + 1);
-  assert.equal(c.query.maxItems, '10', 'la prueba pide solo 10 elementos'); assert.equal(c.query.maxTotalChargeUsd, '0.5', 'tope duro de gasto por prueba'); assert.ok(['closer de ventas', 'setter de ventas', 'cold caller', 'televenta', 'closer high ticket', 'cerrador de ventas'].includes(c.input.keyword), `plantilla propia de kaix: keyword con el término del día (${c.input.keyword})`); assert.equal(c.input.country, 'ES'); assert.ok(!('cookies' in c.input), 'sin credenciales');
+  assert.equal(r.json.fallback, true); assert.equal(r.json.recipe, 'Buscador de Indeed A'); assert.match(r.json.message, /Prueba lanzada en Indeed/);
+  const c = state.apifyCalls.at(-1); assert.equal(c.actor, 'misceres~indeed-scraper'); assert.equal(state.apifyCalls.length, calls + 1);
+  assert.equal(c.query.maxItems, '10', 'la prueba pide solo 10 elementos'); assert.equal(c.query.maxTotalChargeUsd, '0.5', 'tope duro de gasto por prueba'); assert.ok(['closer de ventas', 'setter de ventas', 'cold caller', 'televenta', 'closer high ticket', 'cerrador de ventas'].includes(c.input.position), `plantilla propia de misceres: position con el término del día (${c.input.position})`); assert.equal(c.input.country, 'ES'); assert.ok(!('cookies' in c.input), 'sin credenciales');
   const failedStart = state.apifyRuns.find(x => x.status === 'FAILED' && /noarranco/.test(x.run_id)); assert.ok(failedStart && failedStart.error, 'el intento fallido queda en el historial');
   assert.equal((await post({ action: 'search_now', portal: 'indeed' })).status, 409, 'ya hay una búsqueda en curso'); assert.match((await post({ action: 'search_now', portal: 'indeed' })).json.detail, /en curso/);
   // 2) esa ejecución termina FALLIDA → al recoger, se lanza sola el siguiente buscador
   state.apifyStatus = 'FAILED'; calls = state.apifyCalls.length;
   const h = await post({ action: 'harvest' }); assert.equal(h.status, 200); assert.ok(h.json.results.some(x => x.recovery?.ok === true), JSON.stringify(h.json));
-  assert.equal(state.apifyCalls.length, calls + 1); assert.equal(state.apifyCalls.at(-1).actor, 'borderline~indeed-scraper', 'saltó el que falló (B) y el que ya no arrancaba (A)');
+  assert.equal(state.apifyCalls.length, calls + 1); assert.equal(state.apifyCalls.at(-1).actor, 'kaix~indeed-scraper', 'saltó el que falló (A) y el que ya no arrancaba (D)');
   // 3) termina SIN ofertas → vuelve a probar con otro buscador del portal (JobSpy ya no es repuesto de Indeed)
   state.apifyStatus = 'SUCCEEDED'; state.apifyItems = []; calls = state.apifyCalls.length;
   const h2 = await post({ action: 'harvest' }); assert.ok(h2.json.results.some(x => x.recovery?.ok === true), JSON.stringify(h2.json)); assert.equal(state.apifyCalls.length, calls + 1); assert.notEqual(state.apifyCalls.at(-1).actor, 'aakash19~jobspy', 'JobSpy ya no es repuesto de Indeed');
@@ -897,7 +897,7 @@ await step('Apify sencillo: portales con buscadores de repuesto (arranque fallid
   assert.ok(!/HTTP|esquema|actor/i.test(r.json.attempts.map(a => a.error).join(' ')), 'errores en lenguaje llano');
   const down = (await call('/api/admin/apify')).json.portals.find(p => p.id === 'indeed'); assert.equal(down.state, 'down'); assert.match(down.headline, /ningún buscador funciona/i);
   // 5) búsqueda diaria: el interruptor activa todos los buscadores del portal; el cron hace UNA búsqueda al día aunque haya repuestos
-  state.apifyFailActors = new Set(['misceres~indeed-scraper']); settle(); state.apifyRuns = state.apifyRuns.filter(x => !/noarranco/.test(x.run_id) && !['FAILED'].includes(x.status));
+  state.apifyFailActors = new Set(['valig~indeed-jobs-scraper']); settle(); state.apifyRuns = state.apifyRuns.filter(x => !/noarranco/.test(x.run_id) && !['FAILED'].includes(x.status));
   for (const x of state.apifyRuns) x.started_at = new Date(Date.now() - 40 * 3600 * 1000).toISOString();
   assert.equal((await post({ action: 'portal_daily', portal: 'indeed', on: 'si' })).status, 422);
   assert.equal((await post({ action: 'portal_daily', portal: 'indeed', on: true })).status, 200); assert.ok((await call('/api/admin/apify')).json.portals.find(p => p.id === 'indeed').daily);
@@ -906,8 +906,8 @@ await step('Apify sencillo: portales con buscadores de repuesto (arranque fallid
   // 60 aprobadas «de hoy», así que se fija un objetivo alto para probar la cascada de repuestos, no el freno.
   state.waterfallRow = { org_id: 'cloud-wdc', qualified_per_day: 10000, updated_by: 'dueño', updated_at: new Date().toISOString() };
   calls = state.apifyCalls.length; const cron = () => call('/api/cron/collect', { cookies: false, headers: { authorization: 'Bearer cron-secret-0123456789' } });
-  let k = await cron(); assert.equal(k.status, 200); const indeedActors = ['misceres/indeed-scraper', 'kaix/indeed-scraper', 'borderline/indeed-scraper'];
-  assert.deepEqual(k.json.apify.started.filter(x => indeedActors.includes(x.actor)).map(x => [x.actor, x.ok]), [['kaix/indeed-scraper', true]], JSON.stringify({ apify: k.json.apify, waterfall: k.json.waterfall })); // A cae → B; solo UNA búsqueda de Indeed
+  let k = await cron(); assert.equal(k.status, 200); const indeedActors = ['valig/indeed-jobs-scraper', 'misceres/indeed-scraper', 'kaix/indeed-scraper', 'borderline/indeed-scraper'];
+  assert.deepEqual(k.json.apify.started.filter(x => indeedActors.includes(x.actor)).map(x => [x.actor, x.ok]), [['misceres/indeed-scraper', true]], JSON.stringify({ apify: k.json.apify, waterfall: k.json.waterfall })); // D cae → A; solo UNA búsqueda de Indeed
   const afterFirst = state.apifyCalls.length;
   k = await cron(); assert.equal(state.apifyCalls.length, afterFirst, 'una búsqueda diaria por portal: la segunda pasada no lanza nada');
   state.apifyFailActors = new Set(); state.apifyItems = []; state.waterfallRow = null;
