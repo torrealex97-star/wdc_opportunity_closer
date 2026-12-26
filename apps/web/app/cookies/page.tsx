@@ -27,7 +27,7 @@ export default function Page() {
     <p>Son cookies de sesión «HttpOnly»: el código de la página no puede leerlas. Si las bloqueas, no podrás iniciar sesión.</p>
 
     <h2>3. Almacenamiento local de tu navegador</h2>
-    <p>Para que recuerdes tu avance sin guardarlo en nuestros servidores, el portal usa el almacenamiento local de <strong>tu</strong> navegador: historial de prácticas, lecciones y cuestionarios completados, ofertas guardadas, pre-llamada y la frase del día. No sale de tu dispositivo, y se borra con «Borrar mis datos» en tu perfil o limpiando los datos del sitio en el navegador.</p>
+    <p>Para que recuerdes tu avance, el portal usa el almacenamiento local de <strong>tu</strong> navegador: historial de prácticas, lecciones y cuestionarios completados, pre-llamada, la frase del día y una copia de tus ofertas guardadas (con tu sesión iniciada, también se guardan en tu cuenta para que las veas en cualquier dispositivo). Se borra con «Borrar mis datos» en tu perfil o limpiando los datos del sitio en el navegador.</p>
 
     <h2>4. Voz</h2>
     <p>El dictado y la lectura en voz alta usan el reconocimiento y la síntesis de <strong>tu navegador</strong>, no cookies del portal; según el navegador, el audio puede ir a su proveedor (ver <a href="/privacidad">privacidad</a>). El micrófono solo se abre cuando pulsas el botón y tú das permiso.</p>

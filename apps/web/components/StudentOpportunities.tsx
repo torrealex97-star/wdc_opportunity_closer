@@ -14,7 +14,7 @@ import { ROLE_LABELS, ROLE_OPTIONS } from '../lib/vocabulary';
 import { studentQuery, studentQueryFromParams, savedStudentQuery } from '../lib/studentQuery';
 import { applyTo, date, hostOf, jobTitle, motionText, OfferCard, PayBlock, type Offer } from './OfferCard';
 import { request } from './client';
-import { SAVED_OFFERS_KEY } from '../lib/studentLocalData';
+import { changeSaved, loadSaved, localSaved, type Saved } from '../lib/savedOffers';
 import type { components } from '../../../packages/contracts/api';
 
 type Query = components['schemas']['OpportunityQuery'];
@@ -96,10 +96,11 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
   const [degraded, setDegraded] = useState(false);
   const [detail, setDetail] = useState<Offer | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
-  // Modo hospedado: guardar es un marcador de ESTE navegador (fix audit run-1
-  // finding 2 — sin credencial individual todavía, la vista alumna no muta el
-  // catálogo compartido del operador). El motor admin mantiene su marcador propio.
+  // Modo hospedado: las guardadas son de la alumna (su cuenta o, sin sesión, este navegador) y nunca tocan el
+  // catálogo compartido del operador. El motor admin mantiene su marcador propio.
   const [localSaves, setLocalSaves] = useState<string[]>([]);
+  // Los cambios van en fila detrás de la primera lectura: dos toques seguidos no se pisan.
+  const savedQueue = useRef<Promise<Saved>>(Promise.resolve({ ids: [], account: false }));
   const [page, setPage] = useState(1);
   const follow = useApplyFollow();
   const sequence = useRef(0);
@@ -117,17 +118,26 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
     else if (tab === 'progreso') setProgress(true);
   }, []);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const stored = JSON.parse(window.localStorage.getItem(SAVED_OFFERS_KEY) ?? '[]');
-      if (Array.isArray(stored)) setLocalSaves(stored.filter((id): id is string => typeof id === 'string'));
-    } catch { /* marcador corrupto: sin guardadas, nunca se rompe la vista */ }
-  }, []);
+    if (!hosted) return;
+    let stopped = false;
+    setLocalSaves(localSaved());
+    savedQueue.current = loadSaved();
+    void savedQueue.current.then(now => { if (!stopped) setLocalSaves(now.ids); });
+    return () => { stopped = true; };
+  }, [hosted]);
+  async function updateSaved(change: (ids: string[]) => { add?: string[]; remove?: string[] }) {
+    const before = savedQueue.current;
+    const next = before.then(now => changeSaved(now, change(now.ids)));
+    savedQueue.current = next.catch(() => before);
+    const { ids } = await next;
+    setLocalSaves(ids);
+    return ids;
+  }
   useEffect(() => {
     let stopped = false;
     const id = ++sequence.current;
     setBusy(true); setError(''); setWider(null); setDegraded(false); setPage(1);
-    // Hosted: Guardadas son las marcadas en Este navegador (filtrado en cliente);
+    // Hosted: Guardadas son las de la alumna (filtrado en cliente);
     // el marcador starred_only del engine queda como curación del operador.
     request<Results>('opportunities/search', saved ? savedStudentQuery(hosted) : applied)
       .then(result => {
@@ -170,10 +180,8 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
     setSaving(offer.id); setError('');
     try {
       if (hosted) {
-        // Marcador local de la alumna: persiste en SU navegador y nunca toca el engine.
-        const next = localSaves.includes(offer.id) ? localSaves.filter(id => id !== offer.id) : [...localSaves, offer.id];
-        localStorage.setItem(SAVED_OFFERS_KEY, JSON.stringify(next));
-        setLocalSaves(next);
+        const adding = !isStarred(offer);
+        const next = await updateSaved(() => adding ? { add: [offer.id] } : { remove: [offer.id] });
         const after = (item: Offer): Offer => ({ ...item, starred: next.includes(item.id) });
         setItems(old => old.map(after).filter(item => !saved || next.includes(item.id)));
         setDetail(old => old ? { ...old, starred: next.includes(old.id) } : old);
@@ -185,13 +193,11 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
     } catch (e) { setError((e as Error).message); }
     finally { setSaving(null); }
   }
-  // Guardadas en modo hospedado: el marcador vive en este navegador.
   const visible = saved && hosted ? items.filter(isStarred) : items;
   const gone = saved && hosted ? localSaves.length - visible.length : 0;
-  function forgetGone() {
-    const next = visible.map(offer => offer.id);
-    try { localStorage.setItem(SAVED_OFFERS_KEY, JSON.stringify(next)); } catch { /* sin almacenamiento: se quitan solo de la vista */ }
-    setLocalSaves(next);
+  async function forgetGone() {
+    const there = visible.map(offer => offer.id);
+    try { await updateSaved(ids => ({ remove: ids.filter(id => !there.includes(id)) })); } catch (e) { setError((e as Error).message); }
   }
   // Familias del relleno, en el orden en que aparecen: el rótulo del bloque y cada tarjeta las nombran.
   const widerFamilies = [...new Set((wider ?? []).map(offer => offer.role_label || label(offer.role)))];
@@ -237,7 +243,7 @@ export default function StudentOpportunities({ hosted = false }: { hosted?: bool
         <section className="student-results" aria-busy={busy} ref={resultsRef}><div className="results-heading"><h2>{saved ? 'Tus oportunidades guardadas' : 'Oportunidades para explorar'} <span>{busy ? '…' : visible.length + (wider?.length ?? 0)}</span></h2><span className="student-freshness">Actualización diaria</span></div>
           {!saved && !busy && selectionTotal > 0 && <p className="selection-note">Selección del día: las {selectionTotal} que mejor cumplen los requisitos van primero. Puedes explorar el resto del catálogo debajo.</p>}
           {/* Una guardada que ya no está en el catálogo no puede desaparecer en silencio. Con el catálogo a medias no se afirma nada. */}
-          {saved && hosted && !busy && !error && !degraded && gone > 0 && <p className="selection-note" role="status">{gone === 1 ? 'Una de tus guardadas ya no está en el catálogo.' : `${gone} de tus guardadas ya no están en el catálogo.`} Las ofertas duran pocos días: aplica cuanto antes a las que te interesen. <button type="button" className="link-button" onClick={forgetGone}>Quitarla{gone === 1 ? '' : 's'}</button></p>}
+          {saved && hosted && !busy && !error && !degraded && gone > 0 && <p className="selection-note" role="status">{gone === 1 ? 'Una de tus guardadas ya no está en el catálogo.' : `${gone} de tus guardadas ya no están en el catálogo.`} Las ofertas duran pocos días: aplica cuanto antes a las que te interesen. <button type="button" className="link-button" onClick={() => void forgetGone()}>Quitarla{gone === 1 ? '' : 's'}</button></p>}
           {busy ? <div className="opportunity-grid" aria-hidden="true"><div className="opportunity-card is-skeleton"><span className="shimmer-line wide" /><span className="shimmer-line" /><span className="shimmer-line" /><span className="shimmer-line short" /></div><div className="opportunity-card is-skeleton is-late"><span className="shimmer-line wide" /><span className="shimmer-line" /><span className="shimmer-line" /><span className="shimmer-line short" /></div></div> : !visible.length ? <div className="empty"><Compass size={32} strokeWidth={1.3} /><h3>{saved ? 'Guarda las que te hagan dar el siguiente paso.' : 'Aún no hay oportunidades con estos criterios.'}</h3><p>{saved ? 'Pulsa el marcador de una oferta para volver a verla aquí.' : applied.modality !== 'any' || applied.sales_motion !== 'any' ? 'Solo enseñamos las que declaran lo que pides. Quita la modalidad o la prospección para ver el catálogo completo, o elige otro perfil o mercado.' : 'Puedes elegir otro perfil o mercado. Seguimos buscando nuevas oportunidades en español.'}</p>{saved && <button type="button" className="primary" onClick={() => setSaved(false)}>Ver ofertas</button>}</div> :          <div className="opportunity-grid">{paged.map((offer, index) => <div key={offer.id} style={{ animationDelay: `${Math.min(index, 10) * 30}ms` }}><OfferCard offer={offer}
               starred={isStarred(offer)} saving={saving === offer.id}
               onStar={() => void star(offer)} onOpen={() => setDetail(offer)} /></div>)}</div>}

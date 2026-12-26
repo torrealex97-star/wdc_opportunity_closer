@@ -13,7 +13,7 @@ import type { AppFunnel, Mastery, XpResult } from '../lib/studentMetrics';
 import type { DirectReview, Goal, IdleNudge } from '../lib/studentRetention';
 import { AXIS_LABELS } from '../lib/practiceAxes';
 import { MIN_AXIS_SAMPLES } from '../lib/nextPractice';
-import { SAVED_OFFERS_KEY } from '../lib/studentLocalData';
+import { loadSaved, type Saved } from '../lib/savedOffers';
 
 // Progreso de la alumna (adaptado del panel «Mis métricas» de closer-ai-coach): solo datos reales de su actividad.
 // Un periodo sin datos es «—», nunca 0; una carga fallida no se pinta como vacío; cada gráfico trae su tabla.
@@ -69,9 +69,9 @@ export default function StudentProgress({ endpoint = '/api/student/progress', au
   const coach = audience === 'coach';
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const [state, setState] = useState<State>({ kind: 'loading' });
-  // Guardadas: viven SOLO en el navegador de la alumna (localStorage). En la ficha de coaching no se
-  // leen: serían las del navegador de quien acompaña, no las suyas.
-  const [savedOffers, setSavedOffers] = useState<number | null>(null);
+  // Guardadas: las de su cuenta o, sin ella, las de este navegador. En la ficha de coaching no se leen: serían las de
+  // quien acompaña, no las suyas.
+  const [savedOffers, setSavedOffers] = useState<Saved | null>(null);
   const seq = useRef(0);
   const load = useCallback((period: number) => {
     const mine = ++seq.current; setState({ kind: 'loading' });
@@ -86,17 +86,9 @@ export default function StudentProgress({ endpoint = '/api/student/progress', au
   useEffect(() => { load(days); }, [days, load]);
   useEffect(() => {
     if (coach) { setSavedOffers(null); return; }
-    const read = () => {
-      try {
-        const raw = window.localStorage.getItem(SAVED_OFFERS_KEY);
-        if (raw === null) { setSavedOffers(0); return; }
-        const parsed: unknown = JSON.parse(raw);
-        setSavedOffers(Array.isArray(parsed) ? parsed.filter(id => typeof id === 'string').length : null);
-      } catch { setSavedOffers(null); }
-    };
-    read();
-    window.addEventListener('storage', read);
-    return () => window.removeEventListener('storage', read);
+    let stopped = false;
+    void loadSaved().then(now => { if (!stopped) setSavedOffers(now); });
+    return () => { stopped = true; };
   }, [coach]);
   const copy = heading ?? DEFAULT_HEADING[coach ? 'coach' : 'student'];
 
@@ -128,7 +120,7 @@ function ThisWeek({ retention: r, coach }: { retention: Retention; coach: boolea
       {g.current !== null && <div className="meter" role="progressbar" aria-label={g.label} aria-valuemin={0} aria-valuemax={g.target} aria-valuenow={Math.min(g.current, g.target)}><span style={{ width: `${Math.min(100, Math.round((g.current / g.target) * 100))}%` }} /></div>}</li>)}</ul></article>;
 }
 
-function Ready({ progress: p, metrics, retention, coach, savedOffers }: { progress: Progress; metrics: Metrics | null; retention: Retention | null; coach: boolean; savedOffers: number | null }) {
+function Ready({ progress: p, metrics, retention, coach, savedOffers }: { progress: Progress; metrics: Metrics | null; retention: Retention | null; coach: boolean; savedOffers: Saved | null }) {
   const empty = !p.lifetime.practice.count && !p.lifetime.training.modules.length && !p.lifetime.training.examBest;
   return <>
     {p.truncated && <p className="card-meta" role="status">{(coach ? 'Tiene' : 'Tienes')} tanta actividad que solo se han leído los últimos 5.000 movimientos: los totales pueden quedarse cortos.</p>}
@@ -138,7 +130,7 @@ function Ready({ progress: p, metrics, retention, coach, savedOffers }: { progre
       <span><strong>{dash(p.practice.best)}</strong>mejor nota</span>
       <span><strong>{int(p.sessions)}</strong>entradas</span>
       <span><strong><Flame size={14} aria-hidden="true" /> {int(p.streak.current)}</strong>{p.streak.current === 1 ? 'día seguido' : 'días seguidos'} (mejor racha: {int(p.streak.best)})</span>
-      {!coach && <span data-testid="saved-offers"><strong><Bookmark size={14} aria-hidden="true" /> {savedOffers === null ? '—' : int(savedOffers)}</strong>guardadas en este navegador</span>}
+      {!coach && <span data-testid="saved-offers"><strong><Bookmark size={14} aria-hidden="true" /> {savedOffers === null ? '—' : int(savedOffers.ids.length)}</strong>{savedOffers && !savedOffers.account ? 'guardadas en este navegador' : 'guardadas'}</span>}
     </div>
     {metrics && <Level xp={metrics.xp} />}
     {empty && <div className="empty"><h3>{coach ? 'Todavía no hay actividad.' : 'Aún no hay actividad.'}</h3><p>{coach ? 'No ha hecho ninguna práctica ni repasado un módulo todavía. Los totales de arriba son ceros reales.' : 'Haz tu primera práctica en la sala o repasa un módulo de Formación y aquí verás tu evolución.'}</p></div>}

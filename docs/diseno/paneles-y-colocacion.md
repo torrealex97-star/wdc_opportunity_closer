@@ -95,7 +95,7 @@ El freno no es la falta de ofertas: es que las alumnas no entran y no hay candid
 
 **Medida de éxito:** alumnas con al menos una candidatura enviada por semana; después, entrevistas por candidatura. El tiempo en la app no es el objetivo.
 
-**Datos que faltan** (requieren permiso para tocar la base): ofertas guardadas en la cuenta y no en el navegador, fechas de cada cambio de estado, contratación con fecha, y días de descanso.
+**Datos que faltan** (requieren permiso para tocar la base): fechas de cada cambio de estado, contratación con fecha, y días de descanso.
 
 ## 6. Tandas
 1. Resumen, aviso único de motor caído y Resultados por fuente.
