@@ -116,7 +116,7 @@ export default function ReviewPanel() {
       </div>
     </div>
     {total !== null && <div className="source-actions" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-      <span className="card-meta" role="status" data-testid="review-range">Mostrando {items.length ? offset + 1 : 0}–{offset + items.length} de {total}{total > items.length ? ' · hay más: usa Anterior/Siguiente' : ''}.</span>
+      <span className="card-meta" role="status" data-testid="review-range">Mostrando {items.length ? offset + 1 : 0}–{offset + items.length} de {total}{offset + items.length < total ? ' · hay más: usa Anterior/Siguiente' : ''}.</span>
       <span style={{ display: 'flex', gap: 8 }}>
         <button disabled={busy || offset === 0} onClick={() => refresh(filter, Math.max(0, offset - PAGE_SIZE))}>Anterior</button>
         <button disabled={busy || offset + items.length >= total} onClick={() => refresh(filter, offset + PAGE_SIZE)}>Siguiente</button>

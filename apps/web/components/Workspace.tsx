@@ -205,7 +205,7 @@ export default function Workspace() {
           </section><p className="footnote"><CircleHelp size={14} /> El encaje es orientativo. Revisa requisitos y condiciones en la oferta original antes de compartirla.</p>
         </>}
         {tab === 'history' && <section className="history-list">{historyTotal !== null && historyTotal > 0 && <div className="source-actions" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <span className="card-meta" role="status" data-testid="history-range">Mostrando {history.length ? historyOffset + 1 : 0}–{historyOffset + history.length} de {historyTotal}{historyTotal > history.length ? ' · hay más: usa Anterior/Siguiente' : ''}.</span>
+          <span className="card-meta" role="status" data-testid="history-range">Mostrando {history.length ? historyOffset + 1 : 0}–{historyOffset + history.length} de {historyTotal}{historyOffset + history.length < historyTotal ? ' · hay más: usa Anterior/Siguiente' : ''}.</span>
           <span style={{ display: 'flex', gap: 8 }}>
             <button disabled={historyOffset === 0} onClick={() => loadHistory(Math.max(0, historyOffset - HISTORY_LIMIT)).catch(e => setError(e.message))}>Anterior</button>
             <button disabled={historyOffset + history.length >= historyTotal} onClick={() => loadHistory(historyOffset + HISTORY_LIMIT).catch(e => setError(e.message))}>Siguiente</button>

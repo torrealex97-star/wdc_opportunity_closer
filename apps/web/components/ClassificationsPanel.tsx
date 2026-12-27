@@ -43,7 +43,7 @@ export default function ClassificationsPanel() {
       <div className="source-actions"><button disabled={busy} onClick={() => refresh(offset)}><RefreshCcw size={15} /> Actualizar</button></div>
     </div>
     {total !== null && <div className="source-actions" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-      <span className="card-meta" role="status" data-testid="classification-range">Mostrando {list.length ? offset + 1 : 0}–{offset + list.length} de {total}{total > list.length ? ' · hay más: usa Anterior/Siguiente' : ''}.</span>
+      <span className="card-meta" role="status" data-testid="classification-range">Mostrando {list.length ? offset + 1 : 0}–{offset + list.length} de {total}{offset + list.length < total ? ' · hay más: usa Anterior/Siguiente' : ''}.</span>
       <span style={{ display: 'flex', gap: 8 }}>
         <button disabled={busy || offset === 0} onClick={() => refresh(Math.max(0, offset - PAGE_SIZE))}>Anterior</button>
         <button disabled={busy || offset + list.length >= total} onClick={() => refresh(offset + PAGE_SIZE)}>Siguiente</button>

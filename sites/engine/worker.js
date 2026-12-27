@@ -71,7 +71,18 @@ const SEARCH_BANKS = { closer: CLOSER_TERMS, sdr: SDR_TERMS, cold_caller: COLD_T
 // en España (14 cualificadas), 20 en México/Colombia/Argentina; `ventas` 1 en España pero 20 en México y
 // 6 en Colombia («Ejecutivo de ventas»); `setter` 20/20/20; `closer` 6/17/11—. Los cuatro términos son
 // los que pidió el propietario; un `fetch` por término, el coste no cambia por añadir `ventas`.
-const WORKABLE_TERMS_ES = ['comercial', 'ventas', 'closer', 'setter'];
+// 2026-12-18 (tarde): barrido real por término en las dos fuentes de Workable; se separan los
+// vocabularios y se miden las cualificadas con los gates reales. España: `comercial` 2, `account
+// executive` +1 (Enterprise Account Executive - EMEA); `ventas`, `closer`, `setter`, `sdr` no suman.
+// LATAM: `comercial` + `ventas` + `setter` + `account executive` → 7 cualificadas en México, Colombia,
+// Argentina y Chile; `closer` no suma. El coste declarado sube +4 por el cuarto término de LATAM.
+const WORKABLE_TERMS_ES = ['comercial', 'account executive'];
+const WORKABLE_TERMS_LATAM = ['comercial', 'ventas', 'setter', 'account executive'];
+// Vocabulario propio de SmartRecruiters (2026-12-19): medido con el conector real y presupuesto
+// compartido de 10 detalles, `vendedor` → 9 cualificadas únicas y `comercial` → 2; con el plan
+// anterior (`comercial`, `closer de ventas`, `asesor comercial`, `agente comercial`, `ventas`) la
+// fuente daba 2-3. Se conservan 2 términos × 2 intentos + 10 detalles = 14 de coste declarado.
+const SR_TERMS = ['vendedor', 'comercial'];
 // Jobgether: su feed SIN filtro es genérico y en inglés (por eso se retiró el 2026-12-07: el conector
 // pedía `/api/v1/jobs?limit=100`, sin `keyword`, y de ahí no salía una sola ficha en español). Medido en
 // vivo el 2026-12-08 con estos términos: 241 ofertas únicas en 6 búsquedas × 2 páginas, **237 con título
@@ -91,7 +102,7 @@ const REMOTOJOB_TERMS_ES = ['ventas', 'comercial', 'closer'];
 // en inglés (0 cualificadas). Sus encargos comerciales en español están bajo `comercial` y `ventas`:
 // medido en vivo, `comercial` 11 proyectos / 3 con perfil / 1 cualificada solo con el resumen y `ventas`
 // 18 / 3 / 1 (el detalle de las de título español puede aprobar más). Se conserva el coste 2 + 8.
-const FREELANCER_TERMS_ES = ['comercial', 'ventas'];
+const FREELANCER_TERMS_ES = ['cierre de ventas', 'comercial remoto'];
 // Ofertas por petición de cada uno de los dos conectores: es la capacidad con la que se declara su coste
 // por resultado (`declaredCost`), y la que se pide en la URL.
 const JOBGETHER_PAGE_SIZE = 25;
@@ -300,7 +311,7 @@ function fetchCost(source) {
   // Workable pacea el dominio (4 s por petición + 2,5 s entre términos). Desde el 2026-12-17: 1 petición
   // a la API y, si contesta 429, 1 a la página pública de búsqueda (mismo JSON embebido) → 2 por término.
   if (source.kind === 'workable') return (source.termsPerRun || 2) * 2;
-  if (source.kind === 'smartrecruiters') return 2 + srDetailBudget(source);
+  if (source.kind === 'smartrecruiters') return (source.termsPerRun || 2) * 2 + srDetailBudget(source);
   // Freelancer reintenta cada búsqueda y cada detalle (`{ retry: 1 }`): el peor caso son dos
   // intentos por término y dos por detalle pedido.
   if (source.kind === 'freelancer') return (source.termsPerRun || 2) * 2 + freelancerDetailBudget(source) * 2;
@@ -617,7 +628,7 @@ const SOURCES = [
   // devuelve castellano: México «Ejecutivo de ventas» (Life Academy), «Setter Comercial / Calificador de
   // Leads» (Workana); Colombia `closer` 11 filas; Argentina `setter` 19. Cuatro países por nombre
   // («Latin America» no filtra: devolvía 12 de 20 de EE. UU.). Coste declarado: 2 términos × 3 = 6.
-  { code: 'workable-latam', name: 'Workable · LATAM', kind: 'workable', locations: ['Mexico', 'Colombia', 'Argentina', 'Chile'], terms: true, termsPerRun: 2, termsList: WORKABLE_TERMS_ES },
+  { code: 'workable-latam', name: 'Workable · LATAM', kind: 'workable', locations: ['Mexico', 'Colombia', 'Argentina', 'Chile'], terms: true, termsPerRun: 4, termsList: WORKABLE_TERMS_LATAM },
   // SmartRecruiters (2026-11-20): búsqueda global de su bolsa pública, **sin clave** y con volumen de
   // verdad en español: «comercial» da 221 resultados y 34 de las 100 primeras son de España (METRO/MAKRO,
   // Bosch Group), más Colombia, México, Chile y Brasil. `location`/`country` no filtran, así que el
@@ -628,7 +639,7 @@ const SOURCES = [
   // cientos de resultados: «comercial» da 221, y las primeras de España/LATAM son «Asesor(a) Comercial» en
   // español. Sube a 2 términos y 10 detalles (+7 subrequests declarados): el detalle es el único camino
   // para tener cuerpo, y sin cuerpo el gate de idioma no puede aprobar nada.
-  { code: 'smartrecruiters', name: 'SmartRecruiters · búsqueda global', kind: 'smartrecruiters', terms: true, termsPerRun: 2, detailBudget: 10 },
+  { code: 'smartrecruiters', name: 'SmartRecruiters · búsqueda global', kind: 'smartrecruiters', terms: true, termsPerRun: 2, termsList: SR_TERMS, detailBudget: 10 },
   // ATS al final: el budget de subrequests por invocación (~20 fetches medidos
   // 2026-10-15) se agotaba antes de terminar. Recorte por ROI 2026-10-14 (sesión
   // 16): fuera greenhouse ×3 y recruitee. Hoy 2026-10-15: fuera también
@@ -1779,11 +1790,11 @@ async function sourceRemotive(source = {}) {
 
 async function sourceJobicy(source = {}) {
   // API pública por etiqueta (2026-12-18): `industry=marketing` solo traía inventario en inglés y la
-  // fuente caía a 0 con frecuencia. `tag=spanish&count=50` devuelve puestos que piden español o son
-  // de mercado hispano: medido hoy, 50 fichas, 18 pasan idioma y 4 cualificadas con los gates reales.
-  // Sigue siendo 1 petición por pasada.
+  // fuente caía a 0 con frecuencia. `tag=spanish` devuelve puestos que piden español o son de mercado
+  // hispano; con `count=100` el mismo endpoint trae 72 fichas (el tope real) y 6 cualificadas con los
+  // gates reales frente a 4 con count=50. Sigue siendo 1 petición por pasada.
   const tag = source.tag || 'spanish';
-  const data = JSON.parse(await fetchText(`https://jobicy.com/api/v2/remote-jobs?count=50&tag=${encodeURIComponent(tag)}`, 20000, { retry: 1 }));
+  const data = JSON.parse(await fetchText(`https://jobicy.com/api/v2/remote-jobs?count=100&tag=${encodeURIComponent(tag)}`, 20000, { retry: 1 }));
   const out = [];
   for (const j of (data.jobs || [])) {
     if (!j?.jobTitle || !j.url) continue;
@@ -2017,7 +2028,6 @@ async function sourceWorkable(source = {}) {
 // «Cold Caller» de Dubai y «Sales Development Representative» de Barcelona — todas en inglés y la
 // mayoría de hace años. Medido con el conector real: 16 candidatos, 0 cualificadas. Con términos en
 // español el mismo endpoint devuelve «Asesor(a) Comercial Técnico» (Bogotá, 2 días, cuerpo en español).
-const SR_TERMS = ['comercial', 'closer de ventas', 'asesor comercial', 'agente comercial', 'ventas'];
 // Rotación determinista sobre un vocabulario FIJO de la fuente (misma idea que termPlan, sin familias):
 // `cupo` posiciones avanzan al día para que ningún término se quede sin turno.
 function fixedTerms(list, size = 2, when = new Date()) {
@@ -2026,7 +2036,8 @@ function fixedTerms(list, size = 2, when = new Date()) {
   return Array.from({ length: n }, (_, i) => list[(day * n + i) % list.length]);
 }
 function srTerms(source = {}, when = new Date()) {
-  return fixedTerms(SR_TERMS, source.termsPerRun || 2, when);
+  const list = Array.isArray(source.termsList) && source.termsList.length ? source.termsList : SR_TERMS;
+  return fixedTerms(list, source.termsPerRun || 2, when);
 }
 // Workable España tenía el mismo defecto que SmartRecruiters: con 2 huecos el plan comparte un término
 // de `sdr` y uno de `cold caller`, y en España eso trae 14 filas de SDR en inglés y 0 cualificadas.
@@ -2043,6 +2054,9 @@ async function sourceSmartRecruiters(source = {}) {
   const detailBudget = srDetailBudget(source);
   const terms = srTerms(source);
   const seen = new Set(); const all = []; const errors = [];
+  // Presupuesto de detalles COMPARTIDO por la pasada (2026-12-19): antes se reiniciaba en cada
+  // término y podía gastar 20 detalles con un `fetchCost` declarado de 12; el planificador no lo veía.
+  let spent = 0;
   for (const term of terms) {
     try {
       const data = JSON.parse(await fetchText(
@@ -2061,7 +2075,6 @@ async function sourceSmartRecruiters(source = {}) {
       // tanto lo que permite aprobar el gate de idioma) va primero a lo más reciente.
       const byDate = (a, b) => (Date.parse(b?.releasedDate ?? 0) || 0) - (Date.parse(a?.releasedDate ?? 0) || 0);
       const ordered = [...rows.filter(inMarket).sort(byDate), ...rows.filter(r => !inMarket(r)).sort(byDate)];
-      let spent = 0;
       for (const row of ordered) {
         const external = String(row?.id ?? '');
         const detailUrl = row?.actions?.details;
@@ -2129,7 +2142,7 @@ async function sourceJobspresso(source) {
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
 export const __test = { setHimalayasKey: key => { himalayasApiKey = key || null; }, HIMALAYAS_QUARANTINE_MS, handleHimalayasProbe, isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobToday, sourceJobTodayCities, sourceGreenhouse, sourceAshby, sourceRecruitee, sourceTeamtailorRss, sourceRss, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, safeIso, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET, FREELANCER_TERMS_ES, sourceRemotojob, REMOTOJOB_TERMS_ES,
-  sourceWorkable, workableTerms, workableBoardFromHtml, WORKABLE_TERMS_ES, sourceGetOnBoard, sourceRemoteOk, sourceArbeitnow, sourceSmartRecruiters, srTerms, SR_TERMS, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf, jobTodayUrl };
+  sourceWorkable, workableTerms, workableBoardFromHtml, WORKABLE_TERMS_ES, WORKABLE_TERMS_LATAM, sourceGetOnBoard, sourceRemoteOk, sourceArbeitnow, sourceSmartRecruiters, srTerms, SR_TERMS, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf, jobTodayUrl };
 
 const EXTRACTORS = {
   jobtoday: sourceJobToday, 'jobtoday-cities': sourceJobTodayCities, greenhouse: sourceGreenhouse, ashby: sourceAshby,

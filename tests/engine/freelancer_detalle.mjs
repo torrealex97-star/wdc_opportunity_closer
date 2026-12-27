@@ -111,8 +111,9 @@ const DETALLE_ES = {
   assert.ok((filteredByReasonOf('freelancer-closer')?.detalle_caido ?? 0) >= 1, 'el detalle caído se declara');
 }
 
-// 5) Vocabulario propio en español (2026-12-18): con `termsList`, las búsquedas son `comercial` y
-//    `ventas` (no el plan compartido `sdr`/`teleoperador`, que traía encargos en inglés).
+// 5) Vocabulario propio en español (2026-12-19): con `termsList`, las búsquedas son `cierre de
+//    ventas` y `comercial remoto` (medido: 6 cualificadas únicas con detalle 8, frente a 4 de
+//    `comercial`/`ventas`; el plan compartido `sdr`/`teleoperador` traía encargos en inglés).
 {
   const urls = [];
   globalThis.fetch = async url => {
@@ -124,13 +125,13 @@ const DETALLE_ES = {
   resetExtractFiltered();
   const { SOURCES } = worker.__test;
   const source = SOURCES.find(s => s.code === 'freelancer-closer');
-  assert.deepEqual(source.termsList, ['comercial', 'ventas']);
+  assert.deepEqual(source.termsList, ['cierre de ventas', 'comercial remoto']);
   await sourceFreelancer(source);
   globalThis.fetch = realFetch;
   const busquedas = urls.filter(u => u.includes('/projects/active/'));
   assert.equal(busquedas.length, 2, 'una búsqueda por término');
-  assert.ok(busquedas.some(u => u.includes('query=comercial')), 'pide `comercial`');
-  assert.ok(busquedas.some(u => u.includes('query=ventas')), 'pide `ventas`');
+  assert.ok(busquedas.some(u => /query=cierre(?:%20|\+| )de(?:%20|\+| )ventas/.test(u)), 'pide `cierre de ventas`');
+  assert.ok(busquedas.some(u => /query=comercial(?:%20|\+| )remoto/.test(u)), 'pide `comercial remoto`');
   assert.ok(!busquedas.some(u => u.includes('query=sdr') || u.includes('query=teleoperador')), 'no gasta en el plan compartido');
 }
 

@@ -15,12 +15,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const stage = join(mkdtempSync(join(tmpdir(), 'wdc-workable-terminos-')), 'worker.mjs');
 copyFileSync(fileURLToPath(new URL('../../sites/engine/worker.js', import.meta.url)), stage);
 const worker = await import(pathToFileURL(stage).href);
-const { workableTerms, WORKABLE_TERMS_ES, declaredTerms, SOURCES } = worker.__test;
+const { workableTerms, WORKABLE_TERMS_ES, WORKABLE_TERMS_LATAM, declaredTerms, SOURCES } = worker.__test;
 
-// 1) El vocabulario es el que pidió el propietario: los cuatro términos en español.
+// 1) Vocabularios medidos con los gates reales (2026-12-18/19): España se queda con los términos que
+//    suman cualificadas (`comercial`, `account executive`); LATAM añade `ventas` y `setter`.
 {
-  assert.deepEqual(WORKABLE_TERMS_ES, ['comercial', 'ventas', 'closer', 'setter']);
-  for (const term of WORKABLE_TERMS_ES) {
+  assert.deepEqual(WORKABLE_TERMS_ES, ['comercial', 'account executive']);
+  assert.deepEqual(WORKABLE_TERMS_LATAM, ['comercial', 'ventas', 'setter', 'account executive']);
+  for (const term of [...WORKABLE_TERMS_ES, ...WORKABLE_TERMS_LATAM]) {
     assert.ok(/^[a-záéíóúñ ]+$/i.test(term), `término en español: ${term}`);
     assert.ok(!/^(sdr|bdr|cold caller|call center|teleoperador|sales)$/i.test(term), `no inglés: ${term}`);
   }
@@ -36,30 +38,33 @@ const { workableTerms, WORKABLE_TERMS_ES, declaredTerms, SOURCES } = worker.__te
   }
 }
 
-// 3) Los DOS conectores de Workable usan el mismo vocabulario en español.
+// 3) Los DOS conectores de Workable usan vocabularios separados y medidos: España 2 términos,
+//    LATAM 4 términos (4 países).
 {
   const es = SOURCES.find(s => s.code === 'workable-es');
   const latam = SOURCES.find(s => s.code === 'workable-latam');
   assert.ok(es, 'workable-es sigue en el catálogo');
   assert.ok(latam, 'el segundo conector de Workable vuelve al catálogo');
-  for (const source of [es, latam]) {
-    assert.equal(source.kind, 'workable', `${source.code} es un conector de Workable`);
-    assert.deepEqual(source.termsList, WORKABLE_TERMS_ES, `${source.code} pide el vocabulario español`);
-    assert.equal(source.termsPerRun, 2, `${source.code}: 2 términos por pasada`);
-    const terms = workableTerms(source, new Date('2026-12-07T00:00:00Z'));
-    for (const term of terms) assert.ok(WORKABLE_TERMS_ES.includes(term), `${source.code} pide español: ${term}`);
-  }
+  assert.equal(es.kind, 'workable'); assert.equal(latam.kind, 'workable');
+  assert.deepEqual(es.termsList, WORKABLE_TERMS_ES, 'workable-es pide el vocabulario de España');
+  assert.equal(es.termsPerRun, 2, 'workable-es: 2 términos por pasada');
+  assert.deepEqual(latam.termsList, WORKABLE_TERMS_LATAM, 'workable-latam pide su vocabulario medido');
+  assert.equal(latam.termsPerRun, 4, 'workable-latam: 4 términos por pasada');
+  for (const term of workableTerms(es, new Date('2026-12-07T00:00:00Z'))) assert.ok(WORKABLE_TERMS_ES.includes(term), `ES pide español: ${term}`);
+  for (const term of workableTerms(latam, new Date('2026-12-07T00:00:00Z'))) assert.ok(WORKABLE_TERMS_LATAM.includes(term), `LATAM pide español: ${term}`);
   assert.deepEqual(es.locations, ['Spain'], 'workable-es sigue mirando España');
   assert.deepEqual(latam.locations, ['Mexico', 'Colombia', 'Argentina', 'Chile'], 'workable-latam mira LATAM');
 }
 
-// 3-bis) En cuatro días de rotación se piden los cuatro términos, sin que ninguno se quede sin turno.
+// 3-bis) La rotación cubre todo el vocabulario de España y todo el de LATAM sin dejar ninguno sin turno.
 {
   const pedidos = new Set();
-  for (const day of ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10']) {
+  for (const day of ['2026-12-07', '2026-12-08']) {
     for (const term of workableTerms({ termsPerRun: 2, termsList: WORKABLE_TERMS_ES }, new Date(`${day}T00:00:00Z`))) pedidos.add(term);
   }
-  assert.deepEqual([...pedidos].sort(), [...WORKABLE_TERMS_ES].sort(), `la rotación cubre los cuatro: ${[...pedidos].join(',')}`);
+  assert.deepEqual([...pedidos].sort(), [...WORKABLE_TERMS_ES].sort(), `la rotación cubre España: ${[...pedidos].join(',')}`);
+  const latam = new Set(workableTerms({ termsPerRun: 4, termsList: WORKABLE_TERMS_LATAM }, new Date('2026-12-07T00:00:00Z')));
+  assert.deepEqual([...latam].sort(), [...WORKABLE_TERMS_LATAM].sort(), `la pasada cubre LATAM: ${[...latam].join(',')}`);
 }
 
 // 4) El run declara lo que de verdad pide (si no, el registro miente).
@@ -77,4 +82,4 @@ const { workableTerms, WORKABLE_TERMS_ES, declaredTerms, SOURCES } = worker.__te
   for (const term of terms) assert.equal(typeof term, 'string');
 }
 
-console.log('PASS  Workable España busca en español (comercial, closer, setter) y lo declara en el run');
+console.log('PASS  Workable España y LATAM buscan con su vocabulario medido y lo declaran en el run');

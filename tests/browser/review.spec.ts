@@ -65,6 +65,53 @@ test('guard messages from the backend surface in the panel', async ({ page }) =>
   await expect(page.getByText('No se publica sin modalidad de candidatura determinada; usa needs_review')).toBeVisible();
 });
 
+test('review pagination moves between pages at 1280 and 390', async ({ page }) => {
+  const requested: string[] = [];
+  const items = Array.from({ length: 45 }, (_, i) => ({
+    ...draftItem,
+    id: `opp-${i + 1}`,
+    job_id: `job-${i + 1}`,
+    version_payload: { ...draftItem.version_payload, headline: `Closer ${i + 1}`, role: 'Closer de ventas' },
+    job_snapshot: { ...draftItem.job_snapshot, title: `Closer ${i + 1}` },
+  }));
+  await page.route('**/api/backend/wdc/opportunities**', async route => {
+    const url = new URL(route.request().url());
+    requested.push(url.search);
+    const limit = Number(url.searchParams.get('limit') || 20);
+    const offset = Number(url.searchParams.get('offset') || 0);
+    await route.fulfill({ json: { items: items.slice(offset, offset + limit), total: items.length, limit, offset, truncated: false } });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/admin');
+  await page.getByRole('button', { name: 'Revisión', exact: true }).click();
+  const range = page.getByTestId('review-range');
+  const previous = page.getByRole('button', { name: 'Anterior', exact: true });
+  const next = page.getByRole('button', { name: 'Siguiente', exact: true });
+  await expect(range).toContainText('Mostrando 1–20 de 45');
+  await expect(range).toContainText('hay más: usa Anterior/Siguiente');
+  await expect(previous).toBeDisabled();
+  await next.click();
+  await expect(range).toContainText('Mostrando 21–40 de 45');
+  await expect(page.getByRole('button', { name: /Closer 21/ })).toBeVisible();
+  await next.click();
+  await expect(range).toContainText('Mostrando 41–45 de 45');
+  await expect(range).not.toContainText('hay más');
+  await expect(next).toBeDisabled();
+  await expect(previous).toBeEnabled();
+  expect(requested.some(query => query.includes('offset=20'))).toBe(true);
+  expect(requested.some(query => query.includes('offset=40'))).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(range).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Anterior', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Siguiente', exact: true })).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Anterior', exact: true }).click();
+  await expect(range).toContainText('Mostrando 21–40 de 45');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test('verify button runs the vigencia check and shows verdict with validity window', async ({ page }) => {
   await page.route('**/api/backend/wdc/opportunities**', route => route.fulfill({ json: { items: [draftItem], total: 1, limit: 20, offset: 0, truncated: false } }));
   // Registrado después: Playwright da prioridad al último route registrado.

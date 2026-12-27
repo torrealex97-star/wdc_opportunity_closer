@@ -115,6 +115,79 @@ test('offer AI analysis displays persisted result and token usage', async ({ pag
   await expect(page.getByRole('button', { name: 'Analizar esta oferta con IA' })).toHaveCount(0);
 });
 
+test('classifications and history pagination move between pages at 1280 and 390', async ({ page }) => {
+  const historyRequests: string[] = [];
+  const classificationRequests: string[] = [];
+  const runs = Array.from({ length: 45 }, (_, i) => ({
+    id: `run-${i + 1}`, query: { role: 'digital_sales', market: 'ES', days: 10 }, status: 'completed',
+    created_at: '2026-12-20T10:00:00+00:00', sources: [],
+  }));
+  const classifications = Array.from({ length: 45 }, (_, i) => ({
+    id: `classification-${i + 1}`, company: `Empresa ${i + 1}`, created_at: '2026-12-20T10:00:00+00:00',
+    provider: 'groq', model: 'openai/gpt-oss-20b', title: `Puesto ${i + 1}`, status: 'completed',
+    result: { role_family: 'closer', confidence: 0.9, reason: 'Evidencia literal.', evidence: 'cierre de ventas' },
+  }));
+  await page.route('**/api/backend/config', route => route.fulfill({ json: { organization: 'Women Digital Closer', sources: [{ code: 'himalayas', name: 'Himalayas', available: true, category: 'API pública' }] } }));
+  await page.route('**/api/backend/saved-searches', route => route.fulfill({ json: [] }));
+  await page.route('**/api/backend/collection', route => route.fulfill({ json: { settings: { enabled: false, daily_budget_eur: 1, hour: 8 }, timezone: 'Europe/Madrid', retention_days: 10, catalog_total: 0, added_last_24h: 0, reserved_eur: 0, actual_usd: 0, uncertain_runs: 0, latest: null } }));
+  await page.route(/\/api\/backend\/search-runs(\?.*)?$/, route => {
+    const url = new URL(route.request().url());
+    historyRequests.push(url.search);
+    const limit = Number(url.searchParams.get('limit') || 20);
+    const offset = Number(url.searchParams.get('offset') || 0);
+    return route.fulfill({ json: { items: runs.slice(offset, offset + limit), total: runs.length, limit, offset, truncated: false } });
+  });
+  await page.route('**/api/backend/ai/classifications**', route => {
+    const url = new URL(route.request().url());
+    classificationRequests.push(url.search);
+    const limit = Number(url.searchParams.get('limit') || 25);
+    const offset = Number(url.searchParams.get('offset') || 0);
+    return route.fulfill({ json: { items: classifications.slice(offset, offset + limit), total: classifications.length, limit, offset, truncated: false } });
+  });
+  await page.route('**/api/backend/ai/classification', route => route.fulfill({ json: { enabled: true, has_token: true, model: 'openai/gpt-oss-20b', used_today: 1, daily_limit: 20 } }));
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/admin');
+  await expect(page.getByRole('button', { name: 'Buscar oportunidades', exact: true })).toBeEnabled({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Clasificaciones IA', exact: true }).click();
+  const classificationRange = page.getByTestId('classification-range');
+  await expect(classificationRange).toContainText('Mostrando 1–25 de 45');
+  await expect(classificationRange).toContainText('hay más: usa Anterior/Siguiente');
+  await page.getByRole('button', { name: 'Siguiente', exact: true }).click();
+  await expect(classificationRange).toContainText('Mostrando 26–45 de 45');
+  await expect(classificationRange).not.toContainText('hay más');
+  await expect(page.getByText('Puesto 26', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Siguiente', exact: true })).toBeDisabled();
+  expect(classificationRequests.some(query => query.includes('offset=25'))).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(classificationRange).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Anterior', exact: true }).click();
+  await expect(classificationRange).toContainText('Mostrando 1–25 de 45');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('button', { name: 'Historial', exact: true }).click();
+  const historyRange = page.getByTestId('history-range');
+  await expect(historyRange).toContainText('Mostrando 1–20 de 45');
+  await expect(historyRange).toContainText('hay más: usa Anterior/Siguiente');
+  await expect(page.getByRole('button', { name: 'Anterior', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Siguiente', exact: true }).click();
+  await expect(historyRange).toContainText('Mostrando 21–40 de 45');
+  await page.getByRole('button', { name: 'Siguiente', exact: true }).click();
+  await expect(historyRange).toContainText('Mostrando 41–45 de 45');
+  await expect(historyRange).not.toContainText('hay más');
+  await expect(page.getByRole('button', { name: 'Siguiente', exact: true })).toBeDisabled();
+  expect(historyRequests.some(query => query.includes('offset=20'))).toBe(true);
+  expect(historyRequests.some(query => query.includes('offset=40'))).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(historyRange).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Anterior', exact: true }).click();
+  await expect(historyRange).toContainText('Mostrando 21–40 de 45');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test('Groq is visible and switching provider never carries the typed key', async ({ page }) => {
   await page.route('**/api/backend/integrations/ai*', async route => {
     const provider = new URL(route.request().url()).searchParams.get('provider') || 'groq';
