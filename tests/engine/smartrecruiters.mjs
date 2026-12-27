@@ -169,7 +169,7 @@ try {
 {
   const fijos = worker.__test.srTerms({ termsPerRun: 2 }, new Date('2026-12-07T00:00:00Z'));
   assert.equal(fijos.length, 2, 'dos términos por pasada');
-  for (const term of fijos) assert.ok(/comercial|closer|ventas/i.test(term), `término en español: ${term}`);
+  for (const term of fijos) assert.ok(/comercial|vendedor/i.test(term), `término en español: ${term}`);
   for (const prohibido of ['sdr', 'bdr', 'cold caller', 'call center', 'teleoperador']) {
     assert.ok(!fijos.map(x => x.toLowerCase()).includes(prohibido), `no se pide «${prohibido}»`);
   }
@@ -184,7 +184,7 @@ try {
   assert.ok(urls.length >= 1);
   for (const u of urls) {
     const q = decodeURIComponent((u.match(/keyword=([^&]+)/) || [])[1] || '');
-    assert.ok(/comercial|closer|ventas/i.test(q), `la búsqueda real pide español: ${q}`);
+    assert.ok(/comercial|vendedor/i.test(q), `la búsqueda real pide español: ${q}`);
   }
   globalThis.fetch = realFetch;
 }
@@ -219,15 +219,40 @@ try {
   globalThis.fetch = realFetch;
 }
 
+// 3e) El presupuesto de detalles es de la PASADA, no de cada término (2026-12-19): con 2 términos y
+//     `detailBudget: 2`, solo se piden 2 detalles en total; las filas del segundo término que no caben
+//     se declaran en vez de ingerirse sin cuerpo. Antes se reiniciaba y se gastaban 4.
+{
+  let searchN = 0; const detailCalls = [];
+  const two = prefix => ({ ...SEARCH, content: SEARCH.content.slice(0, 2).map((r, i) => ({
+    ...r, id: `${prefix}-${i}`, name: `${prefix} Comercial ${i}`,
+    actions: { details: `https://api.smartrecruiters.com/v1/companies/X/postings/${prefix}-${i}` },
+  })) });
+  globalThis.fetch = async url => {
+    const u = String(url);
+    if (u.includes('/sr-jobs/search')) { searchN += 1; return new Response(JSON.stringify(two(`t${searchN}`)), { status: 200 }); }
+    detailCalls.push(u);
+    return new Response(JSON.stringify(DETAIL()), { status: 200 });
+  };
+  resetExtractFiltered();
+  const rows = await sourceSmartRecruiters({ code: 'smartrecruiters', terms: true, termsPerRun: 2, detailBudget: 2 });
+  assert.equal(searchN, 2, 'se piden los dos términos');
+  assert.equal(detailCalls.length, 2, 'un solo presupuesto de 2 detalles para toda la pasada');
+  assert.equal(rows.length, 2);
+  assert.equal(filteredByReasonOf('smartrecruiters').detalle_fuera_de_presupuesto, 2, 'lo que no cabe se declara');
+  globalThis.fetch = realFetch;
+}
+
 // 5) Declarada en el motor con su coste HONESTO: 2 términos (búsqueda con reintento) + 10 detalles sin
-//    reintento. El 2026-12-07 subió de 1 término y 4 detalles: con 4 filas por pasada y cientos de
-//    resultados («comercial» da 221) la fuente no podía entregar ni una oferta cualificada.
+//    reintento. El 2026-12-07 subió de 1 término y 4 detalles; el 2026-12-19 pasa a 14 al contar los
+//    DOS términos con reintento (`comercial` da 221 y el detalle es el único camino al cuerpo).
 const source = SOURCES.find(s => s.code === 'smartrecruiters');
 assert.ok(source, 'smartrecruiters está en SOURCES');
 assert.equal(source.kind, 'smartrecruiters');
 assert.equal(source.detailBudget, 10);
 assert.equal(source.termsPerRun, 2);
-assert.equal(fetchCost(source), 12, 'coste declarado: 2 términos × 2 intentos + 10 detalles');
+assert.deepEqual(source.termsList, ['vendedor', 'comercial']);
+assert.equal(fetchCost(source), 14, 'coste declarado: 2 términos × 2 intentos + 10 detalles');
 
 // 6) Lo declarado cubre el peor caso: un 429 repetido reintenta UNA vez y no pasa del presupuesto.
 {
