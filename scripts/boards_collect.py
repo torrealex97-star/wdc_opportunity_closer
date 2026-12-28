@@ -256,7 +256,7 @@ def send(by_source, post, report):
 
 def post_ingest(url, token, source, candidates, note):
     body = json.dumps({'source': source, 'via': 'boards-collect', 'candidates': candidates, 'note': note}).encode()
-    request = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {token}'})
+    request = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': 'application/json', 'User-Agent': 'WDC-boards/1.0', 'Authorization': f'Bearer {token}'})
     with urllib.request.urlopen(request, timeout=60) as response:
         return json.loads(response.read())
 
@@ -282,7 +282,7 @@ def discovery_boards(data, known):
 
 
 def fetch_companies(ingest_url, token):
-    request = urllib.request.Request(ingest_url.rstrip('/') + '/empresas', headers={'Authorization': f'Bearer {token}'})
+    request = urllib.request.Request(ingest_url.rstrip('/') + '/empresas', headers={'User-Agent': 'WDC-boards/1.0', 'Authorization': f'Bearer {token}'})
     with urllib.request.urlopen(request, timeout=45) as response:
         return json.loads(response.read())
 
