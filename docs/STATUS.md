@@ -1,5 +1,6 @@
 ## Recolectores y crons de GitHub apuntando a Cloudflare (sin fusionar) — 2026-12-28
 - **Cambio** (rama `chore/recolectores-a-cloudflare`): los 6 workflows dejan de llamar a `closer-ia-ops.vercel.app` y usan `app.womendigitalclosers.com`, con los secretos nuevos `CF_INGEST_TOKEN` y `CF_CRON_SECRET` (los antiguos quedan intactos para `main`).
+- **Inspeccionado** (Cloudflare y Vercel, solo nombres): a `closer-web` solo le falta `INGEST_TOKEN`; la zona tiene Browser Integrity Check activo. Hipótesis del 403: el POST salía con el User-Agent por defecto de urllib; los 4 recolectores mandan ahora el suyo (*tested*: pytest). Claves y pruebas: `scripts/cutover_cloudflare.sh`.
 - **Sin verificar**: ninguna llamada real todavía. Pendiente cargar secretos en `closer-web`/`closer-cron` y GitHub, probar desde la rama y revisar el 403 anotado en EXTERNAL_SOURCES antes de fusionar.
 
 ## Texto de las ofertas legible (títulos y salario) — 2026-12-28
