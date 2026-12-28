@@ -29,7 +29,7 @@ console.log('PASS  completitud: 0 años es un dato, lo que falta se nombra');
 // Borrador determinista: solo datos que ella escribió; lo que falta se omite
 const opp = { title: 'Closer High Ticket', company: 'Acme' };
 const m1 = buildCoverMessage({ full_name: 'Ana Pérez' }, { pitch: 'Cierro llamadas de 5.000 €.', years_sales: 3, years_high_ticket: 2, available_from: '2026-11-03', motivation: 'Quiero crecer.' }, opp);
-assert.match(m1, /^Hola, equipo de Acme:/); assert.match(m1, /Me llamo Ana Pérez y me interesa el puesto de Closer High Ticket\./); assert.match(m1, /Cuento con 3 años de experiencia en ventas \(2 en high ticket\) y disponibilidad desde el 03\/11\/2026\./);
+assert.match(m1, /^Hola, equipo de Acme:/); assert.match(m1, /Me llamo Ana Pérez y me interesa el puesto de Closer de high ticket\./); assert.match(m1, /Cuento con 3 años de experiencia en ventas \(2 en high ticket\) y disponibilidad desde el 03\/11\/2026\./);
 assert.match(m1, /Cierro llamadas de 5\.000 €\./); assert.match(m1, /Quiero crecer\./); assert.match(m1, /Un saludo,\nAna Pérez$/);
 const m2 = buildCoverMessage(null, null, { title: 'Closer', company: 'Empresa no indicada' });
 assert.equal(m2, 'Hola:\n\nMe interesa el puesto de Closer.\n\nQuedo a vuestra disposición para una llamada.\n\nUn saludo,'); assert.ok(!/undefined|null/.test(m2), 'nada inventado ni "undefined"');
