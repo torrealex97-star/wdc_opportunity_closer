@@ -43,6 +43,16 @@ def test_student_defaults_spanish_and_bilingual_requires_opt_in(api):
     assert any(o['language'] == 'Español e inglés requeridos' for o in expanded['items'])
 
 
+def test_compensation_starts_at_pay_clue_and_ignores_description_dump(api):
+    client, _ = api
+    add('Location & Workplace: Barcelona (100% on-site). Pay & Bonus: Base salary 1,800 USD/month. Buscamos una closer para nuestro equipo de ventas y atención de clientes.', title='Closer de ventas', identity='pay-clue')
+    add('Location & Workplace: Madrid (100% on-site). Languages: German (C1) and business English (B2). Pay & Bonus: variable. Buscamos una closer para nuestro equipo de ventas y atención de clientes.', title='Closer comercial', identity='pay-dump')
+    items = {offer['source_url']: offer for offer in client.post('/v1/opportunities/search', json={}).json()['items']}
+    clue = items['https://example.com/pay-clue']
+    assert clue['compensation'].startswith('Base salary') and 'Location' not in clue['compensation']
+    assert items['https://example.com/pay-dump']['compensation'] == 'Importe no publicado'
+
+
 def test_three_roles_and_closing_evidence_for_commercial(api):
     client, _ = api
     text = 'Buscamos una profesional para nuestro equipo de ventas. Trabajo remoto. Tu misión es cerrar su inscripción.'

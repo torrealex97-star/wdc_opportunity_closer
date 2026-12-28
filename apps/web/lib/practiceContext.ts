@@ -2,6 +2,7 @@ import { listApplications, type Application } from './applications';
 import { CONTRACTS, getAppProfile, LEVELS, type AppProfile } from './applicationProfile';
 import { externalForStudent } from './externalSurface';
 import { getProfile, type Profile } from './students';
+import { displayTitle, payText } from './offerText';
 
 // Contexto de una práctica atada a UNA candidatura: el anuncio público que ella está trabajando y,
 // solo si lo pide y ya dio el permiso del formulario base, la parte profesional de ese formulario.
@@ -40,14 +41,14 @@ type OfferLike = { original_title?: string | null; company?: string | null; loca
 
 // Sin anuncio vivo no se inventa una descripción: quedan el puesto y la empresa que ya estaban en su tablero.
 export function offerBriefOf(offer: OfferLike | null, fallback: { offer_title: string; offer_company: string | null }): OfferBrief {
-  if (!offer) return { available: false, title: line(fallback.offer_title, 200) ?? 'Puesto sin título', company: line(fallback.offer_company, 200), location: null, modality: null, compensation: null, language: null, description: null };
+  if (!offer) return { available: false, title: line(displayTitle(fallback.offer_title), 200) ?? 'Puesto sin título', company: line(fallback.offer_company, 200), location: null, modality: null, compensation: null, language: null, description: null };
   return {
     available: true,
-    title: line(offer.original_title, 200) ?? line(fallback.offer_title, 200) ?? 'Puesto sin título',
+    title: line(displayTitle(offer.original_title), 200) ?? line(displayTitle(fallback.offer_title), 200) ?? 'Puesto sin título',
     company: line(offer.company, 200) ?? line(fallback.offer_company, 200),
     location: line(offer.location, 160),
     modality: line(offer.modality, 80),
-    compensation: line(offer.compensation, 160),
+    compensation: line(payText(offer.compensation), 160),
     language: line(offer.language, 80),
     description: block(offer.description, 4000),
   };

@@ -2141,7 +2141,7 @@ async function sourceJobspresso(source) {
 // Superficie de pruebas (Node importa este módulo y comprueba vocabulario, rotación y extractores
 // sin red ni D1). Los Workers ignoran exportaciones extra; `sites/engine/deploy-manifest.json`
 // solo declara el módulo y el entrypoint.
-export const __test = { setHimalayasKey: key => { himalayasApiKey = key || null; }, HIMALAYAS_QUARANTINE_MS, handleHimalayasProbe, isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobToday, sourceJobTodayCities, sourceGreenhouse, sourceAshby, sourceRecruitee, sourceTeamtailorRss, sourceRss, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, safeIso, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET, FREELANCER_TERMS_ES, sourceRemotojob, REMOTOJOB_TERMS_ES,
+export const __test = { payFromDescription, payEvidence, setHimalayasKey: key => { himalayasApiKey = key || null; }, HIMALAYAS_QUARANTINE_MS, handleHimalayasProbe, isBackgroundRun, pickFullPass, parseRetryAfter, noteOf, resetSourceNotes, wantsFreshFunnel, workableCool, workableCooldownLeft, resetWorkableCooldown, CLOSER_TERMS, SDR_TERMS, COLD_TERMS, SEARCH_BANKS, TERM_QUOTA, termPlan, declaredTerms, pickTerms, fetchCost, declaredCost, JOBGETHER_TERMS_ES, JOBGETHER_PAGE_SIZE, jobgetherDescription, contentHashPayload, GETONBRD_PAGE_SIZE, planRun, subrequestLimits, PLATFORM_SUBREQUEST_LIMIT, MAX_SUBREQUEST_CEILING, D1_RESERVED_SUBREQUESTS, sourceFreehire, sourceHimalayas, sourceFreelancer, sourceJobToday, sourceJobTodayCities, sourceGreenhouse, sourceAshby, sourceRecruitee, sourceTeamtailorRss, sourceRss, sourceJobgether, sourceRemotive, sourceJobicy, sourceWorkingNomads, sourceJobspresso, sourceOpenradar, sourceFreelancer, safeIso, freelancerDetailBudget, FREELANCER_DETAIL_BUDGET, FREELANCER_TERMS_ES, sourceRemotojob, REMOTOJOB_TERMS_ES,
   sourceWorkable, workableTerms, workableBoardFromHtml, WORKABLE_TERMS_ES, WORKABLE_TERMS_LATAM, sourceGetOnBoard, sourceRemoteOk, sourceArbeitnow, sourceSmartRecruiters, srTerms, SR_TERMS, SOURCES, isProfileCandidate, familyOf, PROFILE_FAMILIES, filteredOf, filteredByReasonOf, resetExtractFiltered, discardReason, exclusionReason, leadershipTitle, marketRejects, studentSurface, surfaceLimits, serveSurfaceRanked, compareStudentRank, classifyRole, hasWord, spanishBodyGate, spanishTitleGate, countTitleEsBodyEn, languageCardLabel, languageRequirementsOf, roleMatch, countRoleMatches, runLeaseState, markStaleSources, sweepStaleRuns, funnelSourceRow, runLeaseMs, runCollection, hasPendingSources, countQualified, countLanguageOk, sourcesThreshold, freeSourcesTally, freeWindowTally, FREE_WINDOW_DAYS, runCoverage, isFreeSource, FREE_SOURCES, PAID_SOURCES, sourcesForScope, FUENTES_OBJETIVO_PCT, FUENTES_COBERTURA_MIN_PCT, descriptionOf, writeAllowance, rowsWritten, isoCountryName, hintInText, get MARKET_HINTS() { return MARKET_HINTS; }, activationBudget, checkTarget, explicitSpain, foreignCountry, marketHinted, locationLabel, countryOfLocation, modalityOf, salesMotionOf, jobTodayUrl };
 
 const EXTRACTORS = {
@@ -13264,7 +13264,11 @@ function excerpt(details, pattern, fallback) {
 // 'Importe no publicado'. Antes se publicaba como compensación cualquier párrafo
 // que mencionara 'comisión' y contuviera un dígito (p. ej. '…desde 0').
 const PAY_AMOUNT = /(?:\d[\d.,]*\s*(?:€|eur\b|euros?\b|k\b|mil\b|\$|usd\b|brutos?\b|netos?\b|líquidos?\b))|(?:(?:€|\$)\s*\d)|(?:\d[\d.,]*\s*(?:al mes|\/\s*mes|mensual(?:es)?|por mes|hora|\/\s*h(?:ora)?\b|a la semana|semanales?|anual(?:es)?|al año))/i;
-const PAY_CONTEXT = /\b(?:salario|sueldo|compensacion|remuneracion|pago|retribucion|comisiones?|fijo|base|ote|variable)\b/;
+const PAY_CONTEXT = /\b(?:salario|sueldo|compensacion|remuneracion|pago|retribucion|comisiones?|fijo|base|ote|variable|salary|compensation|pay|bonus)\b/;
+// Etiquetas de secciones que no son el pago: una línea con ellas no se publica entera como salario.
+const NON_PAY_SECTION = /\b(?:location|workplace|languages?|requirements?|responsibilities|about\s+(?:us|the\s+(?:role|company|team))|benefits|perks|ubicaci[oó]n|idiomas?|requisitos?|funciones|responsabilidades|sobre\s+(?:nosotros|la\s+empresa|el\s+puesto))\s*:/i;
+const PAY_START = /\b(?:salario\s+base|sueldo\s+base|base\s+salary|gross\s+salary|net\s+salary|salary\s+range|pay\s*(?:&|and)\s*bonus|pay\s+rate|pay\s+range|salary|compensation|pay|salario|sueldo|compensaci[oó]n|remuneraci[oó]n|retribuci[oó]n|pago|comisiones?|fijo|base|ote|variable)\b/gi;
+const PAY_AMOUNT_ALL = new RegExp(PAY_AMOUNT.source, 'gi');
 function payFromDescription(details) {
   for (const line of details.split(/\n+|(?<=[.!?])\s+/)) {
     if (!COMP_WORDS.test(fold(line))) continue;
@@ -13278,14 +13282,30 @@ function payEvidence(line) {
   const folded = fold(line);
   if (!PAY_CONTEXT.test(folded) || !PAY_AMOUNT.test(line)) return null;
   const clean = line.replace(/\s+/g, ' ').replace(/^[-–·•\s]+/, '').trim();
+  // El trozo empieza en la pista de pago más cercana anterior a un importe, no al principio de la
+  // línea: «Location & Workplace: … Languages: … Pay & Bonus: Base salary: …» ya no se cuela
+  // entero como compensación. Si no hay pista cerca de ningún importe, la línea no es un salario.
+  const clues = [...clean.matchAll(PAY_START)].map(match => match.index ?? 0);
+  let start = -1;
+  for (const amount of clean.matchAll(PAY_AMOUNT_ALL)) {
+    const at = amount.index ?? 0;
+    const before = clues.filter(i => i <= at && at - i <= 140);
+    if (before.length) { start = before[before.length - 1]; break; }
+  }
+  if (start < 0) {
+    // Línea corta sin etiqueta de sección: el importe solo es la evidencia («1.200 € al mes + comisiones»).
+    if (clean.length > 120 || NON_PAY_SECTION.test(clean)) return null;
+    return clean;
+  }
+  const piece = clean.slice(start);
   // Corte en palabra completa: 'Y en nuestra vertical de <strong>Inversor Pro…' ya no
   // puede acabar en mitad de una etiqueta ni de una palabra.
-  if (clean.length <= 180) return clean;
-  const cut = clean.slice(0, 180);
+  if (piece.length <= 180) return piece;
+  const cut = piece.slice(0, 180);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 120)).trim()}…`;
 }
 
-const COMP_WORDS = /\b(?:salario|sueldo|compensacion|remuneracion|pago|comisiones|salary|compensation|pay rate)\b/;
+const COMP_WORDS = /\b(?:salario|sueldo|compensacion|remuneracion|pago|comisiones|salary|compensation|pay|bonus|pay rate)\b/;
 const VARIABLE_WORDS = /\b(?:comision|commission|ote|promedio|potencial|hasta)\b/;
 
 // El idioma: 3+ lexemas distintivos del español; sin inferir nada. Vocabulario ampliado

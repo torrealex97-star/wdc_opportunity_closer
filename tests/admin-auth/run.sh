@@ -27,6 +27,8 @@ BASE="http://127.0.0.1:$PORT" node --experimental-strip-types --import ./tests/a
 node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/parity.mjs
 node --experimental-strip-types tests/admin-auth/csv.mjs
 node --experimental-strip-types tests/admin-auth/salary.mjs
+# Títulos y compensaciones de presentación: español legible, sin mayúsculas gritadas ni volcados.
+node --experimental-strip-types --import ./tests/admin-auth/ts-resolve.mjs tests/admin-auth/offertext.mjs
 # Comisión, OTE y ticket medio por reglas fijas, con la frase literal del anuncio.
 node --experimental-strip-types tests/admin-auth/offerpay.mjs
 # «Probar ruta» recoge de verdad: qué cuenta como recogida y cuántas vías se prueban.

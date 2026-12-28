@@ -1,6 +1,7 @@
 'use client';
 
 import type { components } from '../../../packages/contracts/api';
+import { displayTitle } from '../lib/offerText';
 import { hasPay } from './offerFacts';
 
 type Offer = components['schemas']['Opportunity'];
@@ -46,7 +47,7 @@ export default function OpportunityRadar({ offers, busy, role, onRole }: {
       role: offer.role as Role,
       left: 50 + Math.cos(angle) * radius,
       top: 50 + Math.sin(angle) * radius,
-      title: [offer.company, offer.original_title].filter(Boolean).join(' · '),
+      title: [offer.company, displayTitle(offer.original_title)].filter(Boolean).join(' · '),
     };
   });
   return <section className="student-radar" aria-labelledby="radar-title">

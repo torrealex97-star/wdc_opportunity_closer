@@ -3,6 +3,7 @@ import { pausedSourcesStrict, type ExternalOffer } from './external';
 import { approvedOffers, declaredModality, mergeStudentSearch, studentVerdict, type toOpportunity, visibleToStudent, type HiddenReason } from './externalSurface';
 import { scoreOpportunity, type Opp } from './matching';
 import { ROLE_LABELS, roleFromTitle, type RoleFamily } from './vocabulary';
+import { displayTitle, payText } from './offerText';
 
 // Probar ofertas: ¿qué ve una alumna con este perfil, y por qué no ve el resto? Usa la misma puerta que su app (`studentVerdict`). Solo lectura.
 export type PreviewProfile = { roles: RoleFamily[]; english: boolean; city: string; market: 'any' | 'ES' | 'LATAM' | 'US'; modality: 'any' | 'remote' | 'hybrid' | 'onsite'; days: number };
@@ -24,7 +25,7 @@ type EngineItem = Opp & { source_name?: string; caution?: unknown };
 type Card = EngineItem & { caution?: unknown };
 
 const cut = (text: string, max: number) => { const clean = text.trim(); return clean.length > max ? `${clean.slice(0, max).trimEnd()}…` : clean; };
-const brief = (o: ExternalOffer): PreviewBrief => ({ id: o.id!, title: o.title, company: o.company ?? null, url: o.url, location: o.location ?? null, modality: declaredModality(o), pay: o.salary ?? null, published_at: o.posted_at ?? null, text: o.description ?? '' });
+const brief = (o: ExternalOffer): PreviewBrief => ({ id: o.id!, title: displayTitle(o.title, 'Puesto no indicado'), company: o.company ?? null, url: o.url, location: o.location ?? null, modality: declaredModality(o), pay: payText(o.salary), published_at: o.posted_at ?? null, text: o.description ?? '' });
 
 export function readProfile(params: URLSearchParams): PreviewProfile {
   const one = <T extends string>(key: string, options: readonly T[], fallback: T) => options.find(o => o === params.get(key)) ?? fallback;
@@ -52,7 +53,7 @@ export function previewBoard(rows: ExternalOffer[], paused: ReadonlySet<string>,
   }
   const cards = visibleToStudent(passed, query, now) as unknown as Array<{ o: ExternalOffer; card: Card }>, kept = new Set(cards.map(row => row.o));
   for (const o of passed) if (!kept.has(o)) hide(brief(o), 'repetida');
-  for (const item of engine ?? []) if (!wants(item.role)) hide({ id: item.id, title: item.original_title, company: item.company, url: item.source_url, location: item.location, modality: item.modality, pay: /^no |no publicad/i.test(item.compensation ?? '') ? null : item.compensation, published_at: item.published_at, text: item.description ?? '' }, 'otro_puesto');
+  for (const item of engine ?? []) if (!wants(item.role)) hide({ id: item.id, title: displayTitle(item.original_title, 'Puesto no indicado'), company: item.company, url: item.source_url, location: item.location, modality: item.modality, pay: payText(item.compensation), published_at: item.published_at, text: item.description ?? '' }, 'otro_puesto');
   const mine = (engine ?? []).filter(item => wants(item.role)), merged = new Set(mergeStudentSearch(mine, cards.map(row => row.card)));
   for (const { o, card } of cards) if (!merged.has(card)) hide(brief(o), 'repetida');
   const profile = { city: p.city || null, target_roles: p.roles, languages: p.english ? ['es', 'en'] : ['es'] };

@@ -230,6 +230,8 @@ export function renderEmail(template: EmailTemplate, data: Record<string, unknow
   return { subject, preheader, html, text };
 }
 
+import { displayTitle, payText } from './offerText';
+
 // ── Datos de ejemplo y de envío ────────────────────────────────────────────────────────────────────────
 export type OfferEmailInput = {
   original_title?: string | null; company?: string | null; compensation?: string | null;
@@ -238,9 +240,9 @@ export type OfferEmailInput = {
 
 export function offerEmailData(offers: OfferEmailInput[], unsubscribeUrl: string, siteUrl: string = DEFAULT_SITE_URL): Record<string, unknown> {
   const items = offers.map(offer => ({
-    title: offer.original_title || 'Puesto no indicado',
+    title: displayTitle(offer.original_title, 'Puesto no indicado'),
     company: offer.company || 'Empresa no indicada',
-    pay: offer.compensation || 'No publicado',
+    pay: payText(offer.compensation) ?? 'No publicado',
     place: [offer.modality, offer.location].filter(Boolean).join(' · ') || 'No indicada',
     url: offer.source_url || '',
   }));
