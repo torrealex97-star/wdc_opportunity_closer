@@ -74,8 +74,8 @@ Workana publica proyectos de ventas en España y LatAm; su contrato no es el de 
 
 ## 2. JobSpy (Indeed, LinkedIn, Glassdoor, Google Jobs) en GitHub Actions
 1. Genera un token: `openssl rand -hex 32`.
-2. Vercel → proyecto → Settings → Environment Variables: `INGEST_TOKEN` = ese token (Production).
-3. GitHub → repo → Settings → Secrets and variables → Actions: `INGEST_TOKEN` = el mismo token e `INGEST_URL` = `https://closer-ia-ops.vercel.app/api/ingest` (el dominio `app.womendigitalclosers.com` lo sirve el Worker `closer-web` y responde 403 a la ingesta de los workflows; Vercel Producción es donde está el token).
+2. Cloudflare → Worker `closer-web` → secreto `INGEST_TOKEN` = ese token (`npx wrangler secret put INGEST_TOKEN`).
+3. GitHub → repo → Settings → Secrets and variables → Actions: `CF_INGEST_TOKEN` = el mismo token. La URL (`https://app.womendigitalclosers.com/api/ingest`) va fija en los workflows.
 4. Actions → «JobSpy collect» → Run workflow (o espera a las 05:17 UTC). Las ofertas aparecen como borradores en Panel → Fuentes externas.
 Los runners de GitHub a veces son bloqueados por LinkedIn/Indeed: un fallo aparece en el log del workflow y en el aviso de la entrada, y no afecta al resto.
 

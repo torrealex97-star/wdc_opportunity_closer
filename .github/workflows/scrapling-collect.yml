@@ -1,6 +1,6 @@
 name: Scrapling collect
 # Webs de empleo sin API que la nube del panel no lee (Cloudflare, listados HTML): Scrapling + JSON-LD JobPosting -> borradores. Gratuito.
-# Secretos: INGEST_URL (https://<dominio>/api/ingest) e INGEST_TOKEN. La primera vez, lanzar a mano con dry_run=1 y mirar el estado por sitio.
+# Secretos: CF_INGEST_TOKEN (el mismo valor que INGEST_TOKEN del Worker closer-web). La primera vez, lanzar a mano con dry_run=1 y mirar el estado por sitio.
 # SIN cron hasta verificar los sitios: tras una ejecución manual con dry_run=1 que dé ofertas, añadir `schedule: - cron: '17 5 * * *'`.
 on:
   workflow_dispatch:
@@ -28,8 +28,8 @@ jobs:
         run: scrapling install
       - name: Recoger y enviar borradores
         env:
-          INGEST_URL: ${{ secrets.INGEST_URL }}
-          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          INGEST_URL: https://app.womendigitalclosers.com/api/ingest
+          INGEST_TOKEN: ${{ secrets.CF_INGEST_TOKEN }}
           DRY_RUN: ${{ github.event.inputs.dry_run || '1' }}
           STEALTH: ${{ github.event.inputs.stealth || '0' }}
         run: |

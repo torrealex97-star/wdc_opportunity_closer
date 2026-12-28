@@ -233,7 +233,7 @@ def run(handle, dry_run, post=None, enrich_fn=enrich):
 
 def post_ingest(url, token, candidates, note):
     body = json.dumps({'source': SOURCE, 'via': 'workable', 'candidates': candidates, 'note': note}).encode()
-    request = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {token}'})
+    request = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': 'application/json', 'User-Agent': 'WDC-workable/1.0', 'Authorization': f'Bearer {token}'})
     with urllib.request.urlopen(request, timeout=60) as response:
         return json.loads(response.read())
 

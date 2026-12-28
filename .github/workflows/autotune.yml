@@ -1,5 +1,5 @@
 name: Automejora
-# Automejora diaria y semanal de la búsqueda (2026-12-26, orden del propietario). Llama a `GET /api/cron/tune` en el despliegue de Vercel,
+# Automejora diaria y semanal de la búsqueda (2026-12-26, orden del propietario). Llama a `GET /api/cron/tune` en el Worker `closer-web`,
 # el mismo destino y secreto que «Web collect». Tres pasadas: la primera decide (una vez al día) y todas hacen el barrido barato por
 # países y JSearch. No sube ningún tope. Va antes de la recogida de las 06:00 UTC para que esa pasada ya use lo decidido.
 on:
@@ -18,11 +18,11 @@ jobs:
     steps:
       - name: Lanzar automejora
         env:
-          WEB_URL: https://closer-ia-ops.vercel.app
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          WEB_URL: https://app.womendigitalclosers.com
+          CRON_SECRET: ${{ secrets.CF_CRON_SECRET }}
         run: |
           if [ -z "$CRON_SECRET" ]; then
-            echo "::warning::Falta el secreto CRON_SECRET: no se lanza la automejora."
+            echo "::warning::Falta el secreto CF_CRON_SECRET: no se lanza la automejora."
             exit 0
           fi
           # Primero decide; después lanza los portales con lo decidido. Un reintento por ruta: repetir es seguro (decide una vez al día, no se
