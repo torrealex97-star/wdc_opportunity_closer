@@ -24,6 +24,9 @@
       "service": "closer-engine"
     }
   ],
+  // Se ejecuta junto a Supabase (eu-west-1): cada pantalla hace varias consultas y así no cruzan el océano una a una.
+  // Los estáticos se siguen sirviendo desde el punto más cercano a la usuaria; el cron (`closer-cron`) no se ve afectado.
+  "placement": { "region": "aws:eu-west-1" },
   "observability": {
     "enabled": true
   },
