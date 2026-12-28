@@ -6,6 +6,7 @@ import CopyChips, { type CopyField } from './CopyChips';
 import { useReturned } from './useReturned';
 import type { Journey } from '../lib/studentJourney';
 import type { AppStatus } from '../lib/applicationStages';
+import { displayTitle, payText } from '../lib/offerText';
 
 // «Hoy»: lo primero que ve la alumna con sesión. Una sola oferta y un solo siguiente paso (elegir → aplicar → practicar).
 // La app no envía nada: ella abre el anuncio, aplica allí y lo marca aquí. Vive en «Mi progreso»: «Oportunidades» no se toca.
@@ -76,6 +77,8 @@ export default function StudentToday({ onPractice, onSent, refreshKey = 0, profi
   // «Ver otra» manda la oferta al final: nunca se pierde ni se descarta por ella.
   const item = queue.length ? queue.find(entry => !skipped.includes(entry.key)) ?? queue[0] : null;
   const app = item?.app ?? null, match = item?.match ?? null;
+  const offerTitle = displayTitle(app?.offer_title ?? match?.opportunity.original_title, 'Puesto no especificado en el anuncio');
+  const offerPay = match ? payText(match.opportunity.compensation) : null;
 
   async function run(task: () => Promise<void>) { setBusy(true); setError(''); setNote(''); try { await task(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
   const skip = () => { if (!item) return; setNote(''); setError(''); setSkipped(old => old.length + 1 >= queue.length ? [item.key] : [...old, item.key]); };
@@ -107,9 +110,9 @@ export default function StudentToday({ onPractice, onSent, refreshKey = 0, profi
         {data.matches ? <a className="primary" href={profileHref}>Ampliar mi perfil</a> : <button type="button" className="primary" onClick={() => void load()}>Reintentar</button>}</article>
       : <article className="td-card" key={item.key} data-testid="today-offer">
         {app ? <span className="td-fit">{app.status === 'opened' ? (back ? '¿La has enviado?' : 'Anuncio abierto: ¿la enviaste?') : 'Candidatura preparada'}</span> : match && <span className="td-fit">Encaja contigo: {match.score} %</span>}
-        <h3>{app?.offer_title ?? match?.opportunity.original_title}</h3>
+        <h3>{offerTitle}</h3>
         <p className="td-meta">{[app?.offer_company ?? match?.opportunity.company, match?.opportunity.location !== match?.opportunity.modality && match?.opportunity.location, match?.opportunity.modality].filter(Boolean).join(' · ')}</p>
-        {match && <p className="td-meta">{match.opportunity.compensation}</p>}
+        {offerPay && <p className="td-meta">{offerPay}</p>}
         {!app && !!match?.reasons.length && <ul className="td-why">{match.reasons.slice(0, 3).map(reason => <li key={reason}><Check size={15} aria-hidden="true" />{reason}</li>)}</ul>}
         {app?.cover_message && <details><summary>Ver tu mensaje</summary><p className="td-message">{app.cover_message}</p><a href="/alumna">Cambiarlo en mi tablero</a></details>}
         {note && <p className="td-note" role="status">{note}</p>}{error && <p className="alert error" role="alert">{error}</p>}

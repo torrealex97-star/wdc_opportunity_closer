@@ -5,6 +5,7 @@ import { download, toCsv } from '../lib/csv';
 import { int } from '../lib/fmt';
 import type { PreviewBoard, PreviewProfile } from '../lib/preview';
 import { ROLE_OPTIONS, type RoleFamily } from '../lib/vocabulary';
+import { displayTitle, payText } from '../lib/offerText';
 import CatalogTab from './CatalogTab';
 import OfferBrief from './OfferBrief';
 import { OfferCard, type Offer } from './OfferCard';
@@ -16,7 +17,7 @@ const ROLE_SHORT: Partial<Record<RoleFamily, string>> = { setter: 'Setter', mana
 const STEP = 12;
 const age = (iso: string | null) => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? Math.max(0, Math.floor((Date.now() - t) / 86_400_000)) : null; };
 const ago = (iso: string | null) => { const n = age(iso); return n === null ? 'Sin fecha' : n === 0 ? 'Hoy' : n === 1 ? 'Ayer' : `Hace ${n} días`; };
-const noPay = (pay: string) => !pay || /no publicad/i.test(pay);
+const noPay = (pay: string) => payText(pay) === null;
 
 export default function PreviewTab({ onSessionLost }: { onSessionLost: () => void }) {
   const [profile, setProfile] = useState(START), [city, setCity] = useState('');
@@ -43,7 +44,7 @@ export default function PreviewTab({ onSessionLost }: { onSessionLost: () => voi
 
   const seen = data?.seen ?? [], picked = data?.hidden.find(row => row.reason === reason) ?? null, wait = busy && !data ? '…' : '—';
   const hidden = data ? data.total - seen.length : 0, paid = seen.filter(o => !noPay(o.compensation)).length, fresh = seen.filter(o => { const n = age(o.published_at); return n !== null && n < 7; }).length;
-  const exportCsv = () => download(`vista-alumna-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(seen, [{ header: 'Título', value: r => r.original_title }, { header: 'Empresa', value: r => r.company }, { header: 'Encaje', value: r => r.score }, { header: 'Compensación', value: r => r.compensation }, { header: 'Ubicación', value: r => r.location }, { header: 'Modalidad', value: r => r.modality }, { header: 'Publicada', value: r => r.published_at }, { header: 'Enlace', value: r => r.source_url }]));
+  const exportCsv = () => download(`vista-alumna-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(seen, [{ header: 'Título', value: r => displayTitle(r.original_title, 'Puesto no indicado') }, { header: 'Empresa', value: r => r.company }, { header: 'Encaje', value: r => r.score }, { header: 'Compensación', value: r => payText(r.compensation) ?? 'No publicado' }, { header: 'Ubicación', value: r => r.location }, { header: 'Modalidad', value: r => r.modality }, { header: 'Publicada', value: r => r.published_at }, { header: 'Enlace', value: r => r.source_url }]));
 
   return <>
     <section aria-label="Probar ofertas" className="pn sa pv" data-testid="preview">

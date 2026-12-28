@@ -2,7 +2,7 @@
 import { ArrowUpRight, Bookmark, BriefcaseBusiness, Clock3, FileText, Inbox, Languages, Laptop, MapPin, PhoneOutgoing, ShieldAlert } from 'lucide-react';
 import { date as shortDate } from '../lib/fmt';
 import { ROLE_LABELS } from '../lib/vocabulary';
-import { hasPay } from './offerFacts';
+import { displayTitle, payText } from '../lib/offerText';
 import type { components } from '../../../packages/contracts/api';
 
 // `caution` no es contrato del motor: lo añade `externalSurface.toOpportunity` a las ofertas externas que las
@@ -43,7 +43,7 @@ const rank = (offer: Offer) => offer.is_selected && offer.excellence_rank && off
 export const motionText = (motion: Offer['sales_motion']) => motion === 'outbound' ? 'Prospección en frío' : motion === 'inbound' ? 'Leads entrantes' : '';
 // El titular de la tarjeta es el PUESTO que anuncia la empresa, no la familia de rol:
 // 'Teleoperador comercial (H/M/X)' dice qué buscan; 'Setter' solo dice cómo lo clasificamos.
-export const jobTitle = (offer: Offer) => (offer.original_title ?? '').trim() || 'Puesto no especificado en el anuncio';
+export const jobTitle = (offer: Offer) => displayTitle(offer.original_title, 'Puesto no especificado en el anuncio');
 const initials = (company: string) => company.slice(0, 2).toUpperCase();
 // Dominio que se enseña junto al botón de aplicar: dice a dónde va antes de pulsar.
 export const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'el anuncio'; } };
@@ -51,10 +51,11 @@ export const applyTo = (offer: Offer) => offer.apply_url || offer.source_url;
 // El importe es el dato que más pesa al comparar: se enseña como cifra grande cuando la empresa lo
 // publica y, cuando no, se dice con la misma claridad en vez de dejar un hueco.
 export function PayBlock({ offer, note = true }: { offer: Offer; note?: boolean }) {
-  return <div className={`opportunity-pay ${hasPay(offer) ? 'is-paid' : 'is-unpublished'}`}>
-    <span className="pay-label">{hasPay(offer) ? 'Salario publicado' : 'Compensación'}</span>
-    <p className="pay-value">{hasPay(offer) ? offer.compensation : 'La empresa no publica importe'}</p>
-    {hasPay(offer) ? (note && <p className="pay-note">{offer.compensation_note}</p>)
+  const pay = payText(offer.compensation);
+  return <div className={`opportunity-pay ${pay ? 'is-paid' : 'is-unpublished'}`}>
+    <span className="pay-label">{pay ? 'Salario publicado' : 'Compensación'}</span>
+    <p className="pay-value">{pay ?? 'La empresa no publica importe'}</p>
+    {pay ? (note && offer.compensation_note && <p className="pay-note">{offer.compensation_note}</p>)
       : <p className="pay-note">Pregunta por el fijo y las comisiones antes de avanzar.</p>}
   </div>;
 }

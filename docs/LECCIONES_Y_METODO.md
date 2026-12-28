@@ -167,3 +167,4 @@ Cada línea nació de una medida real. Si una regla cambia, se cambia aquí en l
 - **El estado se calcula con lo que se usa, no con lo que podría usarse.** Voz decía «listo» por un proveedor que las llamadas nunca usan. Antes de escribir «funciona», sigue el camino real y exige una vez en que funcionó.
 - **«No hay ajustes» y «no pude leerlos» son cosas distintas.** Si se confunden, el formulario guarda los de fábrica encima de los buenos.
 - **Al retirar un archivo, pasa también `tests/test_docs_links.py`.** Las guías lo enlazan y `verify` falla diez minutos después.
+- **Una etiqueta de sección no es un dato.** El extractor de salario devolvía el principio de la línea y publicó «Location & Workplace: …» como compensación; el trozo debe empezar en la pista de pago (o no existir). Y la presentación se normaliza al mostrarla, nunca cambiando la evidencia guardada.

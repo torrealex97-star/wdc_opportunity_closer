@@ -3,6 +3,7 @@ import { externalForStudent } from './externalSurface';
 import { pagedRest, serviceRest, type PagedRows } from './supabaseAuth';
 import { ANSWER_KEYS, CONTRACTS, LEVELS, WORK_AUTH, getAppProfile, type AppProfile } from './applicationProfile';
 import { getProfile, type Profile } from './students';
+import { displayTitle } from './offerText';
 
 // Candidatura ASISTIDA (3.2): la app prepara un borrador y los datos para copiar; la alumna los revisa, los pega en la web
 // de la empresa y envía ELLA. La app solo anota en qué punto está (borrador → abierta → enviada por ella → descartada).
@@ -23,7 +24,7 @@ const COLS = 'id,offer_ref,offer_title,offer_company,offer_url,status,cover_mess
 export function buildCoverMessage(student: Pick<Profile, 'full_name'> | null, app: Partial<AppProfile> | null, opp: { title: string; company: string | null }): string {
   const name = student?.full_name?.trim(), company = opp.company && !/no indicada/i.test(opp.company) ? opp.company : null;
   const lines: string[] = [company ? `Hola, equipo de ${company}:` : 'Hola:'];
-  lines.push('', `${name ? `Me llamo ${name} y me` : 'Me'} interesa el puesto de ${opp.title}.`);
+  lines.push('', `${name ? `Me llamo ${name} y me` : 'Me'} interesa el puesto de ${displayTitle(opp.title)}.`);
   if (app?.pitch) lines.push('', app.pitch);
   const exp: string[] = [];
   if (app?.years_sales != null) exp.push(`${app.years_sales} ${app.years_sales === 1 ? 'año' : 'años'} de experiencia en ventas${app.years_high_ticket ? ` (${app.years_high_ticket} en high ticket)` : ''}`);
@@ -81,9 +82,10 @@ export async function prepareApplication(userId: string, offerRef: unknown, deps
   const visible = await (deps.load ?? externalForStudent)({ role: null, market: 'any', days: 30, include_bilingual: true, starred_only: false }).catch(() => []);
   const opp = (visible as Array<{ id: string; original_title: string; company: string; source_url: string }>).find(o => o.id === offerRef);
   if (!opp) return { ok: false, status: 404, detail: 'Esa oferta ya no está disponible.' };
-  const cover = buildCoverMessage(student, app, { title: opp.original_title, company: opp.company });
+  const title = displayTitle(opp.original_title, 'Puesto no especificado en el anuncio');
+  const cover = buildCoverMessage(student, app, { title, company: opp.company });
   const r = await serviceRest('student_applications?on_conflict=user_id,offer_ref', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
-    body: JSON.stringify({ user_id: userId, org_id: ORG, offer_ref: offerRef, offer_title: opp.original_title.slice(0, 200), offer_company: /no indicada/i.test(opp.company) ? null : opp.company.slice(0, 200), offer_url: opp.source_url, cover_message: cover }) });
+    body: JSON.stringify({ user_id: userId, org_id: ORG, offer_ref: offerRef, offer_title: title.slice(0, 200), offer_company: /no indicada/i.test(opp.company) ? null : opp.company.slice(0, 200), offer_url: opp.source_url, cover_message: cover }) });
   const rows = r.ok ? await r.json().catch(() => null) : null;
   if (!Array.isArray(rows) || !rows[0]) {
     const again = (await listApplications(userId))?.rows.find(a => a.offer_ref === offerRef); // carrera: otra pestaña la creó antes

@@ -120,9 +120,34 @@ def excerpt(description, pattern, fallback):
     return fallback
 
 
+PAY_START = re.compile(r'\b(?:salario\s+base|sueldo\s+base|base\s+salary|salary\s+range|pay\s*(?:&|and)\s*bonus|pay\s+rate|salary|compensation|pay|salario|sueldo|compensacion|remuneracion|retribucion|pago|comisiones?|comisional|fijo|base|ote|variable)\b', re.IGNORECASE)
+NON_PAY_SECTION = re.compile(r'\b(?:location|workplace|languages?|requirements?|responsibilities|about\s+(?:us|the\s+(?:role|company|team))|benefits|ubica(?:cion|ción)|idiomas?|requisitos?|funciones|responsabilidades)\s*:', re.IGNORECASE)
+
+
+def pay_excerpt(description):
+    """Cláusula de pago, empezando por su pista (no por el inicio de una línea que mezcla secciones)."""
+    for line in re.split(r'[\n]+|(?<=[.!?])\s+', description):
+        if not re.search(r'\b(?:salario|sueldo|compensacion|remuneracion|pago|comisiones|comisional|salary|compensation|pay)\b', fold(line)):
+            continue
+        clean = re.sub(r'\s+', ' ', line).strip()
+        clues = [m.start() for m in PAY_START.finditer(clean)]
+        start = -1
+        for digit in re.finditer(r'\d', clean):
+            before = [i for i in clues if i <= digit.start() and digit.start() - i <= 140]
+            if before:
+                start = before[-1]
+                break
+        if start < 0:
+            if len(clean) > 120 or NON_PAY_SECTION.search(clean):
+                continue
+            return clean[:230]
+        return clean[start:start + 230].strip()
+    return ''
+
+
 def compensation(item):
     # Prefer literal context: structured amounts alone don't distinguish fixed from OTE.
-    evidence = excerpt(item['description'], r'\b(?:salario|sueldo|compensacion|remuneracion|pago|comisiones|comisional|salary|compensation|pay rate)\b', '')
+    evidence = pay_excerpt(item['description'])
     if evidence and re.search(r'\d|base|fijo|comision|commission', fold(evidence)):
         label = re.sub(r'^(?:Compensación|Remuneración|Atractivo Salarial):\s*', '', evidence, flags=re.IGNORECASE)
         if re.match(r'^Contrato:', label, re.IGNORECASE) and re.search(r'\bsalario\b', label, re.IGNORECASE):
