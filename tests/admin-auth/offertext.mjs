@@ -8,7 +8,7 @@ let n = 0;
 const ok = name => { n += 1; console.log(`PASS  ${name}`); };
 
 // Los cuatro títulos de la captura del propietario (2026-12-28).
-assert.equal(displayTitle('German Speaking Business Developer (on-site)'), 'Desarrollador de negocio con alemán (presencial)');
+assert.equal(displayTitle('German Speaking Business Developer (on-site)'), 'Closer comercial B2B con alemán (presencial)');
 assert.equal(displayTitle('Sales Closer'), 'Closer de ventas');
 assert.equal(displayTitle('BUSCAMOS CLOSERS COMERCIALES – SECTOR FORMACIÓN'), 'Closers comerciales – sector formación');
 assert.equal(displayTitle('CLOSER - EXECUTIVO(A) DE VENTAS Remote'), 'Closer – ejecutivo(a) de ventas (remoto)');
@@ -25,8 +25,25 @@ assert.equal(displayTitle('Closer de ventas | InfoJobs'), 'Closer de ventas');
 assert.equal(displayTitle('Remote Sales Closer'), 'Closer de ventas (remoto)');
 assert.equal(displayTitle('High-Ticket Sales Closer'), 'Closer de high ticket');
 assert.equal(displayTitle('Account Executive SaaS'), 'Ejecutivo comercial SaaS');
-assert.equal(displayTitle('Sales development representative'), 'Desarrollador de ventas');
+assert.equal(displayTitle('Sales development representative'), 'SDR comercial');
+assert.equal(displayTitle('Community Manager'), 'Community Manager');
+assert.equal(displayTitle('Responsable de marketing'), 'Responsable de marketing');
+assert.equal(displayTitle('Closer comercial B2B'), 'Closer comercial B2B');
 ok('siglas, cifras, portal y títulos ya correctos se conservan');
+
+// «Desarrollador de negocio» no se enseña: casi todos esos anuncios buscan un closer comercial B2B.
+assert.equal(displayTitle('Business Developer'), 'Closer comercial B2B');
+assert.equal(displayTitle('BUSCAMOS BUSINESS DEVELOPMENT REPRESENTATIVE'), 'Closer comercial B2B');
+assert.equal(displayTitle('Business Development Representative - Remote'), 'Closer comercial B2B (remoto)');
+assert.equal(displayTitle('Business Development - German Speaking'), 'Closer comercial B2B con alemán');
+assert.equal(displayTitle('Business Development Manager'), 'Responsable comercial B2B');
+assert.equal(displayTitle('Head of Business Development'), 'Responsable comercial B2B');
+assert.equal(displayTitle('Business Development Director'), 'Director comercial B2B');
+assert.equal(displayTitle('Business Development Specialist'), 'Especialista comercial B2B');
+assert.equal(displayTitle('Inside Sales Representative'), 'Representante de ventas telefónicas');
+assert.equal(displayTitle('Customer Success Specialist'), 'Especialista en éxito del cliente');
+assert.equal(displayTitle('Head of Marketing'), 'Responsable de marketing');
+ok('business development se presenta como closer comercial B2B y los puestos derivados se entienden');
 
 // Sin título o con ruido que no es un puesto: se usa el texto de respaldo, no se enseña basura.
 const fallback = 'Puesto no especificado en el anuncio';
