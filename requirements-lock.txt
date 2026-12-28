@@ -5,7 +5,7 @@ apify_fingerprint_datapoints==0.17.0
 browserforge==1.2.4
 certifi==2026.11.20
 cffi==2.1.1
-click==8.5.0
+click==8.5.1
 cssselect==1.6.0
 curl_cffi==0.17.0
 defusedxml==0.7.1
