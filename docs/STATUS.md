@@ -3,6 +3,11 @@
 - **Inspeccionado** (Cloudflare y Vercel, solo nombres): a `closer-web` solo le falta `INGEST_TOKEN`; la zona tiene Browser Integrity Check activo. Hipótesis del 403: el POST salía con el User-Agent por defecto de urllib; los 4 recolectores mandan ahora el suyo (*tested*: pytest). Claves y pruebas: `scripts/cutover_cloudflare.sh`.
 - **Sin verificar**: ninguna llamada real todavía. Pendiente cargar secretos en `closer-web`/`closer-cron` y GitHub, probar desde la rama y revisar el 403 anotado en EXTERNAL_SOURCES antes de fusionar.
 
+## `closer-web` se ejecuta junto a la base de datos — 2026-12-28
+- **Cambio** (*inspected*): `placement.region = aws:eu-west-1` en `apps/web/wrangler.jsonc` (la región de Supabase). Sintaxis contrastada con la documentación de Placement de Cloudflare.
+- **Antes** (*verified*, analítica de Cloudflare, 7 días): 6.347 peticiones correctas, 0 errores, duración p50 34 ms y p99 4,0 s, CPU p50 21 ms.
+- **Sin verificar**: el efecto tras desplegar; repetir la medición el 2027-01-04. Marcha atrás: quitar la línea y volver a desplegar.
+
 ## Texto de las ofertas legible (títulos y salario) — 2026-12-28
 
 - **Petición del propietario**: los títulos y textos de las ofertas no pueden salir en mayúsculas, en inglés ni con texto sin sentido; hay que normalizarlo todo para que esté bien escrito (captura con cuatro tarjetas de alumnas).
