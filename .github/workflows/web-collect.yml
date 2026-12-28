@@ -4,9 +4,8 @@ name: Web collect (pasadas extra)
 # automática dejaba borradores para el día siguiente. Esto llama a la MISMA ruta (`GET /api/cron/collect`, autenticada con CRON_SECRET)
 # en las otras tres franjas de 6 h. No sube ningún tope: cada proveedor respeta su presupuesto mensual, Apify no relanza un portal que ya
 # corrió en las últimas 20 h y Google Jobs/JSearch rotan sus búsquedas por franja, así que cada pasada pide algo distinto.
-# Destino: el despliegue de Vercel (closer-ia-ops.vercel.app), que es donde vive el cron de recogida con su CRON_SECRET. El dominio
-# app.womendigitalclosers.com lo sirve el Worker de Cloudflare `closer-web`, con otro CRON_SECRET: llamarlo daba 401 (medido el 01-dic).
-# La URL no es secreta, así que va aquí. Secreto del repositorio: CRON_SECRET (el mismo de Vercel). Sin él, el paso se salta y avisa.
+# Destino: el Worker de Cloudflare `closer-web` (app.womendigitalclosers.com). La URL no es secreta, así que va aquí.
+# Secreto del repositorio: CF_CRON_SECRET (el mismo valor que CRON_SECRET en `closer-web` y `closer-cron`). Sin él, el paso se salta y avisa.
 # 2026-12-26: GitHub se salta parte de los horarios (con 3 al día salían 2) y 330 ofertas recogidas a las 09:40 seguían sin revisar a las 13:00.
 # Ahora se intenta cada 2 h y solo corre si hace 5 h o más de la última recogida de verdad; además va siempre detrás de «Automejora», que es
 # la que acaba de traer ofertas nuevas.
@@ -57,11 +56,11 @@ jobs:
     steps:
       - name: Lanzar recogida
         env:
-          WEB_URL: https://closer-ia-ops.vercel.app
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          WEB_URL: https://app.womendigitalclosers.com
+          CRON_SECRET: ${{ secrets.CF_CRON_SECRET }}
         run: |
           if [ -z "$CRON_SECRET" ]; then
-            echo "::warning::Falta el secreto CRON_SECRET: no se lanza la recogida."
+            echo "::warning::Falta el secreto CF_CRON_SECRET: no se lanza la recogida."
             exit 0
           fi
           # Diagnóstico sin datos sensibles: el dominio de destino y la huella (12 primeros caracteres del SHA-256) del secreto, para

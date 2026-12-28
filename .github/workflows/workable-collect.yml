@@ -1,6 +1,6 @@
 name: Workable collect
 # Feed público XML de Workable (todas sus empresas) -> borradores en el panel. Sin lista de empresas ni proxies; gratuito.
-# Se descarga UNA vez (un segundo intento dentro de la hora devuelve 429). Secretos: INGEST_URL (https://<dominio>/api/ingest) e INGEST_TOKEN.
+# Se descarga UNA vez (un segundo intento dentro de la hora devuelve 429). Secretos: CF_INGEST_TOKEN (el mismo valor que INGEST_TOKEN del Worker closer-web).
 on:
   schedule:
     - cron: '41 5 * * *'
@@ -22,8 +22,8 @@ jobs:
           python-version: '3.12'
       - name: Recoger y enviar borradores
         env:
-          INGEST_URL: ${{ secrets.INGEST_URL }}
-          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          INGEST_URL: https://app.womendigitalclosers.com/api/ingest
+          INGEST_TOKEN: ${{ secrets.CF_INGEST_TOKEN }}
           DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
         run: |
           set -o pipefail

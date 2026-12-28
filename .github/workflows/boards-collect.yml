@@ -1,7 +1,7 @@
 name: Boards collect
 # Tableros públicos de empresas (Greenhouse, Ashby, SmartRecruiters, Recruitee, Teamtailor) -> borradores en el panel, una fuente por ATS.
 # Gratuito, sin proxies. Los contratos de cada API NO están verificados contra el servicio real: la PRIMERA ejecución se lanza a mano con dry_run=1
-# y se lee el resumen (tableros ok / con error y las ofertas que cualifican). Secretos: INGEST_URL (https://<dominio>/api/ingest) e INGEST_TOKEN.
+# y se lee el resumen (tableros ok / con error y las ofertas que cualifican). Secretos: CF_INGEST_TOKEN (el mismo valor que INGEST_TOKEN del Worker closer-web).
 on:
   schedule:
     - cron: '17 5 * * *'
@@ -26,8 +26,8 @@ jobs:
           python-version: '3.12'
       - name: Recoger y enviar borradores
         env:
-          INGEST_URL: ${{ secrets.INGEST_URL }}
-          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          INGEST_URL: https://app.womendigitalclosers.com/api/ingest
+          INGEST_TOKEN: ${{ secrets.CF_INGEST_TOKEN }}
           DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
           ONLY: ${{ github.event.inputs.only || '' }}
         run: |

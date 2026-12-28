@@ -1,3 +1,7 @@
+## Recolectores y crons de GitHub apuntando a Cloudflare (sin fusionar) — 2026-12-28
+- **Cambio** (rama `chore/recolectores-a-cloudflare`): los 6 workflows dejan de llamar a `closer-ia-ops.vercel.app` y usan `app.womendigitalclosers.com`, con los secretos nuevos `CF_INGEST_TOKEN` y `CF_CRON_SECRET` (los antiguos quedan intactos para `main`).
+- **Sin verificar**: ninguna llamada real todavía. Pendiente cargar secretos en `closer-web`/`closer-cron` y GitHub, probar desde la rama y revisar el 403 anotado en EXTERNAL_SOURCES antes de fusionar.
+
 ## Texto de las ofertas legible (títulos y salario) — 2026-12-28
 
 - **Petición del propietario**: los títulos y textos de las ofertas no pueden salir en mayúsculas, en inglés ni con texto sin sentido; hay que normalizarlo todo para que esté bien escrito (captura con cuatro tarjetas de alumnas).
