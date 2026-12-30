@@ -5,7 +5,9 @@
 // Envíos mínimos por fuente para que comparar dos fuentes no sea comparar ruido. Es un umbral DECLARADO
 // (heurístico, no una prueba de significación): con menos, la diferencia entre dos tasas no es concluyente.
 export const MIN_SENDS_TO_COMPARE = 30;
-export type AppStatusLite = { offer_ref: string; status: string; created_at?: string | null; applied_at?: string | null };
+export type AppStatusLite = { offer_ref: string; status: string; created_at?: string | null; applied_at?: string | null; offer_source?: string | null };
+// Mismo formato que `external_offers.source`: lo que no encaja se ignora.
+const SOURCE = /^[a-z0-9-]{2,40}$/;
 // Coste YA registrado (USD) por fuente y tipo de cambio para pasarlo a euros. Ausente = no se pudo leer:
 // todas las columnas de coste salen en `null` (—), nunca en 0.
 export type CostInput = {
@@ -84,7 +86,9 @@ export function scorecard(
   let unlinked = 0;
   let unlinkedPrepared = 0, unlinkedSentEver = 0;
   for (const application of applications) {
-    const source = sourcesOf.get(application.offer_ref);
+    // La fuente guardada al marcar vale también para ofertas del motor, que no están en external_offers.
+    const stored = application.offer_source && SOURCE.test(application.offer_source) ? application.offer_source : null;
+    const source = stored ?? sourcesOf.get(application.offer_ref);
     if (!source) { unlinked += 1; unlinkedPrepared += 1; if (application.applied_at) unlinkedSentEver += 1; continue; }
     const target = row(source);
     // Toda candidatura existe porque ella la preparó; el embudo empieza aquí.

@@ -51,8 +51,8 @@ const { markApplied } = await import('../../apps/web/lib/applications.ts');
 const results = [];
 const step = async (name, fn) => { try { await fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, e.message.split('\n')[0]]); } };
 
-await step('oferta del motor sin borrador: se guarda directamente como enviada, con su fecha', async () => {
-  const out = await markApplied(USER, { id: 'job-123', title: 'Closer de ventas', company: 'Acme', url: 'https://acme.example/oferta' });
+await step('oferta del motor sin borrador: se guarda directamente como enviada, con su fecha y su fuente', async () => {
+  const out = await markApplied(USER, { id: 'job-123', title: 'Closer de ventas', company: 'Acme', url: 'https://acme.example/oferta', source: 'infojobs' });
   assert.equal(out.ok, true);
   assert.equal(out.created, true);
   assert.equal(out.application.status, 'applied');
@@ -61,7 +61,23 @@ await step('oferta del motor sin borrador: se guarda directamente como enviada, 
   assert.equal(out.application.offer_title, 'Closer de ventas');
   assert.equal(out.application.offer_company, 'Acme');
   assert.equal(out.application.offer_url, 'https://acme.example/oferta');
+  assert.equal(out.application.offer_source, 'infojobs');
   assert.equal(inserts, 1);
+});
+
+await step('una fuente con formato raro no se guarda como fuente', async () => {
+  const out = await markApplied(USER, { id: 'job-badsource', title: 'Closer', company: 'Acme', url: 'https://acme.example/oferta', source: 'Info Jobs!' });
+  assert.equal(out.ok, true);
+  assert.equal(out.application.offer_source, null);
+});
+
+await step('una fila antigua ya enviada sin fuente se completa al volver a marcarla', async () => {
+  rows.push({ id: '22222222-2222-4222-8222-000000000102', user_id: USER, org_id: 'cloud-wdc', offer_ref: 'job-old', offer_title: 'Closer', offer_company: 'Acme', offer_url: 'https://acme.example/old', status: 'applied', cover_message: null, notes: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), applied_at: '2026-12-01T00:00:00Z', offer_source: null });
+  const out = await markApplied(USER, { id: 'job-old', title: 'Closer', company: 'Acme', url: 'https://acme.example/old', source: 'jobtoday' });
+  assert.equal(out.ok, true);
+  assert.equal(out.application.offer_source, 'jobtoday');
+  assert.equal(out.application.status, 'applied');
+  assert.equal(out.application.applied_at, '2026-12-01T00:00:00Z', 'no cambia la fecha de envío');
 });
 
 await step('repetir en la misma oferta no duplica la fila ni vuelve a escribir', async () => {

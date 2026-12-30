@@ -24,10 +24,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const gate = await studentGate(request, { write: true });
   if (gate.kind === 'error') return gate.response;
-  const body = await jsonObject(request) as { offer_id?: unknown; applied?: unknown; title?: unknown; company?: unknown; url?: unknown };
+  const body = await jsonObject(request) as { offer_id?: unknown; applied?: unknown; title?: unknown; company?: unknown; url?: unknown; source?: unknown };
   // `applied: true` marca la oferta como enviada sin necesitar borrador previo (ofertas del motor y externas).
   const out = body.applied === true
-    ? await markApplied(gate.auth.student.user_id, { id: body.offer_id, title: body.title, company: body.company, url: body.url })
+    ? await markApplied(gate.auth.student.user_id, { id: body.offer_id, title: body.title, company: body.company, url: body.url, source: body.source })
     : await prepareApplication(gate.auth.student.user_id, body.offer_id);
   return out.ok ? noStoreJson({ ok: true, created: out.created, application: out.application }, out.created ? 201 : 200, gate.auth.setCookies) : Response.json({ detail: out.detail }, { status: out.status });
 }

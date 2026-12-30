@@ -1,4 +1,4 @@
-import { ORG } from './external';
+import { ORG, SOURCE_RE } from './external';
 import { externalForStudent } from './externalSurface';
 import { pagedRest, serviceRest, type PagedRows } from './supabaseAuth';
 import { ANSWER_KEYS, CONTRACTS, LEVELS, WORK_AUTH, getAppProfile, type AppProfile } from './applicationProfile';
@@ -16,8 +16,10 @@ import { OUTCOMES as OUTCOME_STATUSES, SENT as SENT_STATUSES, STATUSES as ALL_ST
 export type { AppStatus } from './applicationStages';
 const STATUSES = ALL_STATUSES;
 const OUTCOMES = OUTCOME_STATUSES;
-export type Application = { id: string; offer_ref: string; offer_title: string; offer_company: string | null; offer_url: string; status: AppStatus; cover_message: string | null; notes: string | null; created_at: string; updated_at: string; applied_at: string | null };
-const COLS = 'id,offer_ref,offer_title,offer_company,offer_url,status,cover_message,notes,created_at,updated_at,applied_at';
+export type Application = { id: string; offer_ref: string; offer_title: string; offer_company: string | null; offer_url: string; offer_source: string | null; status: AppStatus; cover_message: string | null; notes: string | null; created_at: string; updated_at: string; applied_at: string | null };
+const COLS = 'id,offer_ref,offer_title,offer_company,offer_url,offer_source,status,cover_message,notes,created_at,updated_at,applied_at';
+// Código de fuente del catálogo (mismo formato que external_offers.source). Lo demás se descarta.
+const sourceOf = (value: unknown): string | null => typeof value === 'string' && SOURCE_RE.test(value) ? value : null;
 
 
 // Borrador DETERMINISTA (sin IA): solo usa datos que ella ha escrito; lo que falta se omite, nunca se inventa.
@@ -80,12 +82,12 @@ export async function prepareApplication(userId: string, offerRef: unknown, deps
   const existing = (await listApplications(userId))?.rows.find(a => a.offer_ref === offerRef);
   if (existing) return { ok: true, application: existing, created: false };
   const visible = await (deps.load ?? externalForStudent)({ role: null, market: 'any', days: 30, include_bilingual: true, starred_only: false }).catch(() => []);
-  const opp = (visible as Array<{ id: string; original_title: string; company: string; source_url: string }>).find(o => o.id === offerRef);
+  const opp = (visible as Array<{ id: string; original_title: string; company: string; source_url: string; source_code?: string }>).find(o => o.id === offerRef);
   if (!opp) return { ok: false, status: 404, detail: 'Esa oferta ya no está disponible.' };
   const title = displayTitle(opp.original_title, 'Puesto no especificado en el anuncio');
   const cover = buildCoverMessage(student, app, { title, company: opp.company });
   const r = await serviceRest('student_applications?on_conflict=user_id,offer_ref', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
-    body: JSON.stringify({ user_id: userId, org_id: ORG, offer_ref: offerRef, offer_title: title.slice(0, 200), offer_company: /no indicada/i.test(opp.company) ? null : opp.company.slice(0, 200), offer_url: opp.source_url, cover_message: cover }) });
+    body: JSON.stringify({ user_id: userId, org_id: ORG, offer_ref: offerRef, offer_title: title.slice(0, 200), offer_company: /no indicada/i.test(opp.company) ? null : opp.company.slice(0, 200), offer_url: opp.source_url, offer_source: sourceOf(opp.source_code), cover_message: cover }) });
   const rows = r.ok ? await r.json().catch(() => null) : null;
   if (!Array.isArray(rows) || !rows[0]) {
     const again = (await listApplications(userId))?.rows.find(a => a.offer_ref === offerRef); // carrera: otra pestaña la creó antes
@@ -112,10 +114,10 @@ export async function refreshDrafts(userId: string, before: Partial<AppProfile> 
 // alumna está viendo, con estado `applied` y `applied_at`, que es lo que leen el tablero, su progreso y los
 // recuentos del panel. Nunca envía nada: solo anota su declaración.
 export type MarkResult = { ok: true; application: Application; created: boolean } | { ok: false; status: number; detail: string };
-export async function markApplied(userId: string, offer: { id?: unknown; title?: unknown; company?: unknown; url?: unknown }): Promise<MarkResult> {
+export async function markApplied(userId: string, offer: { id?: unknown; title?: unknown; company?: unknown; url?: unknown; source?: unknown }): Promise<MarkResult> {
   if (!uuid.test(userId)) return { ok: false, status: 422, detail: 'Candidatura no válida.' };
   if (typeof offer.id !== 'string' || !/^[A-Za-z0-9._:-]{1,64}$/.test(offer.id)) return { ok: false, status: 422, detail: 'Oferta no válida.' };
-  const offerRef = offer.id;
+  const offerRef = offer.id, source = sourceOf(offer.source);
   const page = await listApplications(userId);
   if (!page) return { ok: false, status: 503, detail: 'No se pudieron leer tus candidaturas.' };
   let current = page.rows.find(a => a.offer_ref === offerRef) ?? null, created = false;
@@ -126,7 +128,7 @@ export async function markApplied(userId: string, offer: { id?: unknown; title?:
     const company = message(offer.company, 200);
     const now = new Date().toISOString();
     const r = await serviceRest('student_applications?on_conflict=user_id,offer_ref', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
-      body: JSON.stringify({ user_id: userId, org_id: ORG, offer_ref: offerRef, offer_title: title, offer_company: company && !/no indicada/i.test(company) ? company : null, offer_url: url, status: 'applied', applied_at: now, updated_at: now }) });
+      body: JSON.stringify({ user_id: userId, org_id: ORG, offer_ref: offerRef, offer_title: title, offer_company: company && !/no indicada/i.test(company) ? company : null, offer_url: url, offer_source: source, status: 'applied', applied_at: now, updated_at: now }) });
     const rows = r.ok ? await r.json().catch(() => null) : null;
     if (Array.isArray(rows) && rows[0]) { current = rows[0] as Application; created = true; }
     else {
@@ -135,17 +137,22 @@ export async function markApplied(userId: string, offer: { id?: unknown; title?:
       current = again;
     }
   }
-  if ((SENT_STATUSES as readonly string[]).includes(current.status)) return { ok: true, application: current, created };
+  if ((SENT_STATUSES as readonly string[]).includes(current.status)) {
+    if (!source || current.offer_source) return { ok: true, application: current, created };
+    // Fila antigua sin fuente: se completa sin tocar el estado ni la fecha de envío.
+    const filled = await updateApplication(userId, current.id, { offer_source: source });
+    return filled.ok ? { ok: true, application: filled.application, created } : filled;
+  }
   if (current.status === 'discarded') {
     const back = await updateApplication(userId, current.id, { status: 'draft' });
     if (!back.ok) return back;
   }
-  const out = await updateApplication(userId, current.id, { status: 'applied' });
+  const out = await updateApplication(userId, current.id, { status: 'applied', ...(source && !current.offer_source ? { offer_source: source } : {}) });
   return out.ok ? { ok: true, application: out.application, created } : out;
 }
 
 export type UpdateResult = { ok: true; application: Application } | { ok: false; status: number; detail: string };
-export async function updateApplication(userId: string, id: unknown, patch: { status?: unknown; cover_message?: unknown; notes?: unknown }): Promise<UpdateResult> {
+export async function updateApplication(userId: string, id: unknown, patch: { status?: unknown; cover_message?: unknown; notes?: unknown; offer_source?: unknown }): Promise<UpdateResult> {
   if (typeof id !== 'string' || !uuid.test(id) || !uuid.test(userId)) return { ok: false, status: 422, detail: 'Candidatura no válida.' };
   const current = (await listApplications(userId))?.rows.find(a => a.id === id);
   if (!current) return { ok: false, status: 404, detail: 'Candidatura no encontrada.' };
@@ -158,6 +165,7 @@ export async function updateApplication(userId: string, id: unknown, patch: { st
   }
   if (patch.cover_message !== undefined) body.cover_message = message(patch.cover_message, 3000);
   if (patch.notes !== undefined) body.notes = message(patch.notes, 1000);
+  if (patch.offer_source !== undefined) { const source = sourceOf(patch.offer_source); if (source) body.offer_source = source; }
   // Guarda: solo sus filas y solo si el estado no cambió entretanto (otra pestaña).
   const r = await serviceRest(`student_applications?org_id=eq.${ORG}&user_id=eq.${userId}&id=eq.${id}&status=eq.${current.status}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
   const rows = r.ok ? await r.json().catch(() => null) : null;

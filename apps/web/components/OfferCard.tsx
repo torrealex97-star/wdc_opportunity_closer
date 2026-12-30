@@ -8,7 +8,9 @@ import type { components } from '../../../packages/contracts/api';
 // `caution` no es contrato del motor: lo añade `externalSurface.toOpportunity` a las ofertas externas que las
 // reglas aprobaron con avisos. Opcional a propósito para que las ofertas del motor sigan encajando.
 type Caution = { title: string; flags: string[]; note: string };
-export type Offer = components['schemas']['Opportunity'] & { caution?: Caution | null };
+// `source_code` es el código de fuente del catálogo (motor o externas). El contrato lo omite; el motor ya lo envía
+// y las externas lo rellenan al montar su ficha, así que la alumna puede guardarlo al marcar la candidatura.
+export type Offer = components['schemas']['Opportunity'] & { caution?: Caution | null; source_code?: string | null };
 
 export const date = (value: string | null) => value ? shortDate(value) : 'Fecha no indicada';
 // Frescura relativa: es lo primero que se mira en un portal de empleo. Sin fecha no se inventa

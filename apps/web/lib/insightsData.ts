@@ -7,7 +7,8 @@ import { daysAgo, isSent, NONE, outcome, payOf, people, workOf, type Dims, type 
 // Lectura única para Resumen y Resultados por fuente. SOLO LECTURA. No sale ningún dato personal: de cada candidatura
 // se devuelve un número de orden en vez de la alumna, y de las alumnas solo recuentos. Cada bloque falla por separado.
 type OfferRow = { id?: string; source: string; role: string | null; market: string | null; market_basis: string | null; pay_model: string | null; remote: boolean | null; first_seen_at: string | null; expires_at: string | null };
-type AppRow = { user_id: string; offer_ref: string; status: string; applied_at: string | null };
+type AppRow = { user_id: string; offer_ref: string; status: string; applied_at: string | null; offer_source?: string | null };
+const SOURCE = /^[a-z0-9-]{2,40}$/;
 const FIELDS = 'source,role,market,market_basis,pay_model,remote,first_seen_at,expires_at';
 const REF = /^ext-([0-9a-f-]{36})$/;
 const DAYS = 61;
@@ -36,7 +37,7 @@ export async function loadInsights(now = new Date()): Promise<Insights | null> {
   const since = encodeURIComponent(new Date(now.getTime() - DAYS * 864e5).toISOString());
   const [offers, apps, studentPage, oldest] = await Promise.all([
     pagedRest<OfferRow>(`external_offers?org_id=eq.${ORG}&editorial_status=in.(approved,published)&or=(first_seen_at.gte.${since},expires_at.gt.${encodeURIComponent(now.toISOString())})&select=${FIELDS}`, 'id.asc').catch(() => null),
-    pagedRest<AppRow>(`student_applications?org_id=eq.${ORG}&select=user_id,offer_ref,status,applied_at`, 'id.asc').catch(() => null),
+    pagedRest<AppRow>(`student_applications?org_id=eq.${ORG}&select=user_id,offer_ref,status,applied_at,offer_source`, 'id.asc').catch(() => null),
     listStudents().catch(() => null),
     firstSeen().catch(() => null),
   ]);
@@ -51,7 +52,9 @@ export async function loadInsights(now = new Date()): Promise<Insights | null> {
     const offer = refs.get(row.offer_ref), a = daysAgo(row.applied_at, now);
     if (a === null) return [];
     const dims: Dims = offer ? dimsOf(offer) : { m: null, r: null, p: null, w: null };
-    return [{ ...dims, s: offer?.source ?? null, u: number(row.user_id), a, st: row.status }];
+    // La fuente guardada al marcar cubre las ofertas del motor, que no están en external_offers.
+    const stored = row.offer_source && SOURCE.test(row.offer_source) ? row.offer_source : null;
+    return [{ ...dims, s: stored ?? offer?.source ?? null, u: number(row.user_id), a, st: row.status }];
   }) : null;
 
   // Recorrido de las alumnas con acceso vigente (las pausadas no cuentan). Sin candidaturas legibles no se inventa.
