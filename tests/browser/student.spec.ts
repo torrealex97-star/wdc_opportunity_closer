@@ -1,6 +1,6 @@
 import { test, expect } from './stubs';
 
-const offer = { id: 'student-fixture', role: 'closer', role_label: 'Closer', original_title: 'Closer de ventas', company: 'Empresa de prueba', compensation: 'Salario base de 600 USD + comisiones.', compensation_note: 'La parte variable no es un ingreso garantizado.', modality: 'Remoto', location: 'España', language: 'Anuncio en español', experience: 'Experiencia: 2 años en ventas.', schedule: 'Jornada: tiempo completo.', contract: 'Contrato: freelance.', description: 'Buscamos una closer para nuestro equipo de ventas. Trabajo remoto.', published_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864000000).toISOString(), source_name: 'Portal de empleo', source_url: 'https://example.com/job', starred: false };
+const offer = { id: 'student-fixture', role: 'closer', role_label: 'Closer', original_title: 'Closer de ventas', company: 'Empresa de prueba', compensation: 'Salario base de 600 USD + comisiones.', compensation_note: 'La parte variable no es un ingreso garantizado.', modality: 'Remoto', location: 'España', language: 'Anuncio en español', experience: 'Experiencia: 2 años en ventas.', schedule: 'Jornada: tiempo completo.', contract: 'Contrato: freelance.', description: 'Buscamos una closer para nuestro equipo de ventas. Trabajo remoto.', published_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864000000).toISOString(), source_name: 'Portal de empleo', source_code: 'infojobs', source_url: 'https://example.com/job', starred: false };
 
 test('student sees three profiles and decision facts without operational controls', async ({ page }) => {
   const requests: Record<string, unknown>[] = [];
@@ -211,7 +211,7 @@ test('la alumna marca «Ya he aplicado» y la oferta queda como aplicada', async
   await page.getByRole('button', { name: 'Ver oportunidad', exact: true }).click();
   await page.getByTestId('mark-applied').click();
   await expect.poll(() => posted.length).toBe(1);
-  expect(posted[0]).toMatchObject({ offer_id: offer.id, applied: true, title: offer.original_title, company: offer.company, url: offer.source_url });
+  expect(posted[0]).toMatchObject({ offer_id: offer.id, applied: true, title: offer.original_title, company: offer.company, url: offer.source_url, source: 'infojobs' });
   await expect(page.getByTestId('applied-state')).toContainText('Aplicada');
   await expect(page.getByTestId('mark-applied')).toHaveCount(0);
   await page.keyboard.press('Escape');

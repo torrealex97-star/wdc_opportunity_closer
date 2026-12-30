@@ -486,6 +486,13 @@ await step('candidaturas asistidas: formulario base, borrador, copia, seguimient
   assert.equal((await call('/api/student/applications', B)).json.applications.length, 0);
   assert.equal((await call('/api/student/applications', { ...B, method: 'PATCH', body: { id: app.id, status: 'discarded' } })).status, 404);
   assert.equal((await call(`/api/student/applications?id=${app.id}`, { ...B, method: 'DELETE' })).status, 404); assert.equal(state.applications.length, 1);
+  // Oferta del motor marcada como aplicada: guarda su fuente y el Resumen y el marcador por fuente la cruzan.
+  const motor = await call('/api/student/applications', { ...A, method: 'POST', body: { offer_id: 'job-motor-1', applied: true, title: 'Closer del motor', company: 'Motor Co', url: 'https://motor.example/job/1', source: 'himalayas' } });
+  assert.equal(motor.status, 201); assert.equal(motor.json.application.offer_source, 'himalayas');
+  const ins = await call('/api/admin/insights'); assert.equal(ins.status, 200);
+  assert.ok(ins.json.apps.some(a => a.s === 'himalayas' && a.st === 'applied'), 'Resumen: la oferta del motor cuenta por su fuente guardada');
+  const sc = await call('/api/admin/source-scorecard'); assert.equal(sc.status, 200, JSON.stringify(sc.json));
+  assert.equal(sc.json.rows.find(row => row.source === 'himalayas')?.sent, 1, 'marcador por fuente: cuenta la oferta del motor');
   assert.equal((await call('/api/student/application-profile', B)).json.profile, null);
   // Guardadas: cada alumna las suyas, repetir no duplica, sin sesión no se leen y lo mal formado se rechaza
   const save = (who, body) => call('/api/student/saved', { ...who, method: 'PATCH', body });

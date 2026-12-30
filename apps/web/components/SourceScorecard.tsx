@@ -108,17 +108,19 @@ export default function SourceScorecard({ onSessionLost, go }: { onSessionLost: 
           <Segment label="Comparar por" options={[['s', 'Fuente'], ...(Object.keys(DIMS) as DimKey[]).map(key => [key, DIMS[key].name] as [DimKey, string])] as Array<[CompareKey, string]>} value={by} onChange={value => { setBy(value); setPicked(''); setOpen(false); }} />
           <Legend items={['Entrevista', 'Respuesta', 'Sin respuesta']} /></div>
         <div className="pn-table"><table data-testid="scorecard-table">
-          <caption className="sr-only">Ofertas vivas y resultado de las candidaturas del periodo</caption>
+          <caption className="sr-only">Ofertas vivas externas y resultado de las candidaturas del periodo</caption>
           <thead><tr><th scope="col">{by === 's' ? 'Fuente' : DIMS[by].name}</th><th scope="col">Vivas</th><th scope="col" className="is-left">Qué pasó</th><th scope="col">Entrevistas</th><th scope="col" className="is-extra">Respuestas</th><th scope="col" className="is-extra">Ofertas recibidas</th>{by === 's' && <><th scope="col" className="is-extra">Gasto</th><th scope="col" className="is-extra">Coste por entrevista</th></>}</tr></thead>
           <tbody>{enough.map(line)}
             {few.length > 0 && <tr className="is-label"><td colSpan={cols}><strong>Pocos datos para decidir</strong> · menos de {MIN_SENDS_TO_COMPARE} candidaturas</td></tr>}
             {few.map(line)}
             {!view.groups.length && <tr className="is-label"><td colSpan={cols}><Note>{busy ? 'Leyendo…' : error ? 'No se pudo leer' : 'Nada con estos filtros'}</Note></td></tr>}</tbody></table></div>
+        {by === 's' && <p className="pn-hint" data-testid="scorecard-source-note">Cada candidatura cuenta por la fuente guardada al marcarla, también en ofertas del motor. Si falta, se busca en la oferta externa. «Vivas» cuenta anuncios del catálogo externo.</p>}
       </div>
       <aside className={open ? 'pn-detail is-open' : 'pn-detail'} aria-label="Detalle" data-testid="scorecard-detail">{group && <>
         <div className="pn-detail-head"><button type="button" className="pn-back" onClick={() => setOpen(false)}><ArrowLeft size={18} aria-hidden="true" /> Volver</button>
           <h2>{nameOf(group.key)}</h2><p className="pn-sub">{group.sent >= MIN_SENDS_TO_COMPARE ? 'Hay datos suficientes para decidir.' : `Faltan ${MIN_SENDS_TO_COMPARE - group.sent} candidaturas para sacar conclusiones.`}</p></div>
         <section><h3>Recorrido</h3><Rows rows={steps(group)} empty={group.live ? `Nadie ha aplicado en este periodo a sus ${int(group.live)} ofertas vivas` : 'Sin candidaturas en este periodo'} /></section>
+        {by === 's' && group.key !== DELETED && group.sent > 0 && group.live === 0 && <p className="pn-hint">Esta fuente tiene candidaturas por la fuente guardada al marcarlas; sus ofertas vivas no están en el catálogo externo.</p>}
         {group.sent > 0 && <section><h3>Qué pasó con el resto</h3><Rows rows={[{ key: 'a', label: 'Sin respuesta', value: group.silent }, { key: 'b', label: 'Dijeron que no', value: group.rejected }, { key: 'c', label: 'En conversación', value: group.talking }]} empty="Todas han llegado a entrevista" /></section>}
         {(by === 'r' ? ['m', 'p'] as const : by === 'm' ? ['r', 'p'] as const : ['r', 'm'] as const).map(key => <section key={key}><h3>Sus vivas por {DIMS[key].name.toLowerCase()}</h3>
           <Rows rows={countBy(view.offers.filter(row => row.live && String(row[by]) === group.key), row => row[key] ?? '').map(([id, value]) => ({ key: id, label: dimLabel(key, id), value }))} picked={filters[key]} onPick={id => setFilters(old => toggle(old, key, id))} empty="Ninguna oferta viva ahora" /></section>)}

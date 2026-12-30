@@ -68,6 +68,7 @@ await step('Resumen: seis cifras, cuatro acciones, filtros que recalculan y nada
   assert.match(await page.getByTestId('kpi-sent').innerText(), /Ayer: \d/, 'con «Hoy» se compara con ayer');
   await page.getByRole('button', { name: '30 días', exact: true }).click();
   for (const id of ['kpi-exceptions', 'summary-money', 'kpi-failed']) await page.getByTestId(id).waitFor();
+  assert.match(await page.getByTestId('summary-applications-note').innerText(), /fuente guardada al marcarla, también las del motor/);
   // Lo movido ya no compite con la decisión del día.
   for (const id of ['kpi-visible', 'kpi-drafts', 'command-center', 'mission', 'source-control']) {
     assert.equal(await page.getByTestId(id).count(), 0, `${id} ya no vive en el Resumen`);
@@ -983,7 +984,9 @@ await step('Resultados por fuente: cifras, comparación, detalle con Escape y ga
   Object.assign(offer, { editorial_status: 'approved', source: 'jooble', market: 'ES', pay_model: 'mixto', remote: true });
   state.applications ??= []; const saved = [...state.applications];
   const app = (n, status) => ({ id: `ins-${n}`, org_id: 'cloud-wdc', user_id: `u-${n % 2}`, offer_ref: `ext-${offer.id}`, status, applied_at: new Date(Date.now() - n * 864e5).toISOString(), created_at: new Date().toISOString() });
-  state.applications.push(app(1, 'applied'), app(2, 'interview'), app(3, 'responded'));
+  // Oferta del motor: no está en external_offers y su fuente solo existe en la candidatura.
+  const engine = { id: 'ins-engine', org_id: 'cloud-wdc', user_id: 'u-9', offer_ref: 'job-motor-1', offer_source: 'himalayas', status: 'applied', applied_at: new Date().toISOString(), created_at: new Date().toISOString() };
+  state.applications.push(app(1, 'applied'), app(2, 'interview'), app(3, 'responded'), engine);
   const failures = []; const onError = e => failures.push(String(e)); page.on('pageerror', onError);
   try {
     await openTab(page, 'scorecard'); await page.getByRole('heading', { name: 'Resultados por fuente' }).waitFor();
@@ -991,9 +994,18 @@ await step('Resultados por fuente: cifras, comparación, detalle con Escape y ga
     const row = page.getByTestId('scorecard-table').locator('tbody tr', { hasText: 'Jooble' });
     await row.getByText('de 3').waitFor();
     assert.match(squash(await row.innerText()), /Jooble Gratis \d+ 1 de 3 2 0 — —/, squash(await row.innerText()));
+    const engineRow = page.getByTestId('scorecard-table').locator('tbody tr', { hasText: 'Himalayas' });
+    await engineRow.getByText('de 1').waitFor();
+    assert.match(squash(await engineRow.innerText()), /Himalayas Gratis 0 0 de 1 0 0 — —/, 'la oferta del motor cuenta por la fuente guardada al marcarla');
+    assert.match(await page.getByTestId('scorecard-source-note').innerText(), /fuente guardada al marcarla, también en ofertas del motor/);
+    const insights = await page.evaluate(() => fetch('/api/admin/insights').then(r => r.json()));
+    assert.ok(insights.apps.some(a => a.s === 'himalayas' && a.st === 'applied'), 'el Resumen lee la fuente guardada de la oferta del motor');
     await page.getByText(/Pocos datos para decidir/).waitFor();
     await row.getByRole('button').click();
     assert.match(squash(await page.getByTestId('scorecard-detail').innerText()), /Jooble Faltan 27 candidaturas/);
+    await engineRow.getByRole('button').click();
+    assert.match(squash(await page.getByTestId('scorecard-detail').innerText()), /Himalayas Faltan 29 candidaturas[\s\S]*Esta fuente tiene candidaturas por la fuente guardada/);
+    await row.getByRole('button').click();
     await page.getByRole('group', { name: 'Comparar por' }).getByRole('button', { name: 'Mercado' }).click();
     await page.getByTestId('scorecard-table').locator('tbody tr', { hasText: 'España' }).getByText('de 3').waitFor();
     await page.getByLabel('Puesto', { exact: true }).selectOption('closer');
