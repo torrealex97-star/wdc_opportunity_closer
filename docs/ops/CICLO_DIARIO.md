@@ -2,6 +2,150 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-30 · ciclo diario automático (run-6b63ed94-2545-403f-b4f0-66f20b3a748c)
+
+- **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).
+- **% de fuentes gratuitas dando ofertas: — (24/30)** · N=30 activas · 29/30 medidas · `cumple: false` · ventana 7 días 29/30 = 96,7 %.
+- **Pasada:** `run-6b63ed94-2545-403f-b4f0-66f20b3a748c` · 2026-12-30T14:52:25.900+00:00 · completa: no · recogida: no lanzada (pasada reciente (0.5 h ≤ 6 h)).
+- **Gratuitas que antes no daban y ahora sí:** **2** (freelancer-closer 0→6, jobicy-marketing 0→15). Frente a la línea base `run-363d9b37` (27/30): **1** (freelancer-closer) recuperadas.
+- **Fuentes a cero:** `himalayas-closer`, `jobgether`, `weworkremotely`, `remoteok`, `ats-ashby-pennylane`.
+  - `himalayas-closer`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `jobgether`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `weworkremotely`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `remoteok`: Cero real verificado: `tags=sales` da 99 fichas y 0 cualificadas; probados `spanish`, `latam`, `spain`, `europe`, `bilingual`, `customer-support`, `support`, `marketing` sin resultado útil. Acción: se mantiene medida en el denominador y no se retira; no hay filtro útil que aplicar (NO_DEMAND documentado en REGISTRO_FUENTES.md).
+  - `ats-ashby-pennylane`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+- **Sin medir:** `remotojob` (ningún término respondió (ventas: The operation was aborted due to timeout) · segunda vuelta intentada).
+- **Dictamen:** **NO cumple**.
+- **FALLO:** cobertura: cobertura INCOMPLETA: sin medir 1 de 30 — remotojob (ningún término respondió (ventas: The operation was aborted due to timeout) · segunda vuelta intentada). Sin cobertura completa NO se calcula la tasa: la acción es medir esas fuentes | umbral: sin tasa todavía: 24/30 gratuitas dando y 1 sin medir — la tasa exige el catálogo entero. Acción: job en rojo y diagnóstico de las fuentes a cero/sin medir en el siguiente ciclo; no se baja el listón ni se retiran fuentes del denominador.
+
+| Fuente | Cualificadas | Revisadas |
+|---|---|---|
+| freehire | 234 | 290 |
+| freehire-latam-closer | 174 | 300 |
+| freehire-closer | 148 | 246 |
+| jobtoday-asesor-de-ventas | 46 | 47 |
+| jobtoday-comercial | 41 | 47 |
+| jobtoday-ventas | 32 | 47 |
+| jobtoday-remoto | 28 | 34 |
+| jobtoday-presencial-ciudades | 27 | 41 |
+| jobtoday-inmediato-ventas | 24 | 29 |
+| jobtoday-vendedor | 24 | 58 |
+| jobtoday-comercial-telefonico | 21 | 35 |
+| jobtoday-ventas-presencial | 19 | 27 |
+| jobtoday-agente-comercial | 17 | 32 |
+| freehire-latam | 15 | 97 |
+| jobicy-marketing | 15 | 17 |
+| jobtoday-telemarketing | 14 | 31 |
+| smartrecruiters | 10 | 10 |
+| jobtoday | 9 | 16 |
+| freelancer-closer | 6 | 8 |
+| getonbrd | 6 | 53 |
+| workable-latam | 4 | 26 |
+| jobtoday-closer-ciudades | 3 | 10 |
+| workable-es | 3 | 35 |
+| ats-greenhouse-cabify | 2 | 6 |
+| ats-ashby-pennylane | 0 | 23 |
+| himalayas-closer | 0 | 51 |
+| jobgether | 0 | 183 |
+| remoteok | 0 | 63 |
+| weworkremotely | 0 | 54 |
+| remotojob | — | — |
+
+## 2026-12-29 · ciclo diario automático (run-01e7a234-2e32-4263-96c2-9a475bf670aa)
+
+- **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).
+- **% de fuentes gratuitas dando ofertas: 86,7 % (26/30)** · N=30 activas · 30/30 medidas · `cumple: true` · ventana 7 días 29/30 = 96,7 %.
+- **Pasada:** `run-01e7a234-2e32-4263-96c2-9a475bf670aa` · 2026-12-29T14:53:12.667+00:00 · completa: sí · recogida: no lanzada (pasada reciente (1.0 h ≤ 6 h)).
+- **Gratuitas que antes no daban y ahora sí:** **3** (freelancer-closer 0→6, remotojob 0→1, jobicy-marketing 0→15). Frente a la línea base `run-363d9b37` (27/30): **2** (freelancer-closer, remotojob) recuperadas.
+- **Fuentes a cero:** `workable-latam`, `weworkremotely`, `remoteok`, `ats-ashby-pennylane`.
+  - `workable-latam`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `weworkremotely`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `remoteok`: Cero real verificado: `tags=sales` da 99 fichas y 0 cualificadas; probados `spanish`, `latam`, `spain`, `europe`, `bilingual`, `customer-support`, `support`, `marketing` sin resultado útil. Acción: se mantiene medida en el denominador y no se retira; no hay filtro útil que aplicar (NO_DEMAND documentado en REGISTRO_FUENTES.md).
+  - `ats-ashby-pennylane`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+- **Sin medir:** ninguna.
+- **Dictamen:** cumple.
+
+| Fuente | Cualificadas | Revisadas |
+|---|---|---|
+| freehire | 220 | 294 |
+| freehire-closer | 66 | 133 |
+| freehire-latam-closer | 64 | 109 |
+| jobtoday-asesor-de-ventas | 46 | 47 |
+| freehire-latam | 44 | 99 |
+| jobtoday-comercial | 41 | 47 |
+| jobtoday-ventas | 32 | 47 |
+| jobtoday-vendedor | 29 | 73 |
+| jobtoday-inmediato-ventas | 28 | 33 |
+| jobtoday-presencial-ciudades | 28 | 44 |
+| jobtoday-remoto | 25 | 35 |
+| jobtoday-agente-comercial | 24 | 39 |
+| jobtoday-comercial-telefonico | 21 | 35 |
+| jobtoday-ventas-presencial | 19 | 28 |
+| jobicy-marketing | 15 | 17 |
+| jobtoday-telemarketing | 10 | 23 |
+| smartrecruiters | 10 | 10 |
+| himalayas-closer | 7 | 60 |
+| jobtoday | 7 | 16 |
+| freelancer-closer | 6 | 12 |
+| getonbrd | 6 | 55 |
+| jobtoday-closer-ciudades | 4 | 9 |
+| workable-es | 3 | 35 |
+| ats-greenhouse-cabify | 2 | 6 |
+| jobgether | 2 | 187 |
+| remotojob | 1 | 3 |
+| ats-ashby-pennylane | 0 | 23 |
+| remoteok | 0 | 62 |
+| weworkremotely | 0 | 55 |
+| workable-latam | 0 | 42 |
+
+## 2026-12-28 · ciclo diario automático (run-f84b7710-3f66-4c3c-b245-2c36fff6ae10)
+
+- **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).
+- **% de fuentes gratuitas dando ofertas: 83,3 % (25/30)** · N=30 activas · 30/30 medidas · `cumple: true` · ventana 7 días 29/30 = 96,7 %.
+- **Pasada:** `run-f84b7710-3f66-4c3c-b245-2c36fff6ae10` · 2026-12-28T15:48:13.301+00:00 · completa: sí · recogida: no lanzada (pasada reciente (2.2 h ≤ 6 h)).
+- **Gratuitas que antes no daban y ahora sí:** **2** (freelancer-closer 0→7, jobicy-marketing 0→13). Frente a la línea base `run-363d9b37` (27/30): **1** (freelancer-closer) recuperadas.
+- **Fuentes a cero:** `workable-es`, `remotojob`, `weworkremotely`, `remoteok`, `ats-ashby-pennylane`.
+  - `workable-es`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `remotojob`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `weworkremotely`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `remoteok`: Cero real verificado: `tags=sales` da 99 fichas y 0 cualificadas; probados `spanish`, `latam`, `spain`, `europe`, `bilingual`, `customer-support`, `support`, `marketing` sin resultado útil. Acción: se mantiene medida en el denominador y no se retira; no hay filtro útil que aplicar (NO_DEMAND documentado en REGISTRO_FUENTES.md).
+  - `ats-ashby-pennylane`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+- **Sin medir:** ninguna.
+- **Dictamen:** cumple.
+
+| Fuente | Cualificadas | Revisadas |
+|---|---|---|
+| freehire | 139 | 284 |
+| freehire-closer | 101 | 200 |
+| freehire-latam-closer | 67 | 169 |
+| jobtoday-asesor-de-ventas | 46 | 47 |
+| jobtoday-comercial | 40 | 46 |
+| freehire-latam | 38 | 96 |
+| jobtoday-ventas | 31 | 46 |
+| jobtoday-inmediato-ventas | 27 | 32 |
+| jobtoday-presencial-ciudades | 27 | 44 |
+| jobtoday-vendedor | 26 | 73 |
+| jobtoday-comercial-telefonico | 20 | 34 |
+| jobtoday-remoto | 19 | 28 |
+| jobtoday-ventas-presencial | 19 | 28 |
+| jobtoday-agente-comercial | 16 | 31 |
+| jobicy-marketing | 13 | 15 |
+| jobtoday-telemarketing | 10 | 23 |
+| smartrecruiters | 10 | 10 |
+| freelancer-closer | 7 | 13 |
+| getonbrd | 7 | 58 |
+| jobtoday | 7 | 13 |
+| jobgether | 5 | 187 |
+| himalayas-closer | 4 | 71 |
+| jobtoday-closer-ciudades | 3 | 9 |
+| ats-greenhouse-cabify | 1 | 5 |
+| workable-latam | 1 | 57 |
+| ats-ashby-pennylane | 0 | 23 |
+| remoteok | 0 | 61 |
+| remotojob | 0 | 2 |
+| weworkremotely | 0 | 59 |
+| workable-es | 0 | 32 |
+
 ## 2026-12-27 · ciclo diario automático (run-1ed4a214-822f-4b37-b9b8-d19cc490855d)
 
 - **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).

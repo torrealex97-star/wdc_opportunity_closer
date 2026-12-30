@@ -16,6 +16,11 @@
 - **Comprobado** (*tested*): `npx tsc --noEmit -p apps/web` (exit=0), `tests/admin-auth/studentquery.mjs` en verde, `npm run design` y `node tests/orphan-refs.mjs` OK. `tests/browser/student.spec.ts` actualizado para afirmar que los filtros no existen y que un enlace viejo no filtra; no se ejecutó la prueba de navegador en esta sesión.
 - **Límites**: no se revisó visualmente la pantalla ni el diseño móvil tras quitar los grupos.
 
+## `closer-web` se ejecuta junto a la base de datos — 2026-12-28
+- **Cambio** (*inspected*): `placement.region = aws:eu-west-1` en `apps/web/wrangler.jsonc` (la región de Supabase). Sintaxis contrastada con la documentación de Placement de Cloudflare.
+- **Antes** (*verified*, analítica de Cloudflare, 7 días): 6.347 peticiones correctas, 0 errores, duración p50 34 ms y p99 4,0 s, CPU p50 21 ms.
+- **Sin verificar**: el efecto tras desplegar; repetir la medición el 2027-01-04. Marcha atrás: quitar la línea y volver a desplegar.
+
 ## Texto de las ofertas legible (títulos y salario) — 2026-12-28
 
 - **Petición del propietario**: los títulos y textos de las ofertas no pueden salir en mayúsculas, en inglés ni con texto sin sentido; hay que normalizarlo todo para que esté bien escrito (captura con cuatro tarjetas de alumnas).
