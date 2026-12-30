@@ -32,8 +32,9 @@ const source = name => readFileSync(new URL(name, component), 'utf8');
   assert.equal(q.market, 'ES');
   assert.equal(q.days, 7);
   assert.equal(q.include_bilingual, false, 'la casilla de la alumna se respeta');
-  assert.equal(q.modality, 'remote');
-  assert.equal(q.sales_motion, 'inbound');
+  // La alumna ya no ve estos filtros: un enlace viejo no debe restringir la búsqueda.
+  assert.equal(q.modality, 'any');
+  assert.equal(q.sales_motion, 'any');
   assert.equal(q.include_extra_roles, false, 'un enlace filtrado no enseña perfiles que su vista oculta');
 }
 

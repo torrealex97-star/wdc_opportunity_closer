@@ -23,8 +23,6 @@ export function studentQuery(overrides: Partial<StudentQuery> = {}): StudentQuer
 }
 
 const MARKETS = ['any', 'ES', 'EU', 'LATAM', 'US'] as const;
-const MODALITIES = ['any', 'remote', 'hybrid', 'onsite'] as const;
-const MOTIONS = ['any', 'outbound', 'inbound'] as const;
 const DAYS = [1, 3, 7, 10];
 
 // Los filtros de la URL de la alumna: se validan contra las opciones reales y se aplican sobre la definición
@@ -42,8 +40,9 @@ export function studentQueryFromParams(search: string): StudentQuery | null {
     market: use(params.get('market') ?? 'any', MARKETS) ?? 'any',
     days: DAYS.includes(days) ? days : 10,
     include_bilingual: params.get('bilingual') !== '0',
-    modality: use(params.get('modality') ?? 'any', MODALITIES) ?? 'any',
-    sales_motion: use(params.get('motion') ?? 'any', MOTIONS) ?? 'any',
+    // Modalidad y prospección ya no se ofrecen a la alumna: un enlace viejo no debe filtrar.
+    modality: 'any',
+    sales_motion: 'any',
   });
 }
 

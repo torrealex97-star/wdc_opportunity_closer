@@ -10,7 +10,7 @@ import { madridWeek } from '../lib/madridWeek';
 
 // «Aplicar» desde Oportunidades: si es alumna con sesión, la candidatura se anota sola al abrir el anuncio y, al volver, se le pregunta
 // si la envió. Sin sesión no pasa nada: el enlace funciona igual. La app nunca envía por ella.
-type App = { id: string; offer_title: string; offer_company: string | null; offer_url: string; status: AppStatus; cover_message: string | null; applied_at: string | null };
+type App = { id: string; offer_ref: string; offer_title: string; offer_company: string | null; offer_url: string; status: AppStatus; cover_message: string | null; applied_at: string | null };
 const send = async (method: string, body?: object) => {
   const r = await fetch('/api/student/applications', { method, headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: body && JSON.stringify(body), keepalive: method !== 'GET' });
   return r.ok ? await r.json() as { application?: App; applications?: App[]; copy?: CopyField[] } : null;
@@ -31,7 +31,7 @@ export function useApplyFollow() {
   return { track, app: open ? app : null, close: () => { setApp(null); setOpen(false); } };
 }
 
-export default function ApplyFollow({ app, onClose }: { app: App | null; onClose: () => void }) {
+export default function ApplyFollow({ app, onClose, onApplied }: { app: App | null; onClose: () => void; onApplied?: (app: { id: string; offer_ref: string; status: AppStatus; applied_at?: string | null }) => void }) {
   const box = useRef<HTMLDialogElement>(null); const [mine, setMine] = useState<{ apps: App[]; copy: CopyField[] } | null>(null);
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [sentId, setSentId] = useState('');
   const { celebration, celebrate, close } = useCelebration();
@@ -41,6 +41,8 @@ export default function ApplyFollow({ app, onClose }: { app: App | null; onClose
     const saved = await send('PATCH', { id: app.id, status }).catch(() => null); setBusy(false);
     if (!saved) return setError('No se pudo anotar. Inténtalo de nuevo.');
     if (status === 'applied') {
+      const updated = saved.application;
+      if (updated) onApplied?.({ id: updated.id, offer_ref: updated.offer_ref, status: updated.status, applied_at: updated.applied_at });
       // Los contadores salen de sus candidaturas; si no se han podido leer, no se inventan: se cierra sin cifra.
       const { day, monday } = madridWeek(), before = mine?.apps.filter(item => item.id !== app.id);
       if (before) { setSentId(app.id); celebrate({ total: before.filter(item => (SENT as readonly string[]).includes(item.status)).length + 1, week: before.filter(item => item.applied_at && day(item.applied_at) >= monday).length + 1, target: WEEK_GOAL }); }
