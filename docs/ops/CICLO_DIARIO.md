@@ -2,6 +2,55 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2026-12-30 · ciclo diario automático (run-6b63ed94-2545-403f-b4f0-66f20b3a748c)
+
+- **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).
+- **% de fuentes gratuitas dando ofertas: — (24/30)** · N=30 activas · 29/30 medidas · `cumple: false` · ventana 7 días 29/30 = 96,7 %.
+- **Pasada:** `run-6b63ed94-2545-403f-b4f0-66f20b3a748c` · 2026-12-30T14:52:25.900+00:00 · completa: no · recogida: no lanzada (pasada reciente (0.5 h ≤ 6 h)).
+- **Gratuitas que antes no daban y ahora sí:** **2** (freelancer-closer 0→6, jobicy-marketing 0→15). Frente a la línea base `run-363d9b37` (27/30): **1** (freelancer-closer) recuperadas.
+- **Fuentes a cero:** `himalayas-closer`, `jobgether`, `weworkremotely`, `remoteok`, `ats-ashby-pennylane`.
+  - `himalayas-closer`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `jobgether`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `weworkremotely`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `remoteok`: Cero real verificado: `tags=sales` da 99 fichas y 0 cualificadas; probados `spanish`, `latam`, `spain`, `europe`, `bilingual`, `customer-support`, `support`, `marketing` sin resultado útil. Acción: se mantiene medida en el denominador y no se retira; no hay filtro útil que aplicar (NO_DEMAND documentado en REGISTRO_FUENTES.md).
+  - `ats-ashby-pennylane`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+- **Sin medir:** `remotojob` (ningún término respondió (ventas: The operation was aborted due to timeout) · segunda vuelta intentada).
+- **Dictamen:** **NO cumple**.
+- **FALLO:** cobertura: cobertura INCOMPLETA: sin medir 1 de 30 — remotojob (ningún término respondió (ventas: The operation was aborted due to timeout) · segunda vuelta intentada). Sin cobertura completa NO se calcula la tasa: la acción es medir esas fuentes | umbral: sin tasa todavía: 24/30 gratuitas dando y 1 sin medir — la tasa exige el catálogo entero. Acción: job en rojo y diagnóstico de las fuentes a cero/sin medir en el siguiente ciclo; no se baja el listón ni se retiran fuentes del denominador.
+
+| Fuente | Cualificadas | Revisadas |
+|---|---|---|
+| freehire | 234 | 290 |
+| freehire-latam-closer | 174 | 300 |
+| freehire-closer | 148 | 246 |
+| jobtoday-asesor-de-ventas | 46 | 47 |
+| jobtoday-comercial | 41 | 47 |
+| jobtoday-ventas | 32 | 47 |
+| jobtoday-remoto | 28 | 34 |
+| jobtoday-presencial-ciudades | 27 | 41 |
+| jobtoday-inmediato-ventas | 24 | 29 |
+| jobtoday-vendedor | 24 | 58 |
+| jobtoday-comercial-telefonico | 21 | 35 |
+| jobtoday-ventas-presencial | 19 | 27 |
+| jobtoday-agente-comercial | 17 | 32 |
+| freehire-latam | 15 | 97 |
+| jobicy-marketing | 15 | 17 |
+| jobtoday-telemarketing | 14 | 31 |
+| smartrecruiters | 10 | 10 |
+| jobtoday | 9 | 16 |
+| freelancer-closer | 6 | 8 |
+| getonbrd | 6 | 53 |
+| workable-latam | 4 | 26 |
+| jobtoday-closer-ciudades | 3 | 10 |
+| workable-es | 3 | 35 |
+| ats-greenhouse-cabify | 2 | 6 |
+| ats-ashby-pennylane | 0 | 23 |
+| himalayas-closer | 0 | 51 |
+| jobgether | 0 | 183 |
+| remoteok | 0 | 63 |
+| weworkremotely | 0 | 54 |
+| remotojob | — | — |
+
 ## 2026-12-29 · ciclo diario automático (run-01e7a234-2e32-4263-96c2-9a475bf670aa)
 
 - **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).
