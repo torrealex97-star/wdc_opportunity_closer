@@ -62,6 +62,7 @@ export default function ProviderReturns({ items, onSessionLost }: { items: Array
               </tbody>
             </table>
           </div>
+          <p className="card-meta" data-testid="provider-source-note">Las candidaturas cuentan por la fuente guardada al marcarlas, también las del motor; si falta, se cruzan con la oferta externa.</p>
           {!providers.some(row => row.cost_usd !== null || row.sent > 0 || row.ingested !== null) && <p className="card-meta">Todavía no hay gasto ni candidaturas atribuibles a un proveedor: la tabla se llenará en cuanto el motor recoja con una API y una alumna envíe desde sus ofertas.</p>}
           {perf.truncated && <p className="inline-hint">Se leyó hasta el tope de candidaturas: el rendimiento es un mínimo, no el total.</p>}
           {perf.cost.error && <p className="inline-hint" role="alert">{perf.cost.error}</p>}

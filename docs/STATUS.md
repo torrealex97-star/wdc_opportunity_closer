@@ -1,3 +1,11 @@
+## Los paneles enseñan la fuente guardada de las ofertas del motor — 2026-12-30
+
+- **Petición del propietario**: que el marcador por fuente y el Resumen crucen también las ofertas del motor y que se actualicen los paneles, con prueba.
+- **Qué cambia** (*tested*, sin verificar en producción): la atribución por `offer_source` ya estaba en `main`; aquí se actualizan los paneles. «Resultados por fuente» añade una nota sobre la fuente guardada al marcar y avisa cuando una fuente tiene candidaturas del motor sin ofertas vivas en el catálogo externo; «Resumen» y «Qué rinde cada proveedor» explican que cada candidatura cuenta por esa fuente guardada. Detalle en `docs/diseno/cambios/20261230-fuente-paneles.md`.
+- **Pruebas nuevas** (*tested*): `tests/browser/student.spec.ts` comprueba que la oferta del motor envía `source_code` al marcar; `tests/admin-auth/ui.mjs` añade una candidatura del motor (`job-motor-1`, fuente `himalayas`) y comprueba su fila en el marcador, el aviso del detalle, la nota del Resumen y que `/api/admin/insights` la devuelve con su fuente; `tests/admin-auth/flow.mjs` marca una oferta del motor por la API y comprueba Resumen y marcador por fuente.
+- **Comprobado** (*tested*): `npx tsc --noEmit -p apps/web`, `npm run build`, `npm run design`, `node tests/orphan-refs.mjs`, `tests/source-scorecard.mjs`, `tests/admin-auth/insights.mjs`, `tests/admin-auth/applications-mark.mjs` y `tests/browser/student.spec.ts`.
+- **Límites**: no se miró con una sesión real de alumna ni contra Supabase real; «Vivas» sigue contando solo anuncios del catálogo externo. Una candidatura del motor sin `offer_source` sigue en «sin fuente localizable».
+
 ## La fuente de la oferta se guarda al marcar la candidatura — 2026-12-30
 
 - **Petición del propietario**: que las ofertas del motor cuenten por fuente en el Resumen y en el marcador por fuente, guardando la fuente al marcar la candidatura.

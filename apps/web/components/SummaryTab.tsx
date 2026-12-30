@@ -169,7 +169,8 @@ export default function SummaryTab({ go, onSessionLost, onRefresh }: { go: Go; o
           <p className="pn-center"><span className={reached ? 'status ok' : 'status bad'}>{closers === null ? (busy ? 'Leyendo…' : 'Sin datos') : reached ? 'Cumplido' : `Faltan ${TARGET_CLOSERS_ES - closers}`}</span></p>
           <p className="pn-sub pn-center">Lo que ve una alumna: últimos 10 días</p></Panel>
         <Panel title="De alta a oferta" legend={hasFilters(filters) ? <span className="pn-sub">Todas, sin filtrar</span> : undefined}>
-          {students ? <Rows empty="Todavía no hay alumnas dadas de alta" rows={[['total', 'Dadas de alta'], ['entered', 'Han entrado'], ['applied', 'Han aplicado'], ['interview', 'Con entrevista'], ['offer', 'Con oferta recibida']].map(([key, label]) => ({ key, label, value: students[key as keyof typeof students] }))} /> : <Note>{wait ? 'Leyendo…' : 'No se pudo leer'}</Note>}</Panel>
+          {students ? <Rows empty="Todavía no hay alumnas dadas de alta" rows={[['total', 'Dadas de alta'], ['entered', 'Han entrado'], ['applied', 'Han aplicado'], ['interview', 'Con entrevista'], ['offer', 'Con oferta recibida']].map(([key, label]) => ({ key, label, value: students[key as keyof typeof students] }))} /> : <Note>{wait ? 'Leyendo…' : 'No se pudo leer'}</Note>}
+          <p className="pn-sub" data-testid="summary-applications-note">Cada candidatura cuenta por la fuente guardada al marcarla, también las del motor.</p></Panel>
         <Panel title="Vivas por mercado">{liveBy('m')}</Panel>
         <Panel title="Vivas por cobro">{liveBy('p')}</Panel>
         <Panel title="Candidaturas por semana">
