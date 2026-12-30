@@ -52,6 +52,18 @@ assert.equal(totals.ingested, 1500);
 assert.equal(totals.sent, 6);
 assert.equal(totals.interviews, 2);
 
+// Fuente guardada al marcar la candidatura: cuenta también para ofertas del motor, que no están en external_offers.
+const engineApps = [
+  { offer_ref: 'job-1', status: 'applied', offer_source: 'himalayas' },
+  { offer_ref: 'job-2', status: 'interview', offer_source: 'himalayas' },
+  { offer_ref: 'job-3', status: 'applied', offer_source: 'Info Jobs!' },
+];
+const engine = new Map(scorecard(engineApps, new Map(), new Map([['himalayas', 100]])).map(row => [row.source, row]));
+assert.equal(engine.get('himalayas').sent, 2);
+assert.equal(engine.get('himalayas').interviews, 1);
+assert.equal(engine.get('himalayas').per_1000.interviews, 10, '1 entrevista entre 100 anuncios vivos');
+assert.equal(engine.get('sin fuente localizable').sent, 1, 'una fuente con formato no válido no se inventa');
+
 // ── Coste ya registrado: solo lo que consta, con «—» cuando falta ──────────────────────────────
 const costs = { usdBySource: new Map([['jobtoday', 0.5], ['infojobs', 0.1], ['solo-coste', 1]]), partial: new Set(['infojobs']), eurPerUsd: 0.8 };
 const paid = scorecard(apps, sources, ingested, costs);

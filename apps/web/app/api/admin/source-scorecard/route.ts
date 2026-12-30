@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
   const [applications, stats, actorsResponse, runs, notes, fx, shared] = await Promise.all([
     // `created_at` (preparada) y `applied_at` (enviada) sostienen el embudo; sin ellos no se puede separar
     // «enviada alguna vez» de «enviada ahora».
-    pagedRest<AppStatusLite>(`student_applications?org_id=eq.${ORG}&select=offer_ref,status,created_at,applied_at`, 'id.asc'),
+    pagedRest<AppStatusLite>(`student_applications?org_id=eq.${ORG}&select=offer_ref,status,created_at,applied_at,offer_source`, 'id.asc'),
     statsBySource(),
     serviceRest(`apify_actors?org_id=eq.${ORG}&select=id,source`).catch(() => null),
     pagedRest<RunLite>(`apify_runs?org_id=eq.${ORG}&select=actor_id,cost_usd,status`, 'id.asc').catch(() => null),

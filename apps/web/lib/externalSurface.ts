@@ -144,7 +144,7 @@ export function toOpportunity(o: ExternalOffer, role: RoleFamily) {
     modality: declaredModality(o), sales_motion: salesMotionOf(`${o.title ?? ''} ${o.description ?? ''}`),
     location: o.location || 'Ubicación no indicada', language: 'Anuncio en español', experience: 'Experiencia no indicada', schedule: declared(o.raw).schedule ?? 'Jornada no indicada', contract: declared(o.raw).contract ?? 'Contrato no indicado',
     description: o.description || 'Consulta el anuncio original para ver las condiciones completas.',
-    published_at: o.posted_at, expires_at: o.expires_at, source_name: sourceName, source_url: o.url, also_seen: alsoSeen, starred: false, excellence_rank: null, is_selected: false,
+    published_at: o.posted_at, expires_at: o.expires_at, source_name: sourceName, source_code: o.source, source_url: o.url, also_seen: alsoSeen, starred: false, excellence_rank: null, is_selected: false,
     caution: cautionOf(o),
   };
 }

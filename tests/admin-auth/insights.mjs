@@ -42,6 +42,7 @@ const tables = {
   student_applications: [
     { user_id: 'usuario-a', offer_ref: `ext-${id}`, status: 'interview', applied_at: '2026-12-22T10:00:00Z' },
     { user_id: 'usuario-a', offer_ref: `ext-${gone}`, status: 'applied', applied_at: '2026-12-23T10:00:00Z' },
+    { user_id: 'usuario-a', offer_ref: 'job-eng-1', offer_source: 'himalayas', status: 'applied', applied_at: '2026-12-24T10:00:00Z' },
     { user_id: 'usuario-b', offer_ref: `ext-${id}`, status: 'draft', applied_at: null }],
   students: [
     { id: '1', email: 'ana@ejemplo.test', user_id: 'usuario-a', status: 'active' }, { id: '2', email: 'bea@ejemplo.test', user_id: 'usuario-b', status: 'active' },
@@ -54,7 +55,7 @@ globalThis.fetch = async input => {
 };
 const data = await loadInsights(now);
 assert.deepEqual(data.students, { total: 3, entered: 2, applied: 1, interview: 1, offer: 0 }, 'las pausadas no cuentan y un borrador no es aplicar');
-assert.deepEqual(data.apps.map(a => [a.s, a.u, a.st]), [['jooble', 0, 'interview'], [null, 0, 'applied']]);
+assert.deepEqual(data.apps.map(a => [a.s, a.u, a.st]), [['jooble', 0, 'interview'], [null, 0, 'applied'], ['himalayas', 0, 'applied']], 'la oferta del motor cuenta por la fuente guardada al marcarla');
 assert.deepEqual([data.offers.length, data.offers[0].p, data.offers[0].w, data.offers[0].live], [1, 'mixto', I.NONE, true]);
 assert.doesNotMatch(JSON.stringify(data), /ejemplo\.test|usuario-|11111111/, 'no sale ningún dato personal ni identificador');
 fail = 'student_applications';

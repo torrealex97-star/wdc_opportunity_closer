@@ -128,7 +128,7 @@ export default function StudentOpportunities({ hosted = false, preview = false }
   async function markApplication(offer: Offer) {
     setMarking(offer.id); setMarkError('');
     try {
-      const response = await fetch('/api/student/applications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ offer_id: offer.id, applied: true, title: offer.original_title, company: offer.company, url: applyTo(offer) }) });
+      const response = await fetch('/api/student/applications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ offer_id: offer.id, applied: true, title: offer.original_title, company: offer.company, url: applyTo(offer), source: offer.source_code ?? null }) });
       const data = await response.json().catch(() => null) as { application?: StudentApplication; detail?: string } | null;
       if (!response.ok || !data?.application) {
         setMarkError(response.status === 401 ? 'Entra en tu espacio de alumna para marcar tus candidaturas.' : data?.detail ?? 'No se pudo marcar la candidatura. Inténtalo de nuevo.');

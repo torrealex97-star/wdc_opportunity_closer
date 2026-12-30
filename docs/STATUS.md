@@ -1,3 +1,11 @@
+## La fuente de la oferta se guarda al marcar la candidatura — 2026-12-30
+
+- **Petición del propietario**: que las ofertas del motor cuenten por fuente en el Resumen y en el marcador por fuente, guardando la fuente al marcar la candidatura.
+- **Qué cambia** (*tested*, sin verificar en producción): al pulsar «Ya he aplicado», la vista envía el `source_code` de la oferta (motor o externa) y `markApplied` lo guarda en `student_applications.offer_source`; si la fila ya existía sin fuente, la completa sin cambiar estado ni fecha. El marcador por fuente y `loadInsights` usan primero esa fuente guardada y, si falta, siguen cruzando `external_offers` como antes. Las ofertas externas también guardan su `source` al preparar o marcar.
+- **Migración aplicada** (*verified*, Supabase `jzchuizybyubtkownhlw`, 2026-12-30): `20261230_student_application_source.sql` añade `offer_source text` con CHECK de código de fuente; `tests/db/student_application_source.sql` pasó en transacción con ROLLBACK. Asesores de seguridad sin avisos nuevos; la columna queda en `null` en las 18 filas históricas (0 del motor).
+- **Comprobado** (*tested*): `npx tsc --noEmit -p apps/web`, `npm run design`, `node tests/orphan-refs.mjs`, `applications-mark.mjs` 9/9, `source-scorecard.mjs`, `insights.mjs` y `applications-paging.mjs`.
+- **Límites**: las candidaturas del motor antiguas sin `offer_source` siguen en «sin fuente localizable»; no se probó con una sesión real de alumna ni se miró el Resumen en pantalla.
+
 ## La alumna marca «Ya he aplicado» y queda en su seguimiento y en el panel — 2026-12-30
 
 - **Petición del propietario**: en la ficha de la oferta había «Aplicar en…» y «Guardar oportunidad», pero no una forma visible de marcar que la alumna ya aplicó; hay que poder marcarlo y que se siga desde ahí en los paneles.
