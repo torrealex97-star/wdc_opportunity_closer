@@ -61,14 +61,14 @@ type Match = { opportunity: Offer & { also_seen?: string[] }; score: number; rea
 function Matches({ refreshKey, onPrepared, onLost }: { refreshKey: number; onPrepared: () => void; onLost: () => void }) {
   const [all, setAll] = useState(false);
   const [msg, setMsg] = useState(''); const [busyId, setBusyId] = useState('');
-  async function prepare(id: string) { setBusyId(id); setMsg(''); try { const r = await api<{ created: boolean }>('applications', { method: 'POST', body: JSON.stringify({ offer_id: id }) }); setMsg(r.created ? 'Candidatura preparada: la tienes arriba, en «Tus candidaturas».' : 'Ya tenías esta candidatura preparada: está arriba.'); onPrepared(); } catch (e) { const err = e as Error & { status?: number }; if (err.status === 401 || err.status === 403) onLost(); setMsg(err.message); } finally { setBusyId(''); } }
+  async function prepare(offer: Offer) { setBusyId(offer.id); setMsg(''); try { const r = await api<{ created: boolean }>('applications', { method: 'POST', body: JSON.stringify({ offer_id: offer.id, title: offer.original_title, company: offer.company, url: offer.source_url, source: offer.source_code ?? null }) }); setMsg(r.created ? 'Candidatura preparada: la tienes arriba, en «Tus candidaturas».' : 'Ya tenías esta candidatura preparada: está arriba.'); onPrepared(); } catch (e) { const err = e as Error & { status?: number }; if (err.status === 401 || err.status === 403) onLost(); setMsg(err.message); } finally { setBusyId(''); } }
   const [data, setData] = useState<{ ready: boolean; hint?: string; matches: Match[] } | null>(null);
   useEffect(() => { api<{ ready: boolean; hint?: string; matches: Match[] }>('matches').then(setData).catch(() => setData({ ready: false, hint: 'No se pudieron cargar tus ofertas ahora mismo.', matches: [] })); }, [refreshKey]);
   if (!data) return <p className="muted"><LoaderCircle size={14} className="spin" /> Buscando ofertas para ti…</p>;
   const shown = all ? data.matches : data.matches.slice(0, 4);
   return <section aria-label="Ofertas para ti" data-testid="matches">
     {!data.ready ? <p className="card-meta">{data.hint}</p> : !data.matches.length ? <p className="card-meta">Hoy no hay ofertas aprobadas que encajen con tu perfil. Vuelve mañana o añade otro puesto en «Tu perfil».</p>
-      : <><div className="opportunity-grid">{shown.map(m => { const { caution, ...offer } = m.opportunity; return <OfferCard key={offer.id} offer={offer} compact openLabel={busyId === offer.id ? 'Preparando…' : 'Preparar candidatura'} onOpen={() => { if (!busyId) void prepare(offer.id); }}>
+      : <><div className="opportunity-grid">{shown.map(m => { const { caution, ...offer } = m.opportunity; return <OfferCard key={offer.id} offer={offer} compact openLabel={busyId === offer.id ? 'Preparando…' : 'Preparar candidatura'} onOpen={() => { if (!busyId) void prepare(offer); }}>
         <div className="mt-why">
           {!!m.reasons.length && <p><strong>Encaja contigo:</strong> {m.reasons.join(' · ')}</p>}
           {!!m.unknowns.length && <p>No sabemos: {m.unknowns.join(' · ')}</p>}

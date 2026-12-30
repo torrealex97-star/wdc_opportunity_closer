@@ -12,6 +12,8 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   const q = Object.fromEntries(url.searchParams);
   const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+  if (url.pathname === '/rest/v1/student_profiles') return send(200, [{ full_name: 'Ana Pérez', city: 'Madrid', target_roles: ['closer'], languages: ['es'], availability: null, video_url: null, consent_at: '2026-12-01T00:00:00Z', consent_version: 1 }]);
+  if (url.pathname === '/rest/v1/student_application_profiles') return send(200, []);
   if (url.pathname !== '/rest/v1/student_applications') return send(404, { message: 'no' });
   const eqv = k => q[k]?.startsWith('eq.') ? decodeURIComponent(q[k].slice(3)) : null;
   if (req.method === 'GET') {
@@ -47,7 +49,7 @@ process.env.SUPABASE_URL = 'http://127.0.0.1:8798';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-key';
 process.env.SUPABASE_PUBLISHABLE_KEY = 'anon';
 
-const { markApplied } = await import('../../apps/web/lib/applications.ts');
+const { markApplied, prepareApplication } = await import('../../apps/web/lib/applications.ts');
 const results = [];
 const step = async (name, fn) => { try { await fn(); results.push(['PASS', name]); } catch (e) { results.push(['FAIL', name, e.message.split('\n')[0]]); } };
 
@@ -132,6 +134,47 @@ await step('si no se pueden leer sus candidaturas, devuelve error y no inventa',
   failList = false;
   assert.equal(out.ok, false);
   assert.equal(out.status, 503);
+});
+
+await step('preparar candidatura de una oferta del motor crea un borrador con su fuente, su enlace y su mensaje', async () => {
+  const before = inserts;
+  const out = await prepareApplication(USER, { id: 'job-prep', title: 'Setter del motor', company: 'Motor Co', url: 'https://motor.example/job/2', source: 'himalayas' });
+  assert.equal(out.ok, true);
+  assert.equal(out.created, true);
+  assert.equal(out.application.status, 'draft');
+  assert.equal(out.application.offer_ref, 'job-prep');
+  assert.equal(out.application.offer_title, 'Setter del motor');
+  assert.equal(out.application.offer_company, 'Motor Co');
+  assert.equal(out.application.offer_url, 'https://motor.example/job/2');
+  assert.equal(out.application.offer_source, 'himalayas');
+  assert.match(out.application.cover_message, /Hola, equipo de Motor Co/);
+  assert.match(out.application.cover_message, /Setter del motor/);
+  assert.equal(inserts, before + 1);
+  const again = await prepareApplication(USER, { id: 'job-prep', title: 'Otro', company: 'Otro', url: 'https://motor.example/otro', source: 'infojobs' });
+  assert.equal(again.ok, true);
+  assert.equal(again.created, false);
+  assert.equal(again.application.id, out.application.id);
+  assert.equal(rows.filter(r => r.offer_ref === 'job-prep').length, 1);
+});
+
+await step('preparar una oferta del motor sin enlace válido o con id raro no guarda nada', async () => {
+  const before = inserts;
+  const badUrl = await prepareApplication(USER, { id: 'job-prep-bad', title: 'Closer', company: 'Acme', url: 'javascript:alert(1)' });
+  assert.equal(badUrl.ok, false);
+  assert.equal(badUrl.status, 422);
+  const badId = await prepareApplication(USER, { id: 'id con espacio', title: 'Closer', company: 'Acme', url: 'https://acme.example/oferta' });
+  assert.equal(badId.ok, false);
+  assert.equal(badId.status, 422);
+  const badExt = await prepareApplication(USER, { id: 'ext-no-es-uuid', title: 'Closer', url: 'https://acme.example/oferta' });
+  assert.equal(badExt.ok, false);
+  assert.equal(badExt.status, 422);
+  assert.equal(inserts, before);
+});
+
+await step('una oferta del motor sin fuente guardada sigue siendo válida', async () => {
+  const out = await prepareApplication(USER, { id: 'job-prep-nosource', title: 'Closer', company: 'Sin fuente', url: 'https://acme.example/oferta', source: 'no vale!' });
+  assert.equal(out.ok, true);
+  assert.equal(out.application.offer_source, null);
 });
 
 server.close();

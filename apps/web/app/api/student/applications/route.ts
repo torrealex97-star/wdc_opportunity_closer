@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
   // `applied: true` marca la oferta como enviada sin necesitar borrador previo (ofertas del motor y externas).
   const out = body.applied === true
     ? await markApplied(gate.auth.student.user_id, { id: body.offer_id, title: body.title, company: body.company, url: body.url, source: body.source })
-    : await prepareApplication(gate.auth.student.user_id, body.offer_id);
+    : await prepareApplication(gate.auth.student.user_id, { id: body.offer_id, title: body.title, company: body.company, url: body.url, source: body.source });
   return out.ok ? noStoreJson({ ok: true, created: out.created, application: out.application }, out.created ? 201 : 200, gate.auth.setCookies) : Response.json({ detail: out.detail }, { status: out.status });
 }
 

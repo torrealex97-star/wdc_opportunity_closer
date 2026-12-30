@@ -74,20 +74,40 @@ export async function listOrgApplicationStatuses(): Promise<PagedRows<{ user_id:
 }
 
 export type PrepareResult = { ok: true; application: Application; created: boolean } | { ok: false; status: number; detail: string };
-// Solo se prepara candidatura de una oferta APROBADA y visible hoy para las alumnas; los datos de la oferta salen del catálogo, no del cliente.
-export async function prepareApplication(userId: string, offerRef: unknown, deps: { load?: typeof externalForStudent } = {}): Promise<PrepareResult> {
-  if (typeof offerRef !== 'string' || !/^ext-[0-9a-f-]{36}$/.test(offerRef) || !uuid.test(userId)) return { ok: false, status: 422, detail: 'Oferta no válida.' };
+type PrepareOffer = { id?: unknown; title?: unknown; company?: unknown; url?: unknown; source?: unknown };
+// Prepara un borrador. En externas (`ext-…`) los datos salen del catálogo y debe estar visible hoy; en ofertas del motor
+// no hay catálogo local que consultar, así que se usan el puesto, la empresa y el enlace que ella está viendo, validados.
+export async function prepareApplication(userId: string, input: unknown, deps: { load?: typeof externalForStudent } = {}): Promise<PrepareResult> {
+  const offer: PrepareOffer = typeof input === 'string' ? { id: input } : input && typeof input === 'object' ? input as PrepareOffer : {};
+  const offerRef = offer.id;
+  if (typeof offerRef !== 'string' || (offerRef.startsWith('ext-') && !/^ext-[0-9a-f-]{36}$/.test(offerRef)) || !/^[A-Za-z0-9._:-]{1,64}$/.test(offerRef) || !uuid.test(userId)) return { ok: false, status: 422, detail: 'Oferta no válida.' };
+  const external = offerRef.startsWith('ext-');
+  let motor: { title: string; company: string; url: string; source: string | null } | null = null;
+  if (!external) {
+    const url = typeof offer.url === 'string' ? offer.url.trim() : '';
+    const title = displayTitle(message(offer.title, 300) ?? '', 'Puesto no especificado en el anuncio').slice(0, 200);
+    const company = message(offer.company, 200) ?? '';
+    if (!/^https?:\/\/[^\s]+$/.test(url) || url.length > 1000) return { ok: false, status: 422, detail: 'El enlace de la oferta no es válido.' };
+    motor = { title, company: /no indicada/i.test(company) ? '' : company, url, source: sourceOf(offer.source) };
+  }
   const [student, app] = await Promise.all([getProfile(userId), getAppProfile(userId)]);
   if (!student?.consent_at) return { ok: false, status: 422, detail: 'Guarda antes tu perfil y acepta el tratamiento de tus datos.' };
   const existing = (await listApplications(userId))?.rows.find(a => a.offer_ref === offerRef);
   if (existing) return { ok: true, application: existing, created: false };
-  const visible = await (deps.load ?? externalForStudent)({ role: null, market: 'any', days: 30, include_bilingual: true, starred_only: false }).catch(() => []);
-  const opp = (visible as Array<{ id: string; original_title: string; company: string; source_url: string; source_code?: string }>).find(o => o.id === offerRef);
-  if (!opp) return { ok: false, status: 404, detail: 'Esa oferta ya no está disponible.' };
-  const title = displayTitle(opp.original_title, 'Puesto no especificado en el anuncio');
-  const cover = buildCoverMessage(student, app, { title, company: opp.company });
+  let title: string, company: string, url: string, source: string | null;
+  if (motor) ({ title, company, url, source } = motor);
+  else {
+    const visible = await (deps.load ?? externalForStudent)({ role: null, market: 'any', days: 30, include_bilingual: true, starred_only: false }).catch(() => []);
+    const opp = (visible as Array<{ id: string; original_title: string; company: string; source_url: string; source_code?: string }>).find(o => o.id === offerRef);
+    if (!opp) return { ok: false, status: 404, detail: 'Esa oferta ya no está disponible.' };
+    title = displayTitle(opp.original_title, 'Puesto no especificado en el anuncio');
+    company = /no indicada/i.test(opp.company) ? '' : opp.company;
+    url = opp.source_url;
+    source = sourceOf(opp.source_code);
+  }
+  const cover = buildCoverMessage(student, app, { title, company: company || null });
   const r = await serviceRest('student_applications?on_conflict=user_id,offer_ref', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
-    body: JSON.stringify({ user_id: userId, org_id: ORG, offer_ref: offerRef, offer_title: title.slice(0, 200), offer_company: /no indicada/i.test(opp.company) ? null : opp.company.slice(0, 200), offer_url: opp.source_url, offer_source: sourceOf(opp.source_code), cover_message: cover }) });
+    body: JSON.stringify({ user_id: userId, org_id: ORG, offer_ref: offerRef, offer_title: title.slice(0, 200), offer_company: company ? company.slice(0, 200) : null, offer_url: url, offer_source: source, cover_message: cover, status: 'draft' }) });
   const rows = r.ok ? await r.json().catch(() => null) : null;
   if (!Array.isArray(rows) || !rows[0]) {
     const again = (await listApplications(userId))?.rows.find(a => a.offer_ref === offerRef); // carrera: otra pestaña la creó antes

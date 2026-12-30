@@ -11,7 +11,7 @@ import { displayTitle, payText } from '../lib/offerText';
 // «Hoy»: lo primero que ve la alumna con sesión. Una sola oferta y un solo siguiente paso (elegir → aplicar → practicar).
 // La app no envía nada: ella abre el anuncio, aplica allí y lo marca aquí. Vive en «Mi progreso»: «Oportunidades» no se toca.
 // Sin sesión no enseña nada; `onSent` avisa para que el resto de la pantalla se actualice.
-type Match = { opportunity: { id: string; original_title: string; company: string; location: string; modality: string; compensation: string; source_url: string }; score: number; reasons: string[] };
+type Match = { opportunity: { id: string; original_title: string; company: string; location: string; modality: string; compensation: string; source_url: string; source_code?: string | null }; score: number; reasons: string[] };
 type App = { id: string; offer_ref: string; offer_title: string; offer_company: string | null; offer_url: string; status: AppStatus; cover_message: string | null; applied_at: string | null };
 type Data = { journey: Journey | null; ready: boolean; hint?: string; matches: Match[] | null; apps: App[]; copy: CopyField[] };
 const NTH = ['primera', 'segunda', 'tercera', 'cuarta', 'quinta'];
@@ -83,7 +83,7 @@ export default function StudentToday({ onPractice, onSent, refreshKey = 0, profi
   async function run(task: () => Promise<void>) { setBusy(true); setError(''); setNote(''); try { await task(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
   const skip = () => { if (!item) return; setNote(''); setError(''); setSkipped(old => old.length + 1 >= queue.length ? [item.key] : [...old, item.key]); };
   const prepare = () => run(async () => {
-    const { application } = await call<{ application: App }>('applications', { method: 'POST', body: JSON.stringify({ offer_id: match?.opportunity.id }) });
+    const { application } = await call<{ application: App }>('applications', { method: 'POST', body: JSON.stringify({ offer_id: match?.opportunity.id, title: match?.opportunity.original_title, company: match?.opportunity.company, url: match?.opportunity.source_url, source: match?.opportunity.source_code ?? null }) });
     setData(old => old && { ...old, apps: [application, ...old.apps.filter(row => row.id !== application.id)], journey: old.journey && { ...old.journey, today: { ...old.journey.today, picked: true } } });
   });
   const move = (status: AppStatus) => call('applications', { method: 'PATCH', body: JSON.stringify({ id: app?.id, status }) });

@@ -1,3 +1,11 @@
+## Preparar candidatura y «¿La has enviado?» también con ofertas del motor — 2026-12-30
+
+- **Petición del propietario**: que «Preparar candidatura» y el aviso «¿La has enviado?» funcionen también con las ofertas del motor, no solo con las externas, con pruebas.
+- **Qué cambia** (*tested*, sin verificar en producción): `prepareApplication` acepta ofertas del motor (`job-…`) además de las externas (`ext-…`). Para las externas sigue leyendo la oferta del catálogo aprobado; para las del motor valida y guarda el puesto, la empresa, el enlace y la fuente que la alumna está viendo, y crea el borrador con su mensaje. Oportunidades, «Ofertas para ti» y «Tu día» envían esos datos al preparar; al volver del anuncio, el aviso «¿La has enviado?» marca la candidatura como enviada conservando su fuente. El id sigue validándose y el enlace solo admite http(s).
+- **Pruebas nuevas** (*tested*): `tests/admin-auth/applications-mark.mjs` (12/12) cubre el borrador del motor, su fuente y mensaje, repetir sin duplicar, enlace malo y fuente no válida; `tests/admin-auth/flow.mjs` (71/71) prepara y abre por API una oferta del motor; `tests/admin-auth/ui.mjs` (37/37) abre una oferta del motor desde Oportunidades, ve el aviso «¿La has enviado?» y la marca enviada con su fuente.
+- **Comprobado** (*tested*): `tsc`, `npm run build`, `npm run design`, `orphan-refs`, `applications-mark.mjs`, `flow.mjs`, `ui.mjs` y `tests/browser/student.spec.ts`.
+- **Límites**: no se miró con una sesión real de alumna ni contra Supabase real; las ofertas del motor no se validan contra el catálogo del motor al preparar (se guardan los datos que la alumna tiene delante, como al marcar «Ya he aplicado»). Preparar sigue pidiendo perfil con consentimiento para generar el mensaje.
+
 ## Los paneles enseñan la fuente guardada de las ofertas del motor — 2026-12-30
 
 - **Petición del propietario**: que el marcador por fuente y el Resumen crucen también las ofertas del motor y que se actualicen los paneles, con prueba.
