@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { jsonObject } from '../../../../lib/jsonBody';
 import { noStoreJson, studentGate } from '../../../../lib/studentAuth';
 import { getAppProfile } from '../../../../lib/applicationProfile';
-import { buildCopyData, deleteApplication, listApplications, prepareApplication, updateApplication } from '../../../../lib/applications';
+import { buildCopyData, deleteApplication, listApplications, markApplied, prepareApplication, updateApplication } from '../../../../lib/applications';
 import { getProfile } from '../../../../lib/students';
 
 export const dynamic = 'force-dynamic';
@@ -24,8 +24,11 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const gate = await studentGate(request, { write: true });
   if (gate.kind === 'error') return gate.response;
-  const body = await jsonObject(request) as { offer_id?: unknown };
-  const out = await prepareApplication(gate.auth.student.user_id, body.offer_id);
+  const body = await jsonObject(request) as { offer_id?: unknown; applied?: unknown; title?: unknown; company?: unknown; url?: unknown };
+  // `applied: true` marca la oferta como enviada sin necesitar borrador previo (ofertas del motor y externas).
+  const out = body.applied === true
+    ? await markApplied(gate.auth.student.user_id, { id: body.offer_id, title: body.title, company: body.company, url: body.url })
+    : await prepareApplication(gate.auth.student.user_id, body.offer_id);
   return out.ok ? noStoreJson({ ok: true, created: out.created, application: out.application }, out.created ? 201 : 200, gate.auth.setCookies) : Response.json({ detail: out.detail }, { status: out.status });
 }
 

@@ -196,30 +196,64 @@ test('la leyenda del radar filtra por perfil', async ({ page }) => {
   await expect(legend.getByRole('button', { name: /^Setter/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('modalidad y prospección son filtros propios y viajan a la búsqueda', async ({ page }) => {
+test('la alumna marca «Ya he aplicado» y la oferta queda como aplicada', async ({ page }) => {
+  const posted: Record<string, unknown>[] = [];
+  const now = new Date().toISOString();
+  const app = { id: 'app-1', offer_ref: offer.id, offer_title: offer.original_title, offer_company: offer.company, offer_url: offer.source_url, status: 'applied', cover_message: null, applied_at: now };
+  await page.route('**/api/student/applications', route => {
+    const method = route.request().method();
+    if (method === 'GET') return route.fulfill({ json: { applications: [], copy: [] } });
+    if (method === 'POST') { posted.push(route.request().postDataJSON()); return route.fulfill({ status: 201, json: { ok: true, created: true, application: app } }); }
+    return route.fulfill({ status: 501, json: { detail: 'no esperado' } });
+  });
+  await page.route('**/api/backend/opportunities/search', route => route.fulfill({ json: { items: [offer], total: 1 } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ver oportunidad', exact: true }).click();
+  await page.getByTestId('mark-applied').click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toMatchObject({ offer_id: offer.id, applied: true, title: offer.original_title, company: offer.company, url: offer.source_url });
+  await expect(page.getByTestId('applied-state')).toContainText('Aplicada');
+  await expect(page.getByTestId('mark-applied')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  // La oferta ya marcada como aplicada deja de salir en Oportunidades (también en el radar).
+  await expect(page.locator('.student-results .opportunity-card')).toHaveCount(0);
+  await expect(page.locator('.radar-blip')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Guardadas', exact: true })).toBeVisible();
+});
+
+test('si no hay sesión de alumna, «Ya he aplicado» lo dice y no finge que guardó', async ({ page }) => {
+  await page.route('**/api/student/applications', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ status: 401, json: { detail: 'Sesión de alumna no iniciada.' } });
+    return route.fulfill({ status: 401, json: { detail: 'Sesión de alumna no iniciada.' } });
+  });
+  await page.route('**/api/backend/opportunities/search', route => route.fulfill({ json: { items: [offer], total: 1 } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ver oportunidad', exact: true }).click();
+  await page.getByTestId('mark-applied').click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Entra en tu espacio de alumna');
+  await expect(page.getByTestId('mark-applied')).toBeVisible();
+  await expect(page.getByTestId('applied-state')).toHaveCount(0);
+});
+
+test('la alumna no ve filtros de modalidad ni prospección y la búsqueda no los restringe', async ({ page }) => {
   const bodies: Record<string, unknown>[] = [];
   await page.route('**/api/backend/opportunities/search', route => {
     bodies.push(route.request().postDataJSON());
     return route.fulfill({ json: { items: [{ ...offer, modality: 'Presencial', sales_motion: 'outbound' }], total: 1 } });
   });
   await page.goto('/');
-  // El idioma ya no afirma la modalidad: cada eje se elige aparte.
-  await expect(page.getByText('En español · remoto o híbrido')).toHaveCount(0);
-  // Modalidad y prospección son casillas, como el bilingüe; una marca por eje.
-  await page.getByRole('checkbox', { name: 'Presencial' }).check();
-  await page.getByRole('checkbox', { name: 'En frío (outbound)' }).check();
-  await page.getByRole('checkbox', { name: 'Remoto' }).check();
-  await expect(page.getByRole('checkbox', { name: 'Presencial' })).not.toBeChecked();
-  await page.getByRole('checkbox', { name: 'Presencial' }).check();
+  await expect(page.getByRole('checkbox', { name: 'Presencial' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Remoto' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'En frío (outbound)' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Leads entrantes (inbound)' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Ver oportunidades', exact: true }).click();
-  await expect.poll(() => bodies.some(b => b.modality === 'onsite' && b.sales_motion === 'outbound')).toBe(true);
-  // La tarjeta dice la prospección con la palabra del anuncio, no con una clasificación nuestra.
+  await expect.poll(() => bodies.length).toBeGreaterThan(0);
+  expect(bodies.every(b => b.modality === 'any' && b.sales_motion === 'any')).toBe(true);
+  // La tarjeta sigue diciendo la prospección con la palabra del anuncio.
   await expect(page.getByText('Prospección en frío')).toBeVisible();
-  const url = new URL(page.url());
-  expect(url.searchParams.get('modality')).toBe('onsite');
-  expect(url.searchParams.get('motion')).toBe('outbound');
-  await page.reload();
-  await expect(page.getByRole('checkbox', { name: 'Presencial' })).toBeChecked();
-  await expect(page.getByRole('checkbox', { name: 'En frío (outbound)' })).toBeChecked();
-  await expect.poll(() => bodies.filter(b => b.modality === 'onsite').length).toBeGreaterThan(1);
+  // Un enlace viejo con modalidad o prospección no filtra.
+  await page.goto('/?modality=onsite&motion=outbound');
+  await expect.poll(() => bodies.length).toBeGreaterThan(1);
+  expect(bodies[bodies.length - 1].modality).toBe('any');
+  expect(bodies[bodies.length - 1].sales_motion).toBe('any');
 });

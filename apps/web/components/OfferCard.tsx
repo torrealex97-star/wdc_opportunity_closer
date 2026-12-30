@@ -73,8 +73,8 @@ const factIcon = (label: string) => label === 'Idioma' ? <Languages size={13} ar
 // Ficha de la alumna: empresa y puesto primero, condiciones después, y un único siguiente paso.
 // `compact` es el bloque ampliado (mismo diseño, sin la lista de datos para no repetir la ficha).
 // «Probar ofertas» usa esta misma tarjeta (sin guardar): quien administra ve lo que ve la alumna.
-export function OfferCard({ offer, starred = false, saving = false, onStar, onOpen, openLabel = 'Ver oportunidad', compact = false, children }: {
-  offer: Offer; starred?: boolean; saving?: boolean; onStar?: () => void; onOpen: () => void; openLabel?: string; compact?: boolean; children?: React.ReactNode;
+export function OfferCard({ offer, starred = false, applied = false, saving = false, onStar, onOpen, openLabel = 'Ver oportunidad', compact = false, children }: {
+  offer: Offer; starred?: boolean; applied?: boolean; saving?: boolean; onStar?: () => void; onOpen: () => void; openLabel?: string; compact?: boolean; children?: React.ReactNode;
 }) {
   const modality = modalityBadge(offer.modality);
   const facts = knownFacts(offer);
@@ -90,6 +90,7 @@ export function OfferCard({ offer, starred = false, saving = false, onStar, onOp
         <p className="company-name">{offer.company}</p>
         <div className="company-tags">
           <span className={`role-chip role-${offer.role}`}>{offer.role_label || ROLE_LABELS[offer.role as keyof typeof ROLE_LABELS]}</span>
+          {applied && <em className="pick-badge">Aplicada</em>}
           {offer.is_selected && <em className="pick-badge">Selección del día{rank(offer) ? ` · Nº ${rank(offer)}` : ''}</em>}
         </div>
       </div>

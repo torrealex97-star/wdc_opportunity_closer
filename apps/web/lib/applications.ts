@@ -12,7 +12,7 @@ import { displayTitle } from './offerText';
 // Los estados y las transiciones viven en `applicationStages.ts` (sin dependencias de servidor) para
 // que el tablero del navegador y la validación del servidor usen la MISMA tabla.
 export { STATUSES, OUTCOMES, SENT } from './applicationStages';
-import { OUTCOMES as OUTCOME_STATUSES, STATUSES as ALL_STATUSES, canMove, type AppStatus } from './applicationStages';
+import { OUTCOMES as OUTCOME_STATUSES, SENT as SENT_STATUSES, STATUSES as ALL_STATUSES, canMove, type AppStatus } from './applicationStages';
 export type { AppStatus } from './applicationStages';
 const STATUSES = ALL_STATUSES;
 const OUTCOMES = OUTCOME_STATUSES;
@@ -105,6 +105,43 @@ export async function refreshDrafts(userId: string, before: Partial<AppProfile> 
     if ((await updateApplication(userId, app.id, { cover_message: next })).ok) done++;
   }
   return done;
+}
+
+// Marca como ENVIADA una oferta que la alumna declara haber aplicado, cree o no un borrador antes. Sirve para
+// ofertas del motor (su id no es `ext-…`) y para las externas: guarda el puesto, la empresa y el enlace que la
+// alumna está viendo, con estado `applied` y `applied_at`, que es lo que leen el tablero, su progreso y los
+// recuentos del panel. Nunca envía nada: solo anota su declaración.
+export type MarkResult = { ok: true; application: Application; created: boolean } | { ok: false; status: number; detail: string };
+export async function markApplied(userId: string, offer: { id?: unknown; title?: unknown; company?: unknown; url?: unknown }): Promise<MarkResult> {
+  if (!uuid.test(userId)) return { ok: false, status: 422, detail: 'Candidatura no válida.' };
+  if (typeof offer.id !== 'string' || !/^[A-Za-z0-9._:-]{1,64}$/.test(offer.id)) return { ok: false, status: 422, detail: 'Oferta no válida.' };
+  const offerRef = offer.id;
+  const page = await listApplications(userId);
+  if (!page) return { ok: false, status: 503, detail: 'No se pudieron leer tus candidaturas.' };
+  let current = page.rows.find(a => a.offer_ref === offerRef) ?? null, created = false;
+  if (!current) {
+    const url = typeof offer.url === 'string' ? offer.url.trim() : '';
+    if (!/^https?:\/\/[^\s]+$/.test(url) || url.length > 1000) return { ok: false, status: 422, detail: 'El enlace de la oferta no es válido.' };
+    const title = displayTitle(message(offer.title, 300) ?? '', 'Puesto no especificado en el anuncio').slice(0, 200);
+    const company = message(offer.company, 200);
+    const now = new Date().toISOString();
+    const r = await serviceRest('student_applications?on_conflict=user_id,offer_ref', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
+      body: JSON.stringify({ user_id: userId, org_id: ORG, offer_ref: offerRef, offer_title: title, offer_company: company && !/no indicada/i.test(company) ? company : null, offer_url: url, status: 'applied', applied_at: now, updated_at: now }) });
+    const rows = r.ok ? await r.json().catch(() => null) : null;
+    if (Array.isArray(rows) && rows[0]) { current = rows[0] as Application; created = true; }
+    else {
+      const again = (await listApplications(userId))?.rows.find(a => a.offer_ref === offerRef); // carrera: otra pestaña la creó antes
+      if (!again) return { ok: false, status: 503, detail: 'No se pudo guardar la candidatura.' };
+      current = again;
+    }
+  }
+  if ((SENT_STATUSES as readonly string[]).includes(current.status)) return { ok: true, application: current, created };
+  if (current.status === 'discarded') {
+    const back = await updateApplication(userId, current.id, { status: 'draft' });
+    if (!back.ok) return back;
+  }
+  const out = await updateApplication(userId, current.id, { status: 'applied' });
+  return out.ok ? { ok: true, application: out.application, created } : out;
 }
 
 export type UpdateResult = { ok: true; application: Application } | { ok: false; status: number; detail: string };

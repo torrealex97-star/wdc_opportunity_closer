@@ -4,7 +4,8 @@
 
 ## Qué cambia para la alumna
 - **Títulos**: se quitan prefijos de anuncio («Buscamos…», «Se busca…»), las mayúsculas gritadas pasan a frase española conservando siglas (SDR, B2B, SaaS, H/M/X), se corrigen erratas evidentes («EXECUTIVO» → «ejecutivo») y se traducen expresiones conocidas de puesto y modalidad:
-  - `German Speaking Business Developer (on-site)` → `Desarrollador de negocio con alemán (presencial)`
+  - `German Speaking Business Developer (on-site)` → `Closer comercial B2B con alemán (presencial)`
+  - `Business Development Manager` → `Responsable comercial B2B`; `Business Development Specialist` → `Especialista comercial B2B`
   - `Sales Closer` → `Closer de ventas`
   - `BUSCAMOS CLOSERS COMERCIALES – SECTOR FORMACIÓN` → `Closers comerciales – sector formación`
   - `CLOSER - EXECUTIVO(A) DE VENTAS Remote` → `Closer – ejecutivo(a) de ventas (remoto)`
@@ -19,6 +20,13 @@
 
 ## Origen del volcado de la captura
 `sites/engine/worker.js` (`payEvidence` → `payFromDescription`) devolvía los primeros 180 caracteres de la línea desde el principio si contenía una pista de pago y un importe en cualquier parte. Ahora empieza en la pista de pago más cercana anterior a un importe y, si la línea mezcla secciones sin una cláusula de pago, no devuelve nada. Se replica en `apps/api/career/opportunities.py` con `pay_excerpt`.
+
+## Ajuste del propietario (2026-12-28)
+- Los títulos con «business developer / business development representative» se presentan como `Closer comercial B2B` (la app ya los clasifica como closer), no como «Desarrollador de negocio». Los puestos de mando o especialidad se mantienen: manager/head → `Responsable comercial B2B`, director → `Director comercial B2B`, specialist → `Especialista comercial B2B`.
+- Se añaden solo las expresiones frecuentes que quedaban en inglés (`Inside Sales`, `Customer Success Specialist`, `Head of Marketing`) y `Sales development representative` pasa a `SDR comercial`. El glosario no crece con términos raros: las reglas con el mismo resultado se agrupan en una sola.
+
+## Prueba de navegador
+- `tests/browser/offertext.spec.ts`: ofertas con título en mayúsculas (`CLOSER - EXECUTIVO(A) DE VENTAS Remote`), título en inglés (`High-Ticket Sales Closer`) y un volcado como pago; comprueba que la tarjeta, el detalle y el borrador de candidatura en `/alumna` muestran el título y el pago normalizados.
 
 ## Piezas
 - `apps/web/lib/offerText.ts`: `displayTitle` y `payText` (puro, sin red ni BD).

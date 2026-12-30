@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Bookmark, BriefcaseBusiness, ChevronRight, Compass, GraduationCap, HeartHandshake, LoaderCircle, MessageSquare, ScanLine, Search, ShieldAlert, Sparkles, TrendingUp, Users, X } from 'lucide-react';
+import { ArrowUpRight, Bookmark, BriefcaseBusiness, Check, ChevronRight, Compass, GraduationCap, HeartHandshake, LoaderCircle, MessageSquare, ScanLine, Search, ShieldAlert, Sparkles, TrendingUp, Users, X } from 'lucide-react';
+import { SENT, type AppStatus } from '../lib/applicationStages';
 import OpportunityRadar from './OpportunityRadar';
 import StudentPractice from './StudentPractice';
 import type { PracticeTrack } from './practiceScenarios';
@@ -18,6 +19,8 @@ import { changeSaved, loadSaved, localSaved, type Saved } from '../lib/savedOffe
 import type { components } from '../../../packages/contracts/api';
 
 type Query = components['schemas']['OpportunityQuery'];
+// Lo mínimo de una candidatura para saber si esa oferta ya está enviada y desde cuándo.
+type StudentApplication = { id: string; offer_ref: string; status: AppStatus; applied_at?: string | null };
 // `degraded` solo lo añade el proxy web cuando el motor no responde y sirve las
 // externas aprobadas a solas: no forma parte del contrato del motor.
 type Results = components['schemas']['OpportunityList'] & { degraded?: 'motor' };
@@ -42,17 +45,6 @@ function pageNumbers(current: number, count: number): Array<number | 'gap'> {
   }
   return out;
 }
-// Modalidad y prospección se marcan como el bilingüe: una casilla por opción, sin desplegable.
-// Son excluyentes porque el motor filtra por un valor; desmarcar la activa vuelve a «cualquiera».
-function Ticks({ legend, hint, value, options, onChange }: { legend: string; hint?: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void }) {
-  return <fieldset className="tick-field">
-    <legend>{legend}</legend>
-    <div className="tick-row">{options.map(option => <label key={option.value} className="check-label">
-      <input type="checkbox" checked={value === option.value} onChange={event => onChange(event.target.checked ? option.value : 'any')} />{option.label}
-    </label>)}</div>
-    <small>{hint ?? 'Sin marcar: cualquiera.'}</small>
-  </fieldset>;
-}
 // La alumna conserva su contexto: los filtros aplicados viven en la URL (compartible/recargable),
 // validados contra las opciones reales del desplegable para no inventar estados.
 function queryFromUrl(): Query | null {
@@ -65,8 +57,6 @@ function urlFromQuery(query: Query): string {
   if (query.market !== 'any') params.set('market', query.market);
   if (query.days !== 10) params.set('days', String(query.days));
   params.set('bilingual', query.include_bilingual ? '1' : '0');
-  if (query.modality !== 'any') params.set('modality', query.modality);
-  if (query.sales_motion !== 'any') params.set('motion', query.sales_motion);
   const qs = params.toString();
   return qs ? `?${qs}` : window.location.pathname;
 }
@@ -98,6 +88,11 @@ export default function StudentOpportunities({ hosted = false, preview = false }
   const [error, setError] = useState('');
   const [degraded, setDegraded] = useState(false);
   const [detail, setDetail] = useState<Offer | null>(null);
+  // Candidaturas de la alumna con sesión, por oferta: el botón «Ya he aplicado» escribe aquí y el estado
+  // sobrevive al recargo (la fuente es la base, no el navegador). Sin sesión, el mapa queda vacío.
+  const [mine, setMine] = useState<Record<string, StudentApplication>>({});
+  const [marking, setMarking] = useState<string | null>(null);
+  const [markError, setMarkError] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
   // Modo hospedado: las guardadas son de la alumna (su cuenta o, sin sesión, este navegador) y nunca tocan el
   // catálogo compartido del operador. El motor admin mantiene su marcador propio.
@@ -120,6 +115,31 @@ export default function StudentOpportunities({ hosted = false, preview = false }
     else if (tab === 'entrevista') { setPractice('entrevista'); setPracticeMode('entrevista'); }
     else if (tab === 'progreso') setProgress(true);
   }, []);
+  useEffect(() => {
+    if (preview) return;
+    let stopped = false;
+    fetch('/api/student/applications', { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
+      .then((d: { applications?: StudentApplication[] } | null) => {
+        if (stopped || !Array.isArray(d?.applications)) return;
+        setMine(Object.fromEntries(d.applications.map(a => [a.offer_ref, a])));
+      }).catch(() => undefined);
+    return () => { stopped = true; };
+  }, [preview]);
+  async function markApplication(offer: Offer) {
+    setMarking(offer.id); setMarkError('');
+    try {
+      const response = await fetch('/api/student/applications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ offer_id: offer.id, applied: true, title: offer.original_title, company: offer.company, url: applyTo(offer) }) });
+      const data = await response.json().catch(() => null) as { application?: StudentApplication; detail?: string } | null;
+      if (!response.ok || !data?.application) {
+        setMarkError(response.status === 401 ? 'Entra en tu espacio de alumna para marcar tus candidaturas.' : data?.detail ?? 'No se pudo marcar la candidatura. Inténtalo de nuevo.');
+        return;
+      }
+      setMine(old => ({ ...old, [data.application!.offer_ref]: data.application! }));
+    } catch { setMarkError('No se pudo marcar la candidatura. Inténtalo de nuevo.'); }
+    finally { setMarking(null); }
+  }
+  const isApplied = (id: string) => { const a = mine[id]; return Boolean(a && (SENT as readonly string[]).includes(a.status)); };
+  const appliedDate = (id: string) => mine[id]?.applied_at ?? null;
   useEffect(() => {
     if (!hosted) return;
     let stopped = false;
@@ -196,14 +216,19 @@ export default function StudentOpportunities({ hosted = false, preview = false }
     } catch (e) { setError((e as Error).message); }
     finally { setSaving(null); }
   }
-  const visible = saved && hosted ? items.filter(isStarred) : items;
+  // En «Oportunidades», una oferta que ella ya marcó como aplicada no vuelve a salir (ni en el relleno ni en el radar).
+  // En «Guardadas» sigue a la vista: es su lista, y quitarla de ahí le quitaría la forma de recuperarla.
+  const visible = (saved && hosted ? items.filter(isStarred) : items).filter(offer => saved || !isApplied(offer.id));
+  const widerShown = (wider ?? []).filter(offer => !isApplied(offer.id));
+  // El hueco vacío de Oportunidades se explica si había ofertas y todas se ocultaron por estar ya aplicadas.
+  const allApplied = !saved && !visible.length && !widerShown.length && (items.length > 0 || (wider?.length ?? 0) > 0);
   const gone = saved && hosted ? localSaves.length - visible.length : 0;
   async function forgetGone() {
     const there = visible.map(offer => offer.id);
     try { await updateSaved(ids => ({ remove: ids.filter(id => !there.includes(id)) })); } catch (e) { setError((e as Error).message); }
   }
   // Familias del relleno, en el orden en que aparecen: el rótulo del bloque y cada tarjeta las nombran.
-  const widerFamilies = [...new Set((wider ?? []).map(offer => offer.role_label || label(offer.role)))];
+  const widerFamilies = [...new Set(widerShown.map(offer => offer.role_label || label(offer.role)))];
   // Página actual, acotada al recuento real: un filtro que devuelve menos ofertas no deja la lista en blanco.
   const total = visible.length;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -235,22 +260,20 @@ export default function StudentOpportunities({ hosted = false, preview = false }
           <form onSubmit={e => { e.preventDefault(); setApplied({ ...query }); history.replaceState(null, '', urlFromQuery(query)); }}>
           <div className="search-grid"><label>Perfil profesional<select value={query.role || ''} onChange={e => setQuery({ ...query, role: (e.target.value || null) as Query['role'] })}><option value="">Todos los perfiles</option>{ROLE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label>Desde dónde quieres trabajar<select value={query.market} onChange={e => setQuery({ ...query, market: e.target.value as Query['market'] })}><option value="any">Todos los mercados</option><option value="ES">España</option><option value="EU">Europa</option><option value="LATAM">Latinoamérica</option><option value="US">Estados Unidos</option></select></label><label>Publicación<select value={query.days} onChange={e => setQuery({ ...query, days: Number(e.target.value) })}><option value={1}>Últimas 24 horas</option><option value={3}>Últimos 3 días</option><option value={7}>Últimos 7 días</option><option value={10}>Últimos 10 días</option></select></label></div>
           <div className="student-preferences">
-            <Ticks legend="Modalidad" value={query.modality} options={[{ value: 'remote', label: 'Remoto' }, { value: 'hybrid', label: 'Híbrido' }, { value: 'onsite', label: 'Presencial' }]} onChange={value => setQuery({ ...query, modality: value as Query['modality'] })} />
-            <Ticks legend="Prospección" value={query.sales_motion} hint="Solo cuando el anuncio lo menciona. Sin marcar: cualquiera." options={[{ value: 'outbound', label: 'En frío (outbound)' }, { value: 'inbound', label: 'Leads entrantes (inbound)' }]} onChange={value => setQuery({ ...query, sales_motion: value as Query['sales_motion'] })} />
             <label className="check-label"><input type="checkbox" checked={query.include_bilingual} onChange={e => setQuery({ ...query, include_bilingual: e.target.checked })} />También oportunidades bilingües español / inglés</label>
             <button className="primary" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Search size={17} />}Ver oportunidades</button></div>
           </form>
         </div>}
         {error && <p className="alert error" role="alert">{error}</p>}
         {degraded && !busy && <p className="selection-note" role="status">El catálogo general no responde ahora mismo. Estas son las ofertas externas ya revisadas y aprobadas; el resto volverá cuando el buscador se recupere.</p>}
-        {!saved && <OpportunityRadar offers={[...visible, ...(wider ?? [])]} busy={busy} role={applied.role ?? null} onRole={next => applyQuery({ ...applied, role: next })} />}
-        <section className="student-results" aria-busy={busy} ref={resultsRef}><div className="results-heading"><h2>{saved ? 'Tus oportunidades guardadas' : 'Oportunidades para explorar'} <span>{busy ? '…' : visible.length + (wider?.length ?? 0)}</span></h2><span className="student-freshness">Actualización diaria</span></div>
+        {!saved && <OpportunityRadar offers={[...visible, ...widerShown]} busy={busy} role={applied.role ?? null} onRole={next => applyQuery({ ...applied, role: next })} />}
+        <section className="student-results" aria-busy={busy} ref={resultsRef}><div className="results-heading"><h2>{saved ? 'Tus oportunidades guardadas' : 'Oportunidades para explorar'} <span>{busy ? '…' : visible.length + widerShown.length}</span></h2><span className="student-freshness">Actualización diaria</span></div>
           {!saved && !busy && selectionTotal > 0 && <p className="selection-note">Selección del día: las {selectionTotal} que mejor cumplen los requisitos van primero. Puedes explorar el resto del catálogo debajo.</p>}
           {/* Una guardada que ya no está en el catálogo no puede desaparecer en silencio. Con el catálogo a medias no se afirma nada. */}
           {saved && hosted && !busy && !error && !degraded && gone > 0 && <p className="selection-note" role="status">{gone === 1 ? 'Una de tus guardadas ya no está en el catálogo.' : `${gone} de tus guardadas ya no están en el catálogo.`} Las ofertas duran pocos días: aplica cuanto antes a las que te interesen. <button type="button" className="link-button" onClick={() => void forgetGone()}>Quitarla{gone === 1 ? '' : 's'}</button></p>}
-          {busy ? <div className="opportunity-grid" aria-hidden="true"><div className="opportunity-card is-skeleton"><span className="shimmer-line wide" /><span className="shimmer-line" /><span className="shimmer-line" /><span className="shimmer-line short" /></div><div className="opportunity-card is-skeleton is-late"><span className="shimmer-line wide" /><span className="shimmer-line" /><span className="shimmer-line" /><span className="shimmer-line short" /></div></div> : !visible.length ? <div className="empty"><Compass size={32} strokeWidth={1.3} /><h3>{saved ? 'Guarda las que te hagan dar el siguiente paso.' : 'Aún no hay oportunidades con estos criterios.'}</h3><p>{saved ? 'Pulsa el marcador de una oferta para volver a verla aquí.' : applied.modality !== 'any' || applied.sales_motion !== 'any' ? 'Solo enseñamos las que declaran lo que pides. Quita la modalidad o la prospección para ver el catálogo completo, o elige otro perfil o mercado.' : 'Puedes elegir otro perfil o mercado. Seguimos buscando nuevas oportunidades en español.'}</p>{saved && <button type="button" className="primary" onClick={() => setSaved(false)}>Ver ofertas</button>}</div> :          <div className="opportunity-grid">{paged.map((offer, index) => <div key={offer.id} style={{ animationDelay: `${Math.min(index, 10) * 30}ms` }}><OfferCard offer={offer}
-              starred={isStarred(offer)} saving={saving === offer.id}
-              onStar={() => void star(offer)} onOpen={() => setDetail(offer)} /></div>)}</div>}
+          {busy ? <div className="opportunity-grid" aria-hidden="true"><div className="opportunity-card is-skeleton"><span className="shimmer-line wide" /><span className="shimmer-line" /><span className="shimmer-line" /><span className="shimmer-line short" /></div><div className="opportunity-card is-skeleton is-late"><span className="shimmer-line wide" /><span className="shimmer-line" /><span className="shimmer-line" /><span className="shimmer-line short" /></div></div> : !visible.length ? (!widerShown.length ? <div className="empty"><Compass size={32} strokeWidth={1.3} /><h3>{saved ? 'Guarda las que te hagan dar el siguiente paso.' : allApplied ? 'Ya marcaste como aplicadas todas las ofertas de esta búsqueda.' : 'Aún no hay oportunidades con estos criterios.'}</h3><p>{saved ? 'Pulsa el marcador de una oferta para volver a verla aquí.' : allApplied ? 'Las tienes en tu tablero. Para ver otras, elige otro perfil o mercado.' : 'Puedes elegir otro perfil o mercado. Seguimos buscando nuevas oportunidades en español.'}</p>{saved && <button type="button" className="primary" onClick={() => setSaved(false)}>Ver ofertas</button>}</div> : null) :          <div className="opportunity-grid">{paged.map((offer, index) => <div key={offer.id} style={{ animationDelay: `${Math.min(index, 10) * 30}ms` }}><OfferCard offer={offer}
+              starred={isStarred(offer)} applied={isApplied(offer.id)} saving={saving === offer.id}
+              onStar={() => void star(offer)} onOpen={() => { setDetail(offer); setMarkError(''); }} /></div>)}</div>}
           {!busy && total > PAGE_SIZE && <nav className="pager" aria-label="Páginas de oportunidades">
             <button type="button" disabled={current === 1} onClick={() => goToPage(current - 1)}>Anterior</button>
             {pageNumbers(current, pageCount).map((n, i) => n === 'gap'
@@ -259,19 +282,19 @@ export default function StudentOpportunities({ hosted = false, preview = false }
             <button type="button" disabled={current === pageCount} onClick={() => goToPage(current + 1)}>Siguiente</button>
             <span className="pager-count">Mostrando {start + 1}–{Math.min(start + PAGE_SIZE, total)} de {total}</span>
           </nav>}
-          {!saved && !busy && wider?.length ? <div className="wider-bucket">
-            <h3>{items.length} con tu filtro · {wider.length} más del catálogo {applied.market !== 'any' ? 'con tu mercado' : 'comercial en español'}</h3>
+          {!saved && !busy && widerShown.length ? <div className="wider-bucket">
+            <h3>{visible.length} con tu filtro · {widerShown.length} más del catálogo {applied.market !== 'any' ? 'con tu mercado' : 'comercial en español'}</h3>
             <p>Con tu filtro de perfil no aparecían suficientes {applied.role ? `ofertas de ${label(applied.role)}` : 'ofertas en tu mercado'}; estas vienen del mismo catálogo real con el filtro ampliado, en {applied.include_bilingual ? 'español o inglés' : 'español'}{widerFamilies.length ? ` y de ${widerFamilies.join(', ')}` : ''}.</p>
-            <div className="opportunity-grid">{wider.map(offer => <OfferCard key={offer.id} offer={offer} compact
-                starred={isStarred(offer)} saving={saving === offer.id}
-                onStar={() => void star(offer)} onOpen={() => setDetail(offer)} />)}</div>
+            <div className="opportunity-grid">{widerShown.map(offer => <OfferCard key={offer.id} offer={offer} compact
+                starred={isStarred(offer)} applied={isApplied(offer.id)} saving={saving === offer.id}
+                onStar={() => void star(offer)} onOpen={() => { setDetail(offer); setMarkError(''); }} />)}</div>
           </div> : null}
         </section>
         <p className="footnote"><BriefcaseBusiness size={14} />Tú eliges dónde avanzar. Revisa las condiciones y presenta tu candidatura en el proceso de la empresa.</p>
         </>}
       </main>
     </div>
-    <dialog ref={dialog} onClose={() => setDetail(null)} onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>{detail && <div className="detail"><div className="detail-top"><span className="eyebrow">TU SIGUIENTE PASO</span><button className="icon-button" aria-label="Cerrar oportunidad" onClick={() => dialog.current?.close()}><X size={20} /></button></div><p className="job-company">{detail.company}</p><h2>{jobTitle(detail)}</h2><p className="role-chip detail-role">{detail.role_label}</p>{detail.caution && <div className="offer-caution is-detail" role="note"><ShieldAlert size={16} /><div><strong>{detail.caution.title}</strong><ul>{detail.caution.flags.map(flag => <li key={flag}>{flag}</li>)}</ul><p>{detail.caution.note}</p></div></div>}<PayBlock offer={detail} /><p>{detail.modality} · {detail.location} · {detail.language}{detail.sales_motion ? ` · ${motionText(detail.sales_motion)}` : ''}</p><h3>Lo que cuenta la empresa</h3><div className="description">{detail.description}</div><div className="provenance"><span>Publicada: {date(detail.published_at)}</span><span>Publicación de {detail.source_name}. Confirma que el proceso siga abierto antes de enviar tu candidatura.</span></div><div className="detail-actions"><a className="primary" href={applyTo(detail)} target="_blank" rel="noopener noreferrer" onClick={() => follow.track(detail.id)}>Aplicar en {hostOf(applyTo(detail))}<ArrowUpRight size={16} /></a>{detail.company_url && <a className="link-button" href={detail.company_url} target="_blank" rel="noopener noreferrer">Web publicada en el anuncio ({hostOf(detail.company_url)})<ArrowUpRight size={14} /></a>}<button disabled={saving === detail.id} onClick={() => void star(detail)}><Bookmark size={16} />{isStarred(detail) ? 'Quitar de guardadas' : 'Guardar oportunidad'}</button></div>{(detail.contact?.emails?.length || detail.contact?.phones?.length) ? <div className="contact-published"><h3>Contacto publicado en el anuncio</h3>{!!detail.contact?.emails?.length && <p>Email: {detail.contact.emails.join(' · ')}</p>}{!!detail.contact?.phones?.length && <p>Teléfono: {detail.contact.phones.join(' · ')}</p>}<p className="inline-hint">Tal como lo publica la empresa en el anuncio. WDC no lo completa ni lo verifica.</p></div> : null}<p className="inline-hint">Abrir el enlace no envía tu candidatura: se envía en el portal o en la web de la empresa.</p></div>}</dialog>
-    <ApplyFollow app={follow.app} onClose={follow.close} />
+    <dialog ref={dialog} onClose={() => setDetail(null)} onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>{detail && <div className="detail"><div className="detail-top"><span className="eyebrow">TU SIGUIENTE PASO</span><button className="icon-button" aria-label="Cerrar oportunidad" onClick={() => dialog.current?.close()}><X size={20} /></button></div><p className="job-company">{detail.company}</p><h2>{jobTitle(detail)}</h2><p className="role-chip detail-role">{detail.role_label}</p>{detail.caution && <div className="offer-caution is-detail" role="note"><ShieldAlert size={16} /><div><strong>{detail.caution.title}</strong><ul>{detail.caution.flags.map(flag => <li key={flag}>{flag}</li>)}</ul><p>{detail.caution.note}</p></div></div>}<PayBlock offer={detail} /><p>{detail.modality} · {detail.location} · {detail.language}{detail.sales_motion ? ` · ${motionText(detail.sales_motion)}` : ''}</p><h3>Lo que cuenta la empresa</h3><div className="description">{detail.description}</div><div className="provenance"><span>Publicada: {date(detail.published_at)}</span><span>Publicación de {detail.source_name}. Confirma que el proceso siga abierto antes de enviar tu candidatura.</span></div><div className="detail-actions"><a className="primary" href={applyTo(detail)} target="_blank" rel="noopener noreferrer" onClick={() => follow.track(detail.id)}>Aplicar en {hostOf(applyTo(detail))}<ArrowUpRight size={16} /></a>{detail.company_url && <a className="link-button" href={detail.company_url} target="_blank" rel="noopener noreferrer">Web publicada en el anuncio ({hostOf(detail.company_url)})<ArrowUpRight size={14} /></a>}<button disabled={saving === detail.id} onClick={() => void star(detail)}><Bookmark size={16} />{isStarred(detail) ? 'Quitar de guardadas' : 'Guardar oportunidad'}</button>{isApplied(detail.id) ? <span className="status ok" data-testid="applied-state"><Check size={15} aria-hidden="true" />Aplicada{appliedDate(detail.id) ? ` el ${date(appliedDate(detail.id))}` : ''}</span> : <button type="button" data-testid="mark-applied" disabled={marking === detail.id} onClick={() => void markApplication(detail)}>{marking === detail.id ? <LoaderCircle size={16} className="spin" /> : <Check size={16} aria-hidden="true" />}Ya he aplicado</button>}</div>{markError && <p className="alert error" role="alert">{markError} <a href="/alumna">Ir a mi espacio</a></p>}{(detail.contact?.emails?.length || detail.contact?.phones?.length) ? <div className="contact-published"><h3>Contacto publicado en el anuncio</h3>{!!detail.contact?.emails?.length && <p>Email: {detail.contact.emails.join(' · ')}</p>}{!!detail.contact?.phones?.length && <p>Teléfono: {detail.contact.phones.join(' · ')}</p>}<p className="inline-hint">Tal como lo publica la empresa en el anuncio. WDC no lo completa ni lo verifica.</p></div> : null}<p className="inline-hint">Abrir el enlace no envía tu candidatura: se envía en el portal o en la web de la empresa.</p></div>}</dialog>
+    <ApplyFollow app={follow.app} onClose={follow.close} onApplied={app => setMine(old => ({ ...old, [app.offer_ref]: app }))} />
   </div>;
 }

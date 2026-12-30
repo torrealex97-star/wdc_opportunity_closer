@@ -35,12 +35,17 @@ const LANGUAGES: Record<string, string> = {
 // «sales development representative» no se quede a medias. Los términos que ya usa la app en español
 // (closer, setter, cold caller, high ticket, SDR, CRM, community manager…) no se tocan.
 const TITLE_GLOSSARY: Array<[RegExp, string]> = [
-  [/\bbusiness development representative\b/gi, 'representante de desarrollo de negocio'],
-  [/\bbusiness development manager\b/gi, 'responsable de desarrollo de negocio'],
-  [/\bsales development representative\b/gi, 'desarrollador de ventas'],
-  [/\bbusiness developer\b/gi, 'desarrollador de negocio'],
-  [/\bbusiness development\b/gi, 'desarrollo de negocio'],
-  [/\bsales development\b/gi, 'desarrollo de ventas'],
+  // «Business development» en este sector casi siempre es un puesto comercial de cierre en B2B:
+  // se escribe como lo que de verdad buscan (closer comercial B2B) y no como «desarrollador de negocio».
+  [/\b(?:head of business development|business development manager)\b/gi, 'responsable comercial B2B'],
+  [/\bbusiness development director\b/gi, 'director comercial B2B'],
+  [/\bbusiness development executive\b/gi, 'ejecutivo comercial B2B'],
+  [/\bbusiness development specialist\b/gi, 'especialista comercial B2B'],
+  [/\bbusiness development consultant\b/gi, 'consultor comercial B2B'],
+  [/\b(?:business development(?:\s+(?:representative|rep))?|business developer)\b/gi, 'closer comercial B2B'],
+  [/\bsales development(?:\s+(?:representative|rep))?\b/gi, 'SDR comercial'],
+  [/\binside sales (?:representative|rep|agent)\b/gi, 'representante de ventas telefónicas'],
+  [/\binside sales\b/gi, 'ventas telefónicas'],
   [/\bhigh[- ]ticket\s+(?:sales\s+)?closer\b/gi, 'closer de high ticket'],
   [/\bcloser\s+high[- ]ticket\b/gi, 'closer de high ticket'],
   [/\bhigh[- ]ticket\b/gi, 'high ticket'],
@@ -49,20 +54,20 @@ const TITLE_GLOSSARY: Array<[RegExp, string]> = [
   [/\baccount executive\b/gi, 'ejecutivo comercial'],
   [/\bkey account manager\b/gi, 'gestor de cuentas clave'],
   [/\baccount manager\b/gi, 'gestor de cuentas'],
-  [/\bcustomer success manager\b/gi, 'responsable de éxito del cliente'],
+  [/\b(?:customer success manager|head of customer success)\b/gi, 'responsable de éxito del cliente'],
+  [/\bcustomer success (?:specialist|agent|lead)\b/gi, 'especialista en éxito del cliente'],
   [/\bcustomer success\b/gi, 'éxito del cliente'],
-  [/\bcustomer service representative\b/gi, 'representante de atención al cliente'],
-  [/\bcustomer service agent\b/gi, 'agente de atención al cliente'],
+  [/\bcustomer service (?:representative|rep|agent)\b/gi, 'agente de atención al cliente'],
   [/\bcustomer service\b/gi, 'atención al cliente'],
   [/\bcustomer support specialist\b/gi, 'especialista en soporte al cliente'],
+  [/\bcustomer support (?:representative|rep|agent)\b/gi, 'agente de atención al cliente'],
   [/\bcustomer support\b/gi, 'soporte al cliente'],
   [/\btechnical support\b/gi, 'soporte técnico'],
   [/\bit support\b/gi, 'soporte informático'],
   [/\bsales (?:representative|rep)\b/gi, 'representante de ventas'],
   [/\bsales executive\b/gi, 'ejecutivo de ventas'],
   [/\bsales manager\b/gi, 'responsable de ventas'],
-  [/\bsales director\b/gi, 'director de ventas'],
-  [/\bhead of sales\b/gi, 'director de ventas'],
+  [/\b(?:sales director|head of sales)\b/gi, 'director de ventas'],
   [/\bsales consultant\b/gi, 'consultor de ventas'],
   [/\bsales advisor\b/gi, 'asesor de ventas'],
   [/\bsales specialist\b/gi, 'especialista en ventas'],
@@ -78,7 +83,7 @@ const TITLE_GLOSSARY: Array<[RegExp, string]> = [
   [/\breal estate agent\b/gi, 'agente inmobiliario'],
   [/\breal estate\b/gi, 'inmobiliario'],
   [/\binsurance agent\b/gi, 'agente de seguros'],
-  [/\bmarketing manager\b/gi, 'responsable de marketing'],
+  [/\b(?:marketing manager|head of marketing)\b/gi, 'responsable de marketing'],
   [/\bmarketing specialist\b/gi, 'especialista en marketing'],
   [/\bdigital marketing\b/gi, 'marketing digital'],
   [/\bperformance marketing\b/gi, 'marketing de rendimiento'],
@@ -88,7 +93,7 @@ const TITLE_GLOSSARY: Array<[RegExp, string]> = [
   [/\bteam lead\b/gi, 'responsable de equipo'],
   [/\bproject manager\b/gi, 'responsable de proyecto'],
   [/\bproduct manager\b/gi, 'responsable de producto'],
-  [/\boperations manager\b/gi, 'responsable de operaciones'],
+  [/\b(?:operations manager|head of operations)\b/gi, 'responsable de operaciones'],
   [/\boffice manager\b/gi, 'responsable de oficina'],
   [/\bgeneral manager\b/gi, 'director general'],
   [/\bexecutive assistant\b/gi, 'asistente de dirección'],
@@ -112,8 +117,7 @@ const TITLE_GLOSSARY: Array<[RegExp, string]> = [
   [/\brecruitment consultant\b/gi, 'consultor de selección'],
   [/\brecruitment specialist\b/gi, 'especialista en selección'],
   [/\brecruiter\b/gi, 'reclutador'],
-  [/\bhead of growth\b/gi, 'responsable de crecimiento'],
-  [/\bgrowth manager\b/gi, 'responsable de crecimiento'],
+  [/\b(?:head of growth|growth manager)\b/gi, 'responsable de crecimiento'],
   [/\bgrowth hacker\b/gi, 'especialista en crecimiento'],
   [/\bbrand ambassador\b/gi, 'embajador de marca'],
   [/\bentry[- ]level\b/gi, 'nivel inicial'],
@@ -168,11 +172,15 @@ function applyModes(text: string) {
   return out;
 }
 
+const LANGUAGE_WORDS = Object.keys(LANGUAGES).join('|');
+const SPEAKING = new RegExp(`\\b(${LANGUAGE_WORDS})\\s+speaking\\b\\s*|\\bwith\\s+(${LANGUAGE_WORDS})\\b\\s*`, 'i');
+
 function speakingLanguage(text: string) {
-  const match = text.match(/\b(german|english|spanish|french|italian|portuguese|dutch|polish|arabic|swedish|norwegian|danish|finnish|czech|romanian|russian|mandarin|catalan|basque)\s+speaking\b\s*/i);
+  const match = text.match(SPEAKING);
   if (!match) return text;
-  const lang = LANGUAGES[match[1].toLowerCase()] ?? match[1].toLowerCase();
-  const rest = text.replace(match[0], ' ').replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim();
+  const word = (match[1] ?? match[2]).toLowerCase();
+  const lang = LANGUAGES[word] ?? word;
+  const rest = text.replace(match[0], ' ').replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').replace(/[\s\-–—|·]+$/g, '').trim();
   if (!rest) return `con ${lang}`;
   const paren = rest.match(/^(.*?)(\s*\([^)]*\))\s*$/);
   return paren ? `${paren[1].trim()} con ${lang}${paren[2]}` : `${rest} con ${lang}`;
