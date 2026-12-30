@@ -870,6 +870,18 @@ await step('Alumnas: el panel invita; ella crea contraseña, entra, guarda su pe
   if (process.env.SHOT4) await board.screenshot({ path: process.env.SHOT4 });
   await page.setViewportSize({ width: 1280, height: 900 });
   const row = page.locator('tbody tr', { hasText: 'lucia@alumna.dev' }); await row.getByText('1 · media 72').waitFor(); assert.match(await row.innerText(), /1\/12/);
+  // Oferta del MOTOR: «Aplicar en» prepara el borrador con su fuente, marca abierta y, al volver, pregunta «¿La has enviado?».
+  await alumna.goto(BASE + '/'); await alumna.getByRole('heading', { name: 'Elige tu próxima oportunidad.' }).waitFor();
+  await alumna.locator('.opportunity-card', { hasText: 'Closer 0' }).first().getByRole('button', { name: 'Ver oportunidad' }).click();
+  const motorPrepared = alumna.waitForResponse(r => r.url().includes('/api/student/applications') && r.request().method() === 'PATCH' && r.ok());
+  const [motorTab] = await Promise.all([alumnaCtx.waitForEvent('page'), alumna.getByRole('link', { name: /Aplicar en x\.test/ }).click()]); await motorTab.close(); await motorPrepared;
+  const motorApp = state.applications.find(a => a.offer_ref === 'v0');
+  assert.equal(motorApp?.status, 'opened', 'abrir el anuncio del motor anota la candidatura'); assert.equal(motorApp?.offer_source, 'jobtoday', 'guarda la fuente del motor'); assert.equal(motorApp?.offer_url, 'https://x.test/0');
+  await alumna.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+  const motorFollow = alumna.getByTestId('apply-follow'); await motorFollow.getByRole('heading', { name: '¿La has enviado?' }).waitFor(); assert.match(await motorFollow.innerText(), /Closer 0, C0/);
+  await motorFollow.getByRole('button', { name: 'Sí, enviada' }).click();
+  await alumna.waitForFunction(() => true); for (let i = 0; i < 30 && state.applications.find(a => a.offer_ref === 'v0')?.status !== 'applied'; i++) await alumna.waitForTimeout(100);
+  assert.equal(state.applications.find(a => a.offer_ref === 'v0')?.status, 'applied', 'el aviso del motor la marca enviada'); assert.equal(state.applications.find(a => a.offer_ref === 'v0')?.offer_source, 'jobtoday');
   await alumna.goto(BASE + '/alumna'); await folds();
   await alumna.getByRole('button', { name: 'Salir' }).click(); await alumna.getByRole('heading', { name: 'Tu espacio' }).waitFor();
 });

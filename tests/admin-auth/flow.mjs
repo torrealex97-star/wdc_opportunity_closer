@@ -493,6 +493,15 @@ await step('candidaturas asistidas: formulario base, borrador, copia, seguimient
   assert.ok(ins.json.apps.some(a => a.s === 'himalayas' && a.st === 'applied'), 'Resumen: la oferta del motor cuenta por su fuente guardada');
   const sc = await call('/api/admin/source-scorecard'); assert.equal(sc.status, 200, JSON.stringify(sc.json));
   assert.equal(sc.json.rows.find(row => row.source === 'himalayas')?.sent, 1, 'marcador por fuente: cuenta la oferta del motor');
+  // Preparar candidatura de una oferta del motor: borrador con su fuente y su enlace; repetir no duplica; el enlace malo se rechaza.
+  const motorPrep = await call('/api/student/applications', { ...A, method: 'POST', body: { offer_id: 'job-motor-prep', title: 'Setter del motor', company: 'Motor Co', url: 'https://motor.example/job/2', source: 'jobtoday' } });
+  assert.equal(motorPrep.status, 201, JSON.stringify(motorPrep.json)); assert.equal(motorPrep.json.application.status, 'draft'); assert.equal(motorPrep.json.application.offer_source, 'jobtoday'); assert.equal(motorPrep.json.application.offer_url, 'https://motor.example/job/2');
+  assert.match(motorPrep.json.application.cover_message, /Hola, equipo de Motor Co[\s\S]*Setter del motor/);
+  const motorAgain = await call('/api/student/applications', { ...A, method: 'POST', body: { offer_id: 'job-motor-prep', title: 'Otro', company: 'Otro', url: 'https://motor.example/otro' } });
+  assert.equal(motorAgain.status, 200); assert.equal(motorAgain.json.created, false); assert.equal(motorAgain.json.application.id, motorPrep.json.application.id);
+  assert.equal((await call('/api/student/applications', { ...A, method: 'POST', body: { offer_id: 'job-motor-malo', title: 'X', company: 'X', url: 'javascript:alert(1)', source: 'himalayas' } })).status, 422);
+  const motorOpened = await call('/api/student/applications', { ...A, method: 'PATCH', body: { id: motorPrep.json.application.id, status: 'opened' } });
+  assert.equal(motorOpened.status, 200); assert.equal(motorOpened.json.application.status, 'opened'); assert.equal(motorOpened.json.application.offer_source, 'jobtoday');
   assert.equal((await call('/api/student/application-profile', B)).json.profile, null);
   // Guardadas: cada alumna las suyas, repetir no duplica, sin sesión no se leen y lo mal formado se rechaza
   const save = (who, body) => call('/api/student/saved', { ...who, method: 'PATCH', body });

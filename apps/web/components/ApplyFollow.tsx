@@ -19,9 +19,9 @@ const send = async (method: string, body?: object) => {
 export function useApplyFollow() {
   const [app, setApp] = useState<App | null>(null); const [open, setOpen] = useState(false); const last = useRef(0);
   useReturned(app !== null && !open, () => setOpen(true));
-  const track = (offerId: string) => {
+  const track = (offerId: string, offer?: { title?: string; company?: string | null; url?: string; source?: string | null }) => {
     const mine = ++last.current; setApp(null); setOpen(false);
-    void send('POST', { offer_id: offerId }).then(async made => {
+    void send('POST', { offer_id: offerId, ...(offer ?? {}) }).then(async made => {
       const found = made?.application;
       if (!found || (found.status !== 'draft' && found.status !== 'opened')) return;
       if (found.status === 'draft') await send('PATCH', { id: found.id, status: 'opened' });
