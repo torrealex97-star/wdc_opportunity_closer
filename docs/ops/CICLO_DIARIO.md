@@ -2,6 +2,53 @@
 
 Un bloque por día, el más reciente arriba: auditoría con cifras reales, decisiones, hipótesis para mañana y pendientes. Lo pide el encargo del propietario del 2026-11-29 («documentar las decisiones en un registro»). Niveles de evidencia como en `docs/STATUS.md` (*inspected* / *tested* / *verified*). Este registro vive aparte porque `docs/STATUS.md` supera 1 MB y no se puede subir desde las sesiones en la nube; quien tenga push desde su equipo puede copiar el resumen allí.
 
+## 2027-01-01 · ciclo diario automático (run-29ee94cd-502f-4dae-b4d8-0ace3e6bd255)
+
+- **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).
+- **% de fuentes gratuitas dando ofertas: — (26/30)** · N=30 activas · 29/30 medidas · `cumple: false` · ventana 7 días 28/30 = 93,3 %.
+- **Pasada:** `run-29ee94cd-502f-4dae-b4d8-0ace3e6bd255` · 2027-01-01T15:56:21.231+00:00 · completa: no · recogida: lanzada (run-29ee94cd-502f-4dae-b4d8-0ace3e6bd255).
+- **Gratuitas que antes no daban y ahora sí:** **2** (freelancer-closer 0→5, jobicy-marketing 0→10). Frente a la línea base `run-363d9b37` (27/30): **1** (freelancer-closer) recuperadas.
+- **Fuentes a cero:** `weworkremotely`, `remoteok`, `ats-ashby-pennylane`.
+  - `weworkremotely`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+  - `remoteok`: Cero real verificado: `tags=sales` da 99 fichas y 0 cualificadas; probados `spanish`, `latam`, `spain`, `europe`, `bilingual`, `customer-support`, `support`, `marketing` sin resultado útil. Acción: se mantiene medida en el denominador y no se retira; no hay filtro útil que aplicar (NO_DEMAND documentado en REGISTRO_FUENTES.md).
+  - `ats-ashby-pennylane`: Acción: diagnosticar en el siguiente ciclo (términos, filtros, extracción o acceso) y registrar antes/después; se mantiene medida en el denominador y no se retira.
+- **Sin medir:** `remotojob` (ningún término respondió (closer: The operation was aborted due to timeout) · segunda vuelta intentada).
+- **Dictamen:** **NO cumple**.
+- **FALLO:** cobertura: cobertura INCOMPLETA: sin medir 1 de 30 — remotojob (ningún término respondió (closer: The operation was aborted due to timeout) · segunda vuelta intentada). Sin cobertura completa NO se calcula la tasa: la acción es medir esas fuentes | umbral: sin tasa todavía: 26/30 gratuitas dando y 1 sin medir — la tasa exige el catálogo entero. Acción: job en rojo y diagnóstico de las fuentes a cero/sin medir en el siguiente ciclo; no se baja el listón ni se retiran fuentes del denominador.
+
+| Fuente | Cualificadas | Revisadas |
+|---|---|---|
+| freehire | 180 | 286 |
+| freehire-latam-closer | 97 | 208 |
+| freehire-latam | 78 | 98 |
+| freehire-closer | 60 | 100 |
+| jobtoday-asesor-de-ventas | 46 | 47 |
+| jobtoday-comercial | 37 | 47 |
+| jobtoday-ventas | 28 | 47 |
+| jobtoday-presencial-ciudades | 26 | 42 |
+| jobtoday-vendedor | 25 | 51 |
+| jobtoday-inmediato-ventas | 24 | 29 |
+| jobtoday-remoto | 21 | 31 |
+| jobtoday-comercial-telefonico | 20 | 36 |
+| jobtoday-ventas-presencial | 17 | 27 |
+| jobtoday-agente-comercial | 16 | 31 |
+| jobtoday | 14 | 19 |
+| jobtoday-telemarketing | 13 | 27 |
+| jobicy-marketing | 10 | 11 |
+| smartrecruiters | 10 | 10 |
+| getonbrd | 7 | 56 |
+| freelancer-closer | 5 | 7 |
+| himalayas-closer | 4 | 46 |
+| jobgether | 4 | 184 |
+| jobtoday-closer-ciudades | 4 | 9 |
+| workable-es | 3 | 34 |
+| ats-greenhouse-cabify | 2 | 6 |
+| workable-latam | 1 | 57 |
+| ats-ashby-pennylane | 0 | 23 |
+| remoteok | 0 | 63 |
+| weworkremotely | 0 | 56 |
+| remotojob | — | — |
+
 ## 2026-12-31 · ciclo diario automático (run-60573a2e-7655-4c58-b463-6ea135793712)
 
 - **Punto de entrada:** `npm run ciclo-diario` (workflow `.github/workflows/ciclo-diario.yml`; sin Claude).
